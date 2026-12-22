@@ -1,9 +1,8 @@
 /* 內容管理 (/members/edit/) */
-.cms{padding:clamp(20px,4vw,44px) var(--gutter) 80px;min-height:60vh}
+.cms{min-height:60vh}
 .cms h1{font-family:var(--sung);font-weight:900;font-size:clamp(28px,3.4vw,42px);line-height:1.25;margin:14px 0 22px;outline:0;overflow-wrap:anywhere}
 .cms h2{font-family:var(--sung);font-size:22px;margin:36px 0 14px}
-.cms-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;font-size:14px}
-.cms-who{color:var(--ink-soft)}
+.cms-who{color:var(--ink-soft);font-size:14px}
 .cms .lead{margin-bottom:20px;font-size:16px}
 .cms .empty{padding:22px 0;color:var(--ink-soft)}
 .cms .b{display:inline-flex;align-items:center;justify-content:center;min-height:46px;min-width:46px;padding:8px 18px;border:1.5px solid var(--ink);border-radius:3px;background:#fff;color:var(--ink);font:inherit;font-weight:500;text-decoration:none;cursor:pointer}

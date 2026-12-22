@@ -242,7 +242,7 @@ async function preview(ctx, b) {
   const path = members ? '/members/news/' : data.home || data.urgent ? (b.where === 'home' ? '/' : TYPES[b.type].page) : TYPES[b.type].page;
   const source = members ? ctx.newsHTML : await (await ctx.env.ASSETS.fetch(new Request(new URL(path, ctx.request.url)))).text();
   const html = (await liveHtml(source, ctx.env, { now: ctx.now, change })).replace(/<script\b[^>]*><\/script>\n?/g, '').replaceAll('loading="lazy"', 'loading="eager"')
-    .replace(/<iframe src="https:\/\/www\.youtube[\s\S]*?<\/iframe>/g, '<p style="padding:60px 20px;text-align:center;background:#1A1918;color:#fff">發佈後，短片會在這裏播放。</p>').replace('</head>', '<style>a,summary{pointer-events:none}</style></head>');
+    .replace(/<iframe src="https:\/\/www\.youtube[\s\S]*?<\/iframe>/g, '<p style="padding:60px 20px;text-align:center;background:#1A1918;color:#fff">發佈後，短片會在這裏播放。</p>').replace('</head>', '<style>a,summary{pointer-events:none}.member-shell .sidebar,.member-shell .work-actions{display:none}.member-shell .work-grid{display:block}</style></head>');
   return { html, path, anchor: `item-${change.id}` };
 }
 async function settingsPut(ctx, b) {

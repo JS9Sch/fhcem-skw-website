@@ -12,8 +12,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+Hei+HK:wght@400;500;700&amp;family=Chiron+Sung+HK:wght@500;700;900&amp;display=swap">
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/site.js" defer></script>
+<link rel="stylesheet" href="/assets/members.css">
 </head>
-<body>
+<body class="news-page">
 <a class="skip" href="#main">跳到主要內容</a>
 <!--live:banner--><!--/live:banner-->
 <header class="top">
@@ -24,11 +25,9 @@
   </nav>
 </header>
 <main id="main">
-<header class="pagehead">
-  <nav class="crumbs" aria-label="位置"><ol><li><a href="/">主頁</a></li><li><a href="/members/">肢體專區</a></li><li aria-current="page">會友消息</li></ol></nav>
-  <div class="ph-row"><h1>會友消息</h1><div class="rail" aria-hidden="true"></div></div>
-  <p class="ph-lead">只供會友查看的通告、活動和資源。</p>
-</header><!--live:members--><!--/live:members-->
+<div class="member-shell"><div class="member-head"><nav class="crumbs" id="member-crumbs" aria-label="位置"><ol><li><a href="/">主頁</a></li><li><a href="/members/">肢體專區</a></li><li aria-current="page">會友消息</li></ol></nav><div class="work-actions"><button id="member-logout" class="logout-button" type="button">登出</button></div></div>
+<div class="work-grid"><aside class="sidebar"><nav class="side-nav" data-view="news" aria-label="肢體專區功能"></nav></aside><script src="/assets/member-nav.js"></script>
+<div class="work-main"><div class="work-title"><div><h1>會友消息</h1><p>只供會友查看的通告、活動和資源。</p></div></div><!--live:members--><!--/live:members--></div></div></div>
 </main>
 <footer class="foot">
   <div>

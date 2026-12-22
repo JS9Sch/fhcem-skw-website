@@ -123,7 +123,9 @@ with sync_playwright() as p:
     d.goto(BASE + '/members/'); expect(d.locator('.side-nav a', has_text='內容管理')).to_be_visible(); shot(d, 'members-1440', False);
     # The menu must open these pages, not only change the address.
     d.locator('.side-nav a', has_text='內容管理').click(); expect(d.locator('.cms')).to_be_visible(); d.go_back(); expect(d.locator('.side-nav a', has_text='會友消息')).to_be_visible()
-    d.locator('.side-nav a', has_text='會友消息').click(); expect(d.locator('h1')).to_have_text('會友消息'); expect(d.locator('.side-nav')).to_have_count(0); d.goto(BASE + '/members/')
+    for path, name in (('/members/news/', '會友消息'), ('/members/edit/', '內容管理'), ('/members/updates/', '網站更新')):  # the same menu on every member page
+        d.goto(BASE + path); expect(d.locator('.side-nav a')).to_have_count(9); expect(d.locator('.side-nav a.active')).to_contain_text(name); expect(d.locator('#member-logout')).to_be_visible()
+    d.locator('.side-nav a', has_text='會友消息').click(); expect(d.locator('h1')).to_have_text('會友消息'); expect(d.locator('.side-nav a.active')).to_have_text('會友消息'); d.goto(BASE + '/members/')
     ok('timetable form, allow-list, member menu')
 
     for kind, text in (('notice', '測試緊急通告' + TAG), ('event', title)):

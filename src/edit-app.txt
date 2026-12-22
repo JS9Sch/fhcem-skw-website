@@ -28,7 +28,9 @@ const badges = i => i.badges.map(b => `<span class="badge${b === '緊急橫額�
 const hint = i => i.type === 'meeting' ? (i.data.slots.map(s => `${s.day} ${s.time}`).join('、') || i.data.note) : i.type === 'resource' ? i.data.url : i.data.start_date || '';
 
 function shell(title, body, back) {
-  root.innerHTML = `<div class="cms-head"><nav class="crumbs" aria-label="位置"><ol><li><a href="/members/">肢體專區</a></li>${back ? `<li><a href="#/">內容管理</a></li>${back[1] ? `<li><a href="${back[0]}">${esc(back[1])}</a></li>` : ''}` : ''}<li aria-current="page">${esc(title)}</li></ol></nav><p class="cms-who">${esc(S.who)}</p></div><h1 tabindex="-1">${esc(title)}</h1>${body}`;
+  document.getElementById('member-crumbs').innerHTML = `<ol><li><a href="/">主頁</a></li><li><a href="/members/">肢體專區</a></li>${back ? `<li><a href="#/">內容管理</a></li>${back[1] ? `<li><a href="${back[0]}">${esc(back[1])}</a></li>` : ''}` : ''}<li aria-current="page">${esc(title)}</li></ol>`;
+  document.body.classList.toggle('cms-inner', !!back);
+  root.innerHTML = `<p class="cms-who">${esc(S.who)}</p><h1 tabindex="-1">${esc(title)}</h1>${body}`;
 }
 
 // ---- 主頁 ----

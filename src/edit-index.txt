@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+Hei+HK:wght@400;500;700&amp;family=Chiron+Sung+HK:wght@500;700;900&amp;display=swap">
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/site.js" defer></script>
+<link rel="stylesheet" href="/assets/members.css">
 <link rel="stylesheet" href="/assets/cms.css">
 <script src="/members/edit/app.js" defer></script>
 </head>
@@ -26,7 +27,9 @@
   </nav>
 </header>
 <main id="main">
-<div id="cms" class="cms"><p role="status">正在讀取內容管理…</p></div><div id="cms-toast" role="status" aria-live="polite"></div>
+<div class="member-shell"><div class="member-head"><nav class="crumbs" id="member-crumbs" aria-label="位置"><ol><li><a href="/">主頁</a></li><li><a href="/members/">肢體專區</a></li><li aria-current="page">內容管理</li></ol></nav><div class="work-actions"><button id="member-logout" class="logout-button" type="button">登出</button></div></div>
+<div class="work-grid"><aside class="sidebar"><nav class="side-nav" data-view="edit" aria-label="肢體專區功能"></nav></aside><script src="/assets/member-nav.js"></script>
+<div class="work-main"><div id="cms" class="cms"><p role="status">正在讀取內容管理…</p></div></div></div></div><div id="cms-toast" role="status" aria-live="polite"></div>
 </main>
 <footer class="foot">
   <div>
