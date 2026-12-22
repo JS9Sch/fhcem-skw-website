@@ -3,5 +3,7 @@ PREVIEW_PASSWORD_HASH=REPLACE_WITH_64_CHARACTER_SHA256_HEX
 PREVIEW_SESSION_SECRET=REPLACE_WITH_RANDOM_64_CHARACTER_SECRET
 # Attendance admin code hash ("<salt hex>:<hash hex>"): see scripts/attendance-hash.mjs
 ATTENDANCE_ADMIN_CODE_HASH=
+# 用 Google 帳戶登入: "on" once https://<host>/api/auth/google/callback is registered in Google Cloud
+# GOOGLE_LOGIN=on
 # LOCAL ONLY: 詩歌庫 uses a fake Drive in the local D1 (never set this on Cloudflare)
 # SONGS_FAKE_DRIVE=1

@@ -1,10 +1,11 @@
 """Check every public page at 1440, 390 and 320 wide: HTTP status, JavaScript
 errors, horizontal overflow, broken images, and that reduced motion stops the
 tram; short links and buttons must stay on one line. With --members it also
-signs in (password read hidden, never printed) and checks the seven member views.
+signs in (password read hidden, never printed) and checks the member views.
 No form is submitted. Screenshots go to evidence/pages/ (ignored).
 
-usage: python scripts/check-pages.py https://localhost:8787 [--shots] [--members]
+usage: python scripts/check-pages.py https://localhost:8787 [--shots] [--members] [--size desktop|mobile|narrow]
+(--size runs one width, so the three can run side by side)
 """
 import sys, pathlib, getpass
 from urllib.parse import urlsplit
@@ -16,8 +17,11 @@ PAGES = ['/', '/about/', '/about/faith/', '/about/history/', '/about/churches/',
          '/notices/recreation/', '/notices/weddings-funerals/', '/notices/covid-2023/',
          '/contact/', '/credits/', '/login/', '/attendance/', '/no-such-page/']
 SIZES = [('desktop', 1440, 1000), ('mobile', 390, 844), ('narrow', 320, 740)]
+if '--size' in sys.argv:
+    SIZES = [s for s in SIZES if s[0] == sys.argv[sys.argv.index('--size') + 1]]
+    assert SIZES, 'unknown --size'
 FONT_HOSTS = ('fonts.googleapis.com', 'fonts.gstatic.com')
-MEMBER_VIEWS = ['/members/', '/members/resources/', '/members/attendance/', '/members/songs/', '/members/rooms/', '/members/ppt/', '/members/updates/']
+MEMBER_VIEWS = ['/members/', '/members/resources/', '/members/attendance/', '/members/songs/', '/members/rooms/', '/members/ppt/', '/members/news/', '/members/updates/']
 # Short links/buttons (12 characters or fewer) whose text wraps onto a second line.
 WRAPPED = '''[...document.querySelectorAll('a,button')].filter(e=>{
   const t=e.textContent.replace(/\\s+/g,'');if(!t||t.length>12)return false;
@@ -84,7 +88,7 @@ def main(base, shots, members):
                 if '/login/' not in page.url: failures.append(f'members {name}: anonymous visit not sent to login')
                 page.fill('#password', password); page.click('#login-submit'); page.wait_for_url('**/members/')
                 for path in MEMBER_VIEWS:
-                    page.goto(base + path, wait_until='load'); page.wait_for_selector('.work-title h1'); page.wait_for_timeout(800)
+                    page.goto(base + path, wait_until='load'); page.wait_for_selector('.work-title h1, .pagehead h1'); page.wait_for_timeout(800)
                     check_page(page, f'{path} {name}', failures)
                     if shots:
                         slug = path.strip('/').replace('/', '-')

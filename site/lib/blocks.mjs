@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import content from '../data/content.mjs';
 import { esc, arrow, external, CHURCH, addressHtml } from './layout.mjs';
+import { mark, stormList } from './live.mjs';
 import { STOPS, EAST, WEST, TERMINUS, NIGHT, SPECIAL } from '../data/bus.mjs';
 import { WALKS } from '../data/walks.mjs';
 
@@ -25,46 +26,14 @@ function busBlock(open) {
       <p class="src">班次以運輸公司公布為準。資料來源：城巴、九巴及運輸署開放數據（2026 年 11 月）。</p>`;
 }
 
-const DAYS = [['星期日', '日', '主日'], ['星期一', '一'], ['星期二', '二'], ['星期三', '三'], ['星期四', '四'], ['星期五', '五'], ['星期六', '六']];
-export const MAIN_WORSHIP = ['主日崇拜', '週六晚崇拜'];
-
-// The wording of each meeting time as printed in the Sunday report, keyed by meeting name.
-export const originalTimes = (() => {
-  const text = content.meetingsOriginal.replace(/^聚會時間表\s*/, '').replace(/[ \t]*\n?[ \t]*：[ \t]*\n?[ \t]*/g, '：');
-  const map = {};
-  for (const line of text.split('\n').map(s => s.trim()).filter(Boolean)) {
-    const [name, time] = line.split('：');
-    if (name && time) map[name.trim()] = time.trim();
-  }
-  return map;
-})();
-
+// First copy of the timetable; once the CMS is live, D1 is the record and this is the fallback.
+const MAIN_WORSHIP = ['主日崇拜', '週六晚崇拜'];
 // A meeting held on two days is written "星期五／星期六" with times "20:00／17:00"; it shows in both day columns.
 export const meetings = content.meetings.map(([category, name, day, time, note]) => {
   const days = day ? day.split('／') : [], times = time ? time.split('／') : [];
-  return { category, name, day: days[0] || '', time: times[0] || '', slots: days.map((d, i) => ({ day: d, time: times[i] || times[0] })), note, original: originalTimes[name] || '' };
+  return { category, name, slots: days.map((d, i) => ({ day: d, time: times[i] || times[0] })), note, main: MAIN_WORSHIP.includes(name) };
 });
-
-export function weekGrid({ id = '' } = {}) {
-  const cols = DAYS.map(([day, short, sub]) => {
-    // "also" marks the second column of a two-day meeting so the filter counts it once.
-    const items = meetings.flatMap(m => m.slots.filter(s => s.day === day).map(s => ({ ...m, time: s.time, also: m.slots[0].day !== day }))).sort((a, b) => a.time.localeCompare(b.time));
-    const list = items.length
-      ? `<ul>${items.map(m => `<li data-cat="${m.category}"${m.also ? ' data-also' : ''}${MAIN_WORSHIP.includes(m.name) ? ' class="worship"' : ''}><time>${m.time}</time><span>${esc(m.name)}</span>${m.note ? `<small>${esc(m.note)}</small>` : ''}</li>`).join('')}</ul>`
-      : '';
-    return `<div class="day" role="listitem"><h3><span class="vh">${day}</span><span aria-hidden="true">${short}</span>${sub ? `<small aria-hidden="true">${sub}</small>` : ''}</h3>${list}</div>`;
-  });
-  const loose = meetings.filter(m => !m.day);
-  const extra = loose.length ? `<ul class="week-extra reveal"${id ? ` id="${id}-extra"` : ''}>${loose.map(m => `<li data-cat="${m.category}"><span>另有</span><b>${esc(m.name)}</b><small>${esc(m.note)}</small></li>`).join('')}</ul>` : '';
-  return `<div class="week reveal" role="list"${id ? ` id="${id}"` : ''}>${cols.join('')}</div>${extra}`;
-}
-
-// Home page summary: only the two main services; the full timetable lives on /meetings/.
-export function worshipCards() {
-  const order = DAYS.map(([day]) => day);
-  const items = meetings.filter(m => MAIN_WORSHIP.includes(m.name)).sort((a, b) => order.indexOf(a.day) - order.indexOf(b.day));
-  return `<div class="wcards reveal">${items.map(m => `<div class="wcard"><span class="d">${m.day.replace('星期', '週')}</span><time>${m.time}</time><b>${esc(m.name)}</b>${m.note ? `<small>${esc(m.note)}</small>` : ''}</div>`).join('')}</div>`;
-}
+export const count = mark('count', String(meetings.length));
 
 export const mapSvg = readFileSync(new URL('./map.svg', import.meta.url), 'utf8');
 
@@ -117,11 +86,7 @@ export function stormCard(documents) {
   return `<article class="storm reveal" aria-labelledby="storm-h">
   <span class="scope">八號或以上熱帶氣旋警告・黑色暴雨警告信號</span>
   <h3 id="storm-h">颱風及暴雨時的聚會安排</h3>
-  <dl>
-    <div><dt>主日崇拜</dt><dd>${esc(w.sunday)}</dd></div>
-    <div><dt>其他聚會</dt><dd>${esc(w.cancel)}</dd></div>
-    <div><dt>訊號除下後</dt><dd>${esc(w.lowered)}</dd></div>
-  </dl>
+  ${mark('storm', stormList(w))}
   <a href="/notices/weather/">閱讀全文</a>
 </article>`;
 }

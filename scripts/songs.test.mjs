@@ -477,7 +477,7 @@ test('CSP: Google Picker sources only on the 肢體專區 page', async () => {
   assert.match(page, /script-src 'self' https:\/\/apis\.google\.com;/);
   assert.match(page, /frame-src https:\/\/docs\.google\.com https:\/\/drive\.google\.com$/);
   const pub = (await respond(new Request(BASE + '/'), env, files)).headers.get('Content-Security-Policy');
-  assert.match(pub, /script-src 'self';/); assert.match(pub, /frame-src 'none'$/);
+  assert.match(pub, /script-src 'self';/); assert.match(pub, /frame-src https:\/\/www\.youtube-nocookie\.com$/);
   const api = (await respond(new Request(BASE + '/api/songs/list', { headers: { Cookie: member } }), env, files)).headers.get('Content-Security-Policy');
   assert.ok(!api.includes('apis.google.com'));
 });

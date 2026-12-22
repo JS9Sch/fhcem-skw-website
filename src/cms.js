@@ -1,0 +1,275 @@
+// 內容管理. Editors are people on the allow-list (cms_editors, Google login) or the 管理員.
+// Publishing is immediate; every version stays in cms_versions and can be restored.
+// Text is in D1 (ATT_DB), pictures and PDFs in R2 (CMS_FILES).
+import { authenticated } from './auth.js';
+import { applyLive, typesFor, phase, onHome, isUrgent, hkNow, homeCards } from '../site/lib/live.mjs';
+import { TYPES, clean, Invalid, nameOf, fileIds, sniff, FILE_ID } from './cms-core.js';
+import { openDrive, driveMode } from './drive.js';
+
+export const MAX_FILE = 20 * 1024 * 1024;
+const FILE_RETENTION = 365 * 86400e3;
+// The one place that decides who may edit. The shared 同工 password alone does not allow it.
+export function cmsAccess(session) {
+  const admin = session?.role === 'admin';
+  return { edit: admin || session?.editor?.role === 'editor', admin };
+}
+const whoIs = s => s.role === 'admin' ? '網站管理員' : s.editor.name;
+const stop = (status, error, extra = {}) => { throw Object.assign(new Error(error), { status, body: { error, ...extra } }); };
+const reply = (request, data, status = 200, headers = {}) => new Response(request.method === 'HEAD' ? null : JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
+const row = r => ({ ...r, data: JSON.parse(r.data), created_day: hkNow(Date.parse(r.created_at)).slice(0, 10) });
+
+export async function cmsSettings(db) {
+  const { results } = await db.prepare('SELECT key, value FROM cms_settings').all();
+  const s = Object.fromEntries(results.map(r => [r.key, JSON.parse(r.value)]));
+  return { home_max: 3, home_order: [], admin_seen: 0, ...s };
+}
+const setting = (db, key, value) => db.prepare('INSERT INTO cms_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(key, JSON.stringify(value));
+
+// Changes by editors since the 管理員 last opened 修改紀錄 (the red mark in 肢體專區).
+export async function unseenChanges(env) {
+  try { return (await env.ATT_DB.prepare("SELECT COUNT(*) AS n FROM cms_versions WHERE id > ? AND by <> '網站管理員'").bind((await cmsSettings(env.ATT_DB)).admin_seen).first()).n; } catch { return 0; }
+}
+
+// ---- public pages ----
+async function liveRows(db, types) {
+  if (!types.length) return [];
+  const { results } = await db.prepare(`SELECT * FROM cms_items WHERE state = 'active' AND type IN (${types.map(() => '?').join(',')})`).bind(...types).all();
+  return results.map(row);
+}
+export async function liveHtml(html, env, { now = Date.now(), change } = {}) {
+  const [settings, stored] = await Promise.all([cmsSettings(env.ATT_DB), liveRows(env.ATT_DB, typesFor(html))]);
+  const rows = change ? [...stored.filter(r => r.id !== change.id), change] : stored;
+  return applyLive(html, { rows, settings, now });
+}
+// Puts the published content into one HTML page. If the database cannot be read (or the CMS
+// tables do not exist yet) the page keeps the text it was built with.
+export async function withLive(response, env, now) {
+  if (!env.ATT_DB || !(response.headers.get('Content-Type') || '').includes('text/html') || !response.body) return response;
+  const html = await response.text(), headers = new Headers(response.headers);
+  for (const h of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) headers.delete(h);
+  if (!headers.has('Cache-Control') || !headers.get('Cache-Control').includes('no-store')) headers.set('Cache-Control', 'no-cache');
+  let out = html;
+  try { out = await liveHtml(html, env, { now }); } catch (e) { console.error('cms: live content unavailable', e?.message); }
+  return new Response(out, { status: response.status, headers });
+}
+
+// ---- files ----
+async function withFiles(db, type, d, { keepMissing = false } = {}) {
+  const ids = fileIds(type, d); if (!ids.length) return d;
+  const { results } = await db.prepare(`SELECT id, name, mime, size, w, h FROM cms_files WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+  const found = new Map(results.map(f => [f.id, f])), out = { ...d };
+  for (const f of TYPES[type].fields.filter(f => f.type === 'images' || f.type === 'files')) {
+    out[f.key] = d[f.key].map(x => found.get(x.id || x)).filter(x => {
+      const ok = x && (x.mime === 'application/pdf') === (f.type === 'files');
+      if (!ok && !keepMissing) throw new Invalid(f.key, `「${f.label}」有檔案找不到，請重新上載。`);
+      return ok;
+    }).map(({ id, name, size, w, h }) => f.type === 'images' ? { id, name, size, w, h } : { id, name, size });
+  }
+  return out;
+}
+async function readLimited(request, max) {
+  if (Number(request.headers.get('Content-Length') || 0) > max) stop(413, 'too_large');
+  const reader = request.body?.getReader(); if (!reader) stop(400, 'invalid_request');
+  const chunks = []; let size = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.byteLength; if (size > max) { await reader.cancel(); stop(413, 'too_large'); } chunks.push(value); }
+  const out = new Uint8Array(size); let at = 0; for (const c of chunks) { out.set(c, at); at += c.byteLength; } return out;
+}
+async function upload(ctx) {
+  const { request, env, now, who } = ctx;
+  if (!env.CMS_FILES) stop(503, 'files_unavailable');
+  const bytes = await readLimited(request, MAX_FILE), type = sniff(bytes);
+  if (!type) stop(415, 'file_type');
+  let name = ''; try { name = decodeURIComponent(request.headers.get('X-File-Name') || ''); } catch {}
+  name = (name.normalize('NFC').replace(/[\u0000-\u001f\u007f\\/:*?"<>|#%]/g, ' ').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/\s+/g, ' ').trim().slice(0, 60) || (type.ext === 'pdf' ? '附件' : '圖片')) + '.' + type.ext;
+  const side = h => { const n = Number(request.headers.get(h)); return Number.isInteger(n) && n > 0 && n < 20000 ? n : null; };
+  const f = { id: crypto.randomUUID(), name, size: bytes.byteLength, w: side('X-Image-Width'), h: side('X-Image-Height') };
+  await env.CMS_FILES.put(f.id, bytes, { httpMetadata: { contentType: type.mime } });
+  await env.ATT_DB.prepare('INSERT INTO cms_files (id, name, mime, size, w, h, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(f.id, f.name, type.mime, f.size, f.w, f.h, new Date(now).toISOString(), who).run();
+  return { file: f };
+}
+// GET /files/<id>/<name>. Open to everyone only while a published 公開 item uses the file;
+// otherwise it needs the 肢體專區 login.
+export async function cmsFile(request, env) {
+  const id = new URL(request.url).pathname.split('/')[2] || '', none = () => new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  if (!FILE_ID.test(id) || !env.CMS_FILES || !env.ATT_DB) return none();
+  const f = await env.ATT_DB.prepare('SELECT * FROM cms_files WHERE id = ?').bind(id).first(); if (!f) return none();
+  const open = await env.ATT_DB.prepare("SELECT 1 AS y FROM cms_items WHERE state = 'active' AND json_extract(data, '$.visibility') = 'public' AND instr(data, ?) > 0 LIMIT 1").bind(id).first();
+  if (!open && !await authenticated(request, env)) return none();
+  const object = await env.CMS_FILES.get(id); if (!object) return none();
+  return new Response(request.method === 'HEAD' ? null : object.body, { headers: { 'Content-Type': f.mime, 'Content-Length': String(f.size), 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': open ? 'public, max-age=300' : 'private, no-store' } });
+}
+
+// ---- items ----
+const getItem = async (db, id) => { const r = Number.isSafeInteger(id) && id > 0 ? await db.prepare('SELECT * FROM cms_items WHERE id = ?').bind(id).first() : null; return r ? row(r) : stop(404, 'not_found'); };
+const VERSION_SQL = 'INSERT OR IGNORE INTO cms_versions (item_id, version, type, data, state, action, at, by) SELECT id, version, type, data, state, ?, updated_at, updated_by FROM cms_items WHERE id = ? AND version = ? AND updated_at = ? AND updated_by = ?';
+// Writes only if nobody saved since the version the editor opened.
+async function save(ctx, item, base, { data = item.data, state = item.state, pos = item.pos, action }) {
+  const at = new Date(ctx.now).toISOString(), v = base + 1, db = ctx.env.ATT_DB;
+  const [r] = await db.batch([
+    db.prepare('UPDATE cms_items SET data = ?, state = ?, pos = ?, version = ?, updated_at = ?, updated_by = ? WHERE id = ? AND version = ?').bind(JSON.stringify(data), state, pos, v, at, ctx.who, item.id, base),
+    db.prepare(VERSION_SQL).bind(action, item.id, v, at, ctx.who),
+    setting(db, 'edited_' + item.type, true),
+  ]);
+  if (!r.meta.changes) stop(409, 'conflict', { item: out(await getItem(db, item.id), ctx.now) });
+  return { item: out(await getItem(db, item.id), ctx.now) };
+}
+function out(r, now) {
+  const hk = hkNow(now), d = r.data, badges = [];
+  if (r.state === 'active' && !['meeting', 'staff', 'weather'].includes(r.type)) {
+    badges.push({ soon: '未開始', live: r.type === 'resource' ? '' : '顯示中', past: r.type === 'event' ? '過往活動' : '已結束' }[phase(r.type, d, hk)]);
+    if (d.visibility === 'members') badges.push('只限會友');
+    if (onHome(r.type, d, hk)) badges.push('首頁');
+    if (r.type === 'notice' && isUrgent(d, hk)) badges.push('緊急');
+  }
+  return { id: r.id, type: r.type, name: nameOf(r.type, d), data: d, pos: r.pos, state: r.state, version: r.version, badges: badges.filter(Boolean), updated_at: r.updated_at, updated_by: r.updated_by };
+}
+const base = v => Number.isSafeInteger(v) && v > 0 ? v : stop(400, 'invalid_request');
+
+async function create(ctx, b) {
+  if (!Object.hasOwn(TYPES, b.type) || TYPES[b.type].single) stop(400, 'invalid_type');
+  const db = ctx.env.ATT_DB, data = await withFiles(db, b.type, clean(b.type, b.data || {})), at = new Date(ctx.now).toISOString();
+  // The browser's one-time key makes a repeated tap or a resend return the first item.
+  const key = typeof b.key === 'string' && FILE_ID.test(b.key) ? b.key : stop(400, 'invalid_request');
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO cms_items (type, data, pos, create_key, created_at, updated_at, updated_by) VALUES (?, ?, (SELECT COALESCE(MAX(pos), 0) + 10 FROM cms_items WHERE type = ?), ?, ?, ?, ?)').bind(b.type, JSON.stringify(data), b.type, key, at, at, ctx.who),
+    db.prepare("INSERT OR IGNORE INTO cms_versions (item_id, version, type, data, state, action, at, by) SELECT id, version, type, data, state, 'create', updated_at, updated_by FROM cms_items WHERE create_key = ? AND version = 1").bind(key),
+    setting(db, 'edited_' + b.type, true),
+  ]);
+  return { item: out(row(await db.prepare('SELECT * FROM cms_items WHERE create_key = ?').bind(key).first()), ctx.now) };
+}
+async function update(ctx, b) {
+  const item = await getItem(ctx.env.ATT_DB, b.id);
+  if (item.state !== 'active') stop(409, 'conflict', { item: out(item, ctx.now) });
+  return save(ctx, item, base(b.version), { data: await withFiles(ctx.env.ATT_DB, item.type, clean(item.type, b.data || {})), action: 'edit' });
+}
+async function remove(ctx, b) {
+  const item = await getItem(ctx.env.ATT_DB, b.id);
+  if (TYPES[item.type].single) stop(400, 'invalid_type');
+  return save(ctx, item, base(b.version), { state: 'removed', action: 'remove' });
+}
+async function restore(ctx, b) {
+  const db = ctx.env.ATT_DB, item = await getItem(db, b.id);
+  const old = await db.prepare('SELECT * FROM cms_versions WHERE item_id = ? AND version = ?').bind(item.id, base(b.to)).first(); if (!old) stop(404, 'not_found');
+  return save(ctx, item, base(b.version), { data: await withFiles(db, item.type, JSON.parse(old.data), { keepMissing: true }), state: 'active', action: 'restore' });
+}
+async function order(ctx, b) {
+  if (!TYPES[b.type]?.ordered || !Array.isArray(b.ids)) stop(400, 'invalid_type');
+  const rows = await liveRows(ctx.env.ATT_DB, [b.type]);
+  if (b.ids.length !== rows.length || new Set(b.ids).size !== rows.length || rows.some(r => !b.ids.includes(r.id))) stop(409, 'conflict');
+  for (const r of rows) { const pos = (b.ids.indexOf(r.id) + 1) * 10; if (pos !== r.pos) await save(ctx, r, r.version, { pos, action: 'order' }); }
+  return { items: (await liveRows(ctx.env.ATT_DB, [b.type])).sort((x, y) => x.pos - y.pos).map(r => out(r, ctx.now)) };
+}
+async function overview(ctx) {
+  const db = ctx.env.ATT_DB, settings = await cmsSettings(db);
+  const { results } = await db.prepare('SELECT * FROM cms_items ORDER BY type, pos, id').all(), rows = results.map(row), active = rows.filter(r => r.state === 'active');
+  const unseen = ctx.can.admin ? await unseenChanges(ctx.env) : 0;
+  return { can: ctx.can, who: ctx.who, types: TYPES, files: !!ctx.env.CMS_FILES, now: hkNow(ctx.now), home_max: settings.home_max,
+    home: homeCards(active, settings.home_order, hkNow(ctx.now)).map(r => r.id), unseen, items: rows.map(r => out(r, ctx.now)) };
+}
+async function history(ctx, q) {
+  const id = Number(q.get('id')), before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
+  const { results } = await (id ? ctx.env.ATT_DB.prepare('SELECT v.*, i.version AS current FROM cms_versions v JOIN cms_items i ON i.id = v.item_id WHERE v.item_id = ? AND v.id < ? ORDER BY v.id DESC LIMIT 50').bind(id, before)
+    : ctx.env.ATT_DB.prepare('SELECT v.*, i.version AS current FROM cms_versions v JOIN cms_items i ON i.id = v.item_id WHERE v.id < ? ORDER BY v.id DESC LIMIT 50').bind(before)).all();
+  return { more: results.length === 50, versions: results.map(v => { const data = JSON.parse(v.data); return { id: v.id, item_id: v.item_id, version: v.version, current: v.current, type: v.type, name: nameOf(v.type, data), data, state: v.state, action: v.action, at: v.at, by: v.by }; }) };
+}
+// The real page with this unsaved change in it, as HTML for a script-less frame.
+async function preview(ctx, b) {
+  if (!Object.hasOwn(TYPES, b.type)) stop(400, 'invalid_type');
+  const db = ctx.env.ATT_DB, data = await withFiles(db, b.type, clean(b.type, b.data || {})), old = b.id ? await getItem(db, b.id) : null, day = hkNow(ctx.now).slice(0, 10);
+  const members = data.visibility === 'members';
+  // A later start date should not leave the preview blank.
+  if (data.starts > day) data.starts = '';
+  const change = { id: old?.id || 999999999, type: b.type, data, pos: old?.pos ?? 1e9, version: 2, created_day: day };
+  const path = members ? '/members/news/' : data.home || data.urgent ? (b.where === 'home' ? '/' : TYPES[b.type].page) : TYPES[b.type].page;
+  const source = members ? ctx.newsHTML : await (await ctx.env.ASSETS.fetch(new Request(new URL(path, ctx.request.url)))).text();
+  const html = (await liveHtml(source, ctx.env, { now: ctx.now, change })).replace(/<script\b[^>]*><\/script>\n?/g, '').replace('loading="lazy"', 'loading="eager"');
+  return { html, path, anchor: `item-${change.id}` };
+}
+async function settingsPut(ctx, b) {
+  const db = ctx.env.ATT_DB;
+  if (b.home_max !== undefined) { if (!ctx.can.admin) stop(403, 'forbidden'); if (!Number.isInteger(b.home_max) || b.home_max < 1 || b.home_max > 8) stop(400, 'invalid_request'); await setting(db, 'home_max', b.home_max).run(); }
+  if (b.home_order !== undefined) { if (!Array.isArray(b.home_order) || b.home_order.length > 100 || b.home_order.some(x => !Number.isSafeInteger(x))) stop(400, 'invalid_request'); await setting(db, 'home_order', b.home_order).run(); }
+  if (b.seen) { if (!ctx.can.admin) stop(403, 'forbidden'); await setting(db, 'admin_seen', (await db.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM cms_versions').first()).n).run(); }
+  return { ok: true };
+}
+
+// ---- who may sign in with Google (管理員 only) ----
+export function normalEmail(s) {
+  const m = /^([^\s@<>"']{1,64})@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/.exec(typeof s === 'string' ? s.trim().toLowerCase() : '');
+  if (!m) return null;
+  return ['gmail.com', 'googlemail.com'].includes(m[2]) ? m[1].replace(/\+.*$/, '').replace(/\./g, '') + '@gmail.com' : m[0];
+}
+async function editors(ctx, method, b) {
+  const db = ctx.env.ATT_DB, at = new Date(ctx.now).toISOString();
+  if (!ctx.can.admin) stop(403, 'forbidden');
+  if (method === 'POST') {
+    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '', key = normalEmail(b.email), name = typeof b.name === 'string' ? b.name.trim().slice(0, 20) : '';
+    if (!key) throw new Invalid('email', '電郵地址不正確。');
+    if (!name || name === '網站管理員') throw new Invalid('name', '請填稱呼，修改紀錄會用這個名稱。');
+    if (!['editor', 'staff'].includes(b.role)) throw new Invalid('role', '請選擇權限。');
+    await db.prepare("INSERT INTO cms_editors (email_key, email, name, role, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email_key) DO UPDATE SET email = excluded.email, name = excluded.name, role = excluded.role, state = 'active'").bind(key, email, name, b.role, at).run();
+  } else if (method === 'DELETE') await db.prepare("UPDATE cms_editors SET state = 'removed' WHERE id = ?").bind(base(b.id)).run();
+  const { results } = await db.prepare("SELECT id, email, name, role, last_login FROM cms_editors WHERE state = 'active' ORDER BY id").all();
+  return { editors: results };
+}
+
+const ROUTES = { '': ['GET'], items: ['POST', 'PUT', 'DELETE'], restore: ['POST'], order: ['POST'], history: ['GET'], preview: ['POST'], settings: ['PUT'], files: ['POST'], editors: ['GET', 'POST', 'DELETE'] };
+export async function cmsApi(request, env, { now = Date.now(), newsHTML = '' } = {}) {
+  const url = new URL(request.url), route = url.pathname.replace(/^\/api\/cms\/?/, ''), method = request.method === 'HEAD' ? 'GET' : request.method;
+  if (!Object.hasOwn(ROUTES, route)) return reply(request, { error: 'not_found' }, 404);
+  if (!ROUTES[route].includes(method)) return reply(request, { error: 'method_not_allowed' }, 405, { Allow: ROUTES[route].join(', ') });
+  if (method !== 'GET' && request.headers.get('Origin') !== url.origin) return reply(request, { error: 'origin_not_allowed' }, 403);
+  if (!env.ATT_DB) return reply(request, { error: 'unavailable' }, 503);
+  const session = await authenticated(request, env), can = cmsAccess(session);
+  if (!session) return reply(request, { error: 'authentication_required' }, 401);
+  if (!can.edit) return reply(request, { error: 'forbidden' }, 403);
+  const ctx = { request, env, now, can, who: whoIs(session), newsHTML };
+  try {
+    if (route === 'files') return reply(request, await upload(ctx), 201);
+    let b = {};
+    if (method !== 'GET') {
+      if (!(request.headers.get('Content-Type') || '').startsWith('application/json')) stop(415, 'content_type');
+      try { b = JSON.parse(new TextDecoder().decode(await readLimited(request, 64 * 1024))); } catch (e) { if (e.status) throw e; stop(400, 'invalid_request'); }
+      if (!b || typeof b !== 'object' || Array.isArray(b)) stop(400, 'invalid_request');
+    }
+    if (route === '') return reply(request, await overview(ctx));
+    if (route === 'items') return method === 'POST' ? reply(request, await create(ctx, b), 201) : reply(request, await (method === 'PUT' ? update : remove)(ctx, b));
+    if (route === 'restore') return reply(request, await restore(ctx, b));
+    if (route === 'order') return reply(request, await order(ctx, b));
+    if (route === 'history') return reply(request, await history(ctx, url.searchParams));
+    if (route === 'preview') return reply(request, await preview(ctx, b));
+    if (route === 'settings') return reply(request, await settingsPut(ctx, b));
+    return reply(request, await editors(ctx, method, b));
+  } catch (e) {
+    if (e instanceof Invalid) return reply(request, { error: 'invalid', field: e.field, message: e.message }, 400);
+    if (e.body) return reply(request, e.body, e.status);
+    throw e;
+  }
+}
+
+// ---- nightly (cron in wrangler.jsonc) ----
+// 1. Files no published item uses are marked, and deleted a year later.
+// 2. If anything changed, a full copy of the content goes to the church Drive 網站／內容備份.
+export async function cmsNightly(env, { now = Date.now(), drive } = {}) {
+  const db = env.ATT_DB, at = new Date(now).toISOString();
+  const used = "EXISTS (SELECT 1 FROM cms_items i WHERE i.state = 'active' AND instr(i.data, cms_files.id) > 0)";
+  await db.batch([db.prepare(`UPDATE cms_files SET unused_since = NULL WHERE unused_since IS NOT NULL AND ${used}`), db.prepare(`UPDATE cms_files SET unused_since = ? WHERE unused_since IS NULL AND NOT ${used}`).bind(at)]);
+  const { results: old } = await db.prepare('SELECT id FROM cms_files WHERE unused_since < ? LIMIT 20').bind(new Date(now - FILE_RETENTION).toISOString()).all();
+  if (env.CMS_FILES) for (const f of old) { await env.CMS_FILES.delete(f.id); await db.prepare('DELETE FROM cms_files WHERE id = ?').bind(f.id).run(); }
+  if (!drive && !driveMode(env)) return { deleted: old.length, exported: false };
+  const latest = (await db.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM cms_versions').first()).n, last = (await cmsSettings(db)).exported || 0;
+  const { results: fresh } = await db.prepare('SELECT * FROM cms_files WHERE backed_up = 0 AND unused_since IS NULL LIMIT 5').all();
+  if (latest === last && !fresh.length) return { deleted: old.length, exported: false };
+  const d = drive || openDrive(env), folder = await d.folder(await d.folder(d.rootId, '網站'), '內容備份');
+  if (latest !== last) {
+    const all = async sql => (await db.prepare(sql).all()).results;
+    const copy = { exported_at: at, items: (await all('SELECT * FROM cms_items')).map(r => ({ ...r, data: JSON.parse(r.data) })), versions: (await all('SELECT * FROM cms_versions')).map(r => ({ ...r, data: JSON.parse(r.data) })), settings: await all('SELECT * FROM cms_settings'), files: await all('SELECT * FROM cms_files') };
+    await d.upload(folder, `內容備份 ${hkNow(now).slice(0, 10)}.json`, 'application/json', new TextEncoder().encode(JSON.stringify(copy)));
+    await setting(db, 'exported', latest).run();
+  }
+  if (fresh.length && env.CMS_FILES) {
+    const box = await d.folder(folder, '附件');
+    for (const f of fresh) { const o = await env.CMS_FILES.get(f.id); if (o) await d.upload(box, `${f.id.slice(0, 8)} ${f.name}`, f.mime, new Uint8Array(await o.arrayBuffer())); await db.prepare('UPDATE cms_files SET backed_up = 1 WHERE id = ?').bind(f.id).run(); }
+  }
+  return { deleted: old.length, exported: true };
+}

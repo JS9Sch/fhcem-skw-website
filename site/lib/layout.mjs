@@ -72,6 +72,7 @@ export function page({ path, title, description, body, bodyClass = '', head = ''
 ${head}</head>
 <body${bodyClass ? ` class="${bodyClass}"` : ''}>
 <a class="skip" href="#main">跳到主要內容</a>
+<!--live:banner--><!--/live:banner-->
 ${header(path)}
 <main id="main">
 ${body}
@@ -102,6 +103,8 @@ export function sec({ id, label, body, cls = '', labelId }) {
 
 // Marks text written for the redesign (not from the original site) for church review.
 // Unfinished features carry this badge so visitors can tell what is not ready yet.
+// Hidden link to 內容管理; site.js shows it on a browser that is signed in as an editor.
+export const edit = (type, label) => `<p class="edit-link" hidden><a href="/members/edit/#/${type}">編輯${label}</a></p>`;
 export const wip = () => '<span class="wip" title="這項功能仍在開發中">WIP・開發中</span>';
 export const draft = (text = '本段文字為新網站草稿，待教會審閱。') => `<p class="draft"><span class="tag">草稿</span>${text}</p>`;
 // Address with number ranges kept on one line ("205–209" must not break after the dash).

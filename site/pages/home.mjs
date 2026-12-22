@@ -1,10 +1,13 @@
 import documents from '../data/documents.mjs';
-import { page, arrow } from '../lib/layout.mjs';
+import { page, arrow, edit } from '../lib/layout.mjs';
 import { scene } from '../lib/scene.mjs';
-import { worshipCards, meetings, addressBlock, mapsButton, waysBlock, steps, stormCard, docList } from '../lib/blocks.mjs';
+import { mark, worshipCards } from '../lib/live.mjs';
+import { count, meetings, addressBlock, mapsButton, waysBlock, steps, stormCard, docList } from '../lib/blocks.mjs';
 
 export default function home() {
-  const body = `<section class="wall" aria-labelledby="hello">
+  const body = `${mark('news')}
+${edit('home', '最新消息')}
+<section class="wall" aria-labelledby="hello">
   <div class="wall-grid">
     <div class="sign" aria-hidden="true">
       <div class="bar"></div>
@@ -34,11 +37,12 @@ export default function home() {
   <h2 class="vlabel" id="week-h">每週聚會</h2>
   <div class="sec-body">
     <p class="lead reveal">每週兩堂崇拜，歡迎第一次來的朋友。</p>
-    ${worshipCards()}
-    <div class="weeknote"><span>另有主日學、祈禱會及團契，一星期共 ${meetings.length} 項恆常聚會。</span><a class="link" href="/meetings/">全部聚會時間</a></div>
+    ${mark('worship', worshipCards(meetings))}
+    <div class="weeknote"><span>另有主日學、祈禱會及團契，一星期共 ${count} 項恆常聚會。</span><a class="link" href="/meetings/">全部聚會時間</a></div>
   </div>
 </section>
 
+${mark('spare')}
 <section class="sec" id="visit" aria-labelledby="visit-h">
   <h2 class="vlabel" id="visit-h">怎樣來</h2>
   <div class="visit">

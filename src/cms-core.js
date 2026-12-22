@@ -1,0 +1,109 @@
+// 內容管理: what each kind of content holds, and the checks before anything is published.
+// The edit page draws its forms from TYPES, so the form and the checks cannot drift apart.
+import { youtubeId, DAY_NAMES, CATEGORIES } from '../site/lib/live.mjs';
+
+const NAME_HINT = '請勿寫會友全名。';
+const VISIBILITY = { key: 'visibility', label: '誰可以看', type: 'choice', options: [['public', '公開'], ['members', '只限會友']], initial: 'public' };
+const title = { key: 'title', label: '標題', type: 'text', max: 60, required: true };
+const body = (label = '內容', max = 3000) => ({ key: 'body', label, type: 'lines', max, help: `空一行會分段；網址會自動變成連結。${NAME_HINT}` });
+const imgs = (label = '圖片', max = 6) => ({ key: 'images', label, type: 'images', max });
+const pdfs = { key: 'files', label: '附件 PDF', type: 'files', max: 5 };
+const youtube = { key: 'youtube', label: 'YouTube 短片連結', type: 'youtube', help: '先把短片上載到教會 YouTube 頻道，再貼上連結。' };
+const dates = [
+  { key: 'start_date', label: '開始日期', type: 'date', required: true, half: true }, { key: 'start_time', label: '開始時間', type: 'time', half: true },
+  { key: 'end_date', label: '結束日期', type: 'date', half: true, help: '只有一天可留空。' }, { key: 'end_time', label: '結束時間', type: 'time', half: true },
+  { key: 'place', label: '地點', type: 'text', max: 80 },
+];
+const shownDates = [
+  { key: 'starts', label: '開始顯示', type: 'date', half: true, help: '留空＝即時顯示。' }, { key: 'ends', label: '最後顯示日期', type: 'date', half: true, help: '留空＝一直顯示。' },
+];
+const home = [
+  { key: 'home', label: '在首頁顯示', type: 'bool', help: '只有「公開」的項目會在首頁出現。' },
+  { key: 'home_from', label: '首頁開始日期', type: 'date', half: true, when: 'home', help: '留空＝即時顯示。' }, { key: 'home_to', label: '首頁最後日期', type: 'date', half: true, when: 'home' },
+];
+
+export const TYPES = {
+  notice: { name: '最新消息及通告', one: '通告', page: '/notices/', fields: [title, body(), VISIBILITY, ...shownDates, ...home,
+    { key: 'urgent', label: '緊急通告', type: 'bool', help: '全站每一頁頂部會出現紅色橫額，時間到會自動消失。' },
+    { key: 'urgent_until', label: '橫額消失時間', type: 'datetime', when: 'urgent' }, imgs(), pdfs, { key: 'url', label: '相關連結', type: 'url' }] },
+  event: { name: '活動', one: '活動', page: '/activities/', fields: [title, ...dates, body('簡介'), imgs('海報'), youtube, pdfs, { key: 'signup', label: '報名連結', type: 'url' }, VISIBILITY, ...home] },
+  spare: { name: '特別內容（備用區域）', one: '特別內容', page: '/', ordered: true, fields: [title, body(), imgs(), youtube, pdfs, VISIBILITY, ...shownDates] },
+  outside: { name: '堂外聚會推介', one: '堂外聚會', page: '/activities/', fields: [title, { key: 'host', label: '主辦機構', type: 'text', max: 60 }, ...dates, body('簡介', 1000), { key: 'url', label: '詳情連結', type: 'url' }, imgs('海報', 2), VISIBILITY] },
+  resource: { name: '信仰資源連結', one: '連結', page: '/activities/', ordered: true, fields: [{ ...title, label: '名稱' }, { key: 'url', label: '連結', type: 'url', required: true }, { ...body('一句簡介', 100), type: 'text', help: '' }, VISIBILITY] },
+  meeting: { name: '聚會時間', one: '聚會', page: '/meetings/', ordered: true, fields: [{ key: 'name', label: '聚會名稱', type: 'text', max: 30, required: true },
+    { key: 'category', label: '類別', type: 'choice', options: CATEGORIES.map(c => [c, c]), initial: '團契' },
+    { key: 'slots', label: '日子和時間', type: 'slots', max: 4, help: '沒有固定日子的聚會可以不加，並在備註說明。' },
+    { key: 'note', label: '備註', type: 'text', max: 40, help: '例如「每月第二週」。' },
+    { key: 'main', label: '主要崇拜（主頁顯示，時間表用紅字）', type: 'bool', help: '主頁和聚會時間頁的標題句子另外寫有崇拜時間。更改主要崇拜的時間時，請同時通知網站管理員。' }] },
+  staff: { name: '同工名單', one: '同工', page: '/contact/', ordered: true, fields: [{ key: 'role', label: '職銜', type: 'text', max: 12, required: true }, { key: 'name', label: '姓名及稱謂', type: 'text', max: 20, required: true, help: '只限傳道同工及幹事。' }] },
+  weather: { name: '颱風及暴雨安排', one: '颱風及暴雨安排', page: '/notices/weather/', single: true, fields: [
+    { key: 'sunday', label: '主日崇拜安排', type: 'lines', max: 600, required: true }, { key: 'cancel', label: '聚會取消', type: 'lines', max: 600, required: true }, { key: 'lowered', label: '訊號除下後', type: 'lines', max: 600, required: true }] },
+};
+export const nameOf = (type, d) => type === 'weather' ? TYPES.weather.name : type === 'staff' ? `${d.role}　${d.name}` : d.title || d.name;
+
+export class Invalid extends Error { constructor(field, message) { super(message); this.field = field; } }
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/, TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const validDay = d => DAY_RE.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
+export const FILE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
+function cleanField(f, v) {
+  const bad = m => { throw new Invalid(f.key, `「${f.label}」${m}`); };
+  if (f.type === 'bool') return v === true;
+  if (f.type === 'choice') { const c = v ?? f.initial; return f.options.some(([k]) => k === c) ? c : bad('請重新選擇。'); }
+  if (f.type === 'images' || f.type === 'files') {
+    if (v === undefined || v === null) return [];
+    if (!Array.isArray(v) || v.some(x => !FILE_ID.test(x?.id || ''))) bad('檔案資料不正確。');
+    const ids = [...new Set(v.map(x => x.id))];
+    if (ids.length > f.max) bad(`最多 ${f.max} 個檔案。`);
+    return ids; // details are filled in from the database by withFiles()
+  }
+  if (f.type === 'slots') {
+    if (v === undefined || v === null) return [];
+    if (!Array.isArray(v) || v.length > f.max) bad(`最多 ${f.max} 個時段。`);
+    return v.map(s => DAY_NAMES.includes(s?.day) && TIME_RE.test(s?.time || '') ? { day: s.day, time: s.time } : bad('每個時段都要選日子和時間。'));
+  }
+  if (v !== undefined && v !== null && typeof v !== 'string') bad('格式不正確。');
+  let t = (v || '').normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ');
+  t = f.type === 'lines' ? t.split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim() : t.replace(/\s+/g, ' ').trim();
+  if (!t) return f.required ? bad('必須填寫。') : '';
+  if (f.max && t.length > f.max) bad(`最多 ${f.max} 個字（現時 ${t.length} 個）。`);
+  if (f.type === 'date' && !validDay(t)) bad('日期不正確。');
+  if (f.type === 'time' && !TIME_RE.test(t)) bad('時間不正確。');
+  if (f.type === 'datetime' && !(validDay(t.slice(0, 10)) && t[10] === 'T' && TIME_RE.test(t.slice(11)))) bad('日期或時間不正確。');
+  if (f.type === 'youtube' && !youtubeId(t)) bad('請貼上單條 YouTube 短片的連結。');
+  if (f.type === 'url') {
+    let u; try { u = new URL(t); } catch { bad('請貼上完整網址，以 https:// 開頭。'); }
+    if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || t.length > 600) bad('請貼上完整網址，以 https:// 開頭。');
+    return u.href;
+  }
+  return t;
+}
+// Returns the tidy data for one item, or throws Invalid(field, message).
+export function clean(type, input) {
+  const d = {};
+  for (const f of TYPES[type].fields) d[f.key] = cleanField(f, input[f.key]);
+  if (d.end_date && d.end_date < d.start_date) throw new Invalid('end_date', '結束日期不可以早過開始日期。');
+  if (d.end_time && !d.start_time) throw new Invalid('start_time', '有結束時間時，請同時填開始時間。');
+  if (d.end_time && (!d.end_date || d.end_date === d.start_date) && d.end_time <= d.start_time) throw new Invalid('end_time', '結束時間要遲過開始時間。');
+  if (d.starts && d.ends && d.ends < d.starts) throw new Invalid('ends', '最後顯示日期不可以早過開始顯示日期。');
+  if (d.home && d.visibility !== 'public') throw new Invalid('home', '「只限會友」的項目不能在首頁顯示。');
+  if (!d.home && 'home' in d) d.home_from = d.home_to = '';
+  if (d.home && type === 'notice' && !d.home_to && !d.ends) throw new Invalid('home_to', '請填首頁最後日期，時間到會自動收起。');
+  if (d.home_from && d.home_to && d.home_to < d.home_from) throw new Invalid('home_to', '首頁最後日期不可以早過開始日期。');
+  if (d.urgent && d.visibility !== 'public') throw new Invalid('urgent', '緊急通告必須是「公開」。');
+  if (d.urgent && !d.urgent_until) throw new Invalid('urgent_until', '請填橫額消失時間。');
+  if (!d.urgent && 'urgent' in d) d.urgent_until = '';
+  if (type === 'meeting' && d.main && !d.slots.length) throw new Invalid('slots', '主要崇拜要有日子和時間。');
+  return d;
+}
+export const fileIds = (type, d) => TYPES[type].fields.filter(f => f.type === 'images' || f.type === 'files').flatMap(f => (d[f.key] || []).map(x => x.id || x));
+
+// File type from the first bytes, never from the name or the browser's word.
+export function sniff(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { mime: 'image/png', ext: 'png' };
+  const s = String.fromCharCode(...b.slice(0, 12));
+  if (s.startsWith('RIFF') && s.slice(8) === 'WEBP') return { mime: 'image/webp', ext: 'webp' };
+  if (s.startsWith('%PDF-')) return { mime: 'application/pdf', ext: 'pdf' };
+  return null;
+}

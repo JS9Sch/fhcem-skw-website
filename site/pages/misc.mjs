@@ -37,6 +37,7 @@ export function loginPage() {
         <p id="login-error" class="err" role="alert"></p>
         <button class="btn" type="submit" id="login-submit">登入 ${arrow}</button>
         <p class="form-note">忘記密碼請向傳道同工查詢。</p>
+        <!--google-login-->
       </form>
     </div>`;
   return page({ path: '/login/', title: '肢體專區登入', description: '信望愛福音會筲箕灣堂肢體專區登入。', body, bodyClass: 'login-page' });

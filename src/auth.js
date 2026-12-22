@@ -2,14 +2,17 @@
 // the 同工 password or the admin password (checked in unit-access.js) sign in 同工 or
 // 管理員, kept on that phone for 90 days. Every session also has a server record
 // (Durable Object), so logout revokes a copied cookie.
+// A person on the 內容管理 allow-list signs in with Google instead (src/google-login.js):
+// token role 'google', version = their row in cms_editors, seen by the rest of the site as 同工.
 import { staffPassword } from './unit-access.js';
 
 const encoder = new TextEncoder();
 export const COOKIE = '__Host-fhcem_preview';
 export const SESSION_SECONDS = 8 * 60 * 60;
 export const STAFF_SESSION_SECONDS = 90 * 24 * 60 * 60;
-const ROLES = ['member', 'staff', 'admin'];
-const lifetime = role => role === 'member' ? SESSION_SECONDS : STAFF_SESSION_SECONDS;
+export const GOOGLE_SESSION_SECONDS = 30 * 24 * 60 * 60;
+const ROLES = ['member', 'staff', 'admin', 'google'];
+const lifetime = role => role === 'member' ? SESSION_SECONDS : role === 'google' ? GOOGLE_SESSION_SECONDS : STAFF_SESSION_SECONDS;
 const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 const unhex = s => Uint8Array.from(s.match(/../g) || [], b => parseInt(b, 16));
 export function configured(env) {
@@ -54,7 +57,7 @@ async function verifiedToken(request, env, now) {
   if (!configured(env)) return false;
   const token = (request.headers.get('Cookie') || '').split(';').map(x => x.trim()).find(x => x.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);
   if (!token || token.length > 220) return false;
-  const match = token.match(/^(member|staff|admin)\.(\d{1,9})\.(\d+)\.([a-f0-9-]{36})\.([a-f0-9]{64})$/);
+  const match = token.match(/^(member|staff|admin|google)\.(\d{1,9})\.(\d+)\.([a-f0-9-]{36})\.([a-f0-9]{64})$/);
   if (!match) return false;
   const [, role, versionText, expiresText, id, sig] = match, expires = Number(expiresText), current = Math.floor(now / 1000);
   if (expires <= current || expires > current + lifetime(role)) return false;
@@ -72,6 +75,12 @@ export async function authenticated(request, env, now = Date.now()) {
     let current = null;
     try { current = await staffPassword(env); } catch { return false; } // database outage: fail closed
     if (current?.version !== token.version) return false;
+  }
+  if (token.role === 'google') {
+    // Read on every request, so taking someone off the list signs them out at once.
+    let person = null;
+    try { person = await env.ATT_DB.prepare("SELECT id, name, role FROM cms_editors WHERE id = ? AND state = 'active'").bind(token.version).first(); } catch { return false; }
+    return person ? { ...token, role: 'staff', editor: { id: person.id, name: person.name, role: person.role } } : false;
   }
   return token;
 }

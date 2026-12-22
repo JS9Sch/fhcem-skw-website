@@ -1,0 +1,166 @@
+// The parts of the public pages that 內容管理 can change. Pure functions, used twice:
+// by site/build.mjs for the committed pages (the fallback) and by the Worker, which
+// replaces each <!--live:name-->…<!--/live:name--> region with the content in D1.
+import { esc, arrow, external, scheduleNote, reportNote, sourceNote } from './layout.mjs';
+import { ICONS } from './icons.mjs';
+
+export const mark = (name, html = '') => `<!--live:${name}-->${html}<!--/live:${name}-->`;
+export const DAY_NAMES = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+export const CATEGORIES = ['崇拜', '學習', '禱告', '團契'];
+const DAYS = [['星期日', '日', '主日'], ['星期一', '一'], ['星期二', '二'], ['星期三', '三'], ['星期四', '四'], ['星期五', '五'], ['星期六', '六']];
+
+// ---- 聚會時間 ----
+// item: {category, name, slots:[{day,time}], note, main}; main = the two main services.
+export function weekGrid(meetings, { id = '' } = {}) {
+  const cols = DAYS.map(([day, short, sub]) => {
+    // "also" marks the later columns of a meeting held on two days so the filter counts it once.
+    const items = meetings.flatMap(m => m.slots.filter(s => s.day === day).map(s => ({ ...m, time: s.time, also: m.slots[0].day !== day }))).sort((a, b) => a.time.localeCompare(b.time));
+    const list = items.length
+      ? `<ul>${items.map(m => `<li data-cat="${esc(m.category)}"${m.also ? ' data-also' : ''}${m.main ? ' class="worship"' : ''}><time>${esc(m.time)}</time><span>${esc(m.name)}</span>${m.note ? `<small>${esc(m.note)}</small>` : ''}</li>`).join('')}</ul>`
+      : '';
+    return `<div class="day" role="listitem"><h3><span class="vh">${day}</span><span aria-hidden="true">${short}</span>${sub ? `<small aria-hidden="true">${sub}</small>` : ''}</h3>${list}</div>`;
+  });
+  const loose = meetings.filter(m => !m.slots.length);
+  const extra = loose.length ? `<ul class="week-extra reveal"${id ? ` id="${id}-extra"` : ''}>${loose.map(m => `<li data-cat="${esc(m.category)}"><span>另有</span><b>${esc(m.name)}</b><small>${esc(m.note)}</small></li>`).join('')}</ul>` : '';
+  return `<div class="week reveal" role="list"${id ? ` id="${id}"` : ''}>${cols.join('')}</div>${extra}`;
+}
+export function worshipCards(meetings) {
+  const items = meetings.filter(m => m.main && m.slots.length).sort((a, b) => DAY_NAMES.indexOf(a.slots[0].day) - DAY_NAMES.indexOf(b.slots[0].day));
+  return `<div class="wcards reveal">${items.map(m => `<div class="wcard"><span class="d">${esc(m.slots[0].day.replace('星期', '週'))}</span><time>${esc(m.slots[0].time)}</time><b>${esc(m.name)}</b>${m.note ? `<small>${esc(m.note)}</small>` : ''}</div>`).join('')}</div>`;
+}
+const LINES = { 崇拜: '主日及週六晚崇拜，另有幼兒崇拜。', 學習: '主日學及青成聖經班。', 禱告: '每週三有例行祈禱會。', 團契: '按年齡及生活階段分組的團契和小組。' };
+export function activityCards(meetings) {
+  return `<div class="acts">${CATEGORIES.map(cat => {
+    const list = meetings.filter(m => m.category === cat);
+    return `<article class="act reveal" aria-labelledby="act-${cat}">
+      <div class="act-icon">${ICONS[cat]}</div>
+      <h3 id="act-${cat}">${cat}<small>${list.length} 項恆常聚會</small></h3>
+      <p>${LINES[cat]}</p>
+      <ul>${list.map(m => `<li>${esc(m.name)}</li>`).join('')}</ul>
+      <a class="link more" href="/meetings/?cat=${encodeURIComponent(cat)}">看${cat}聚會時間</a>
+    </article>`;
+  }).join('')}</div>`;
+}
+export const staffList = staff => `<dl class="staff reveal">${staff.map(s => `<div><dt>${esc(s.role)}</dt><dd>${esc(s.name)}</dd></div>`).join('')}</dl>`;
+export const stormList = w => `<dl>
+    <div><dt>主日崇拜</dt><dd>${esc(w.sunday)}</dd></div>
+    <div><dt>其他聚會</dt><dd>${esc(w.cancel)}</dd></div>
+    <div><dt>訊號除下後</dt><dd>${esc(w.lowered)}</dd></div>
+  </dl>`;
+
+// ---- dates (all Hong Kong time) ----
+export const hkNow = now => new Date(now + 8 * 3600e3).toISOString().slice(0, 16);
+const dayText = (d, year = true) => `${year ? Number(d.slice(0, 4)) + ' 年 ' : ''}${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日（${'日一二三四五六'[new Date(d + 'T00:00:00Z').getUTCDay()]}）`;
+export function whenText(e) {
+  const end = e.end_date && e.end_date !== e.start_date ? e.end_date : '';
+  const first = dayText(e.start_date) + (e.start_time ? ' ' + e.start_time : '');
+  if (end) return `${first} 至 ${dayText(end, end.slice(0, 4) !== e.start_date.slice(0, 4))}${e.end_time ? ' ' + e.end_time : ''}`;
+  return first + (e.end_time ? `–${e.end_time}` : '');
+}
+// 'soon' | 'live' | 'past' for one item at this Hong Kong time.
+export function phase(type, d, hk) {
+  const day = hk.slice(0, 10);
+  if (type === 'event' || type === 'outside') return (d.end_date || d.start_date) < day ? 'past' : 'live';
+  if (d.starts && d.starts > day) return 'soon';
+  if (d.ends && d.ends < day) return 'past';
+  return 'live';
+}
+export const onHome = (type, d, hk) => !!d.home && d.visibility === 'public' && phase(type, d, hk) === 'live'
+  && (!d.home_from || d.home_from <= hk.slice(0, 10)) && (!d.home_to || d.home_to >= hk.slice(0, 10));
+export const isUrgent = (d, hk) => !!d.urgent && d.visibility === 'public' && phase('notice', d, hk) === 'live' && d.urgent_until > hk;
+
+// ---- free text: escaped, blank line = new paragraph, web addresses become links ----
+const URL_RE = /https?:\/\/[^\s<>"'（）「」，。；、]+/g;
+export function richText(s) {
+  const link = line => {
+    let out = '', at = 0;
+    for (const m of line.matchAll(URL_RE)) { out += esc(line.slice(at, m.index)) + `<a href="${esc(m[0])}" target="_blank" rel="noopener">${esc(m[0])}</a>`; at = m.index + m[0].length; }
+    return out + esc(line.slice(at));
+  };
+  return String(s || '').split(/\n{2,}/).filter(p => p.trim()).map(p => `<p>${p.split('\n').map(link).join('<br>')}</p>`).join('');
+}
+const fileUrl = f => `/files/${f.id}/${encodeURIComponent(f.name)}`;
+export const youtubeId = u => (/^https:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]|$)/.exec(u || '') || [])[1] || '';
+const newTab = '<span class="vh">（在新分頁開啟）</span>';
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const images = d => (d.images || []).length ? `<div class="post-imgs${d.images.length > 1 ? ' many' : ''}">${d.images.map((f, i) => `<a href="${esc(fileUrl(f))}" target="_blank" rel="noopener"><img src="${esc(fileUrl(f))}" alt="${esc(d.title)}圖片${d.images.length > 1 ? i + 1 : ''}"${f.w && f.h ? ` width="${Number(f.w)}" height="${Number(f.h)}"` : ''} loading="lazy">${newTab}</a>`).join('')}</div>` : '';
+// YouTube refuses to play without a referrer, so the frame sets its own policy.
+const video = d => youtubeId(d.youtube) ? `<div class="post-video"><iframe src="https://www.youtube-nocookie.com/embed/${youtubeId(d.youtube)}" title="${esc(d.title)}短片" loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen"></iframe></div><p class="post-alt"><a href="https://www.youtube.com/watch?v=${youtubeId(d.youtube)}" target="_blank" rel="noopener">在 YouTube 觀看${newTab}</a></p>` : '';
+const files = d => (d.files || []).length ? `<ul class="pdfs">${d.files.map(f => `<li><a href="${esc(fileUrl(f))}" target="_blank" rel="noopener"><b>${esc(f.name.replace(/\.pdf$/i, ''))}</b><small>PDF・${Math.max(1, Math.round(f.size / 1024))} KB</small>${external}${newTab}</a></li>`).join('')}</ul>` : '';
+const button = (href, label) => href ? `<div class="cta"><a class="btn" href="${esc(href)}" target="_blank" rel="noopener">${label} ${arrow}${newTab}</a></div>` : '';
+
+// One notice, event, outside meeting or spare block in full.
+function post(row, cls = '') {
+  const d = row.data, dated = d.start_date;
+  const meta = [dated && whenText(d), d.place, d.host && `主辦：${d.host}`].filter(Boolean);
+  return `<article class="post ${cls}" id="item-${Number(row.id)}" aria-labelledby="item-${Number(row.id)}-h">
+    <div class="post-text"><h3 id="item-${Number(row.id)}-h">${esc(d.title)}</h3>${meta.length ? `<ul class="post-meta">${meta.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}${richText(d.body)}${button(d.signup, '報名')}${button(d.url, '詳情')}${files(d)}</div>
+    ${images(d) || video(d) ? `<div class="post-media">${images(d)}${video(d)}</div>` : ''}
+  </article>`;
+}
+const posts = (rows, cls) => `<div class="posts">${rows.map(r => post(r, cls)).join('')}</div>`;
+const section = (id, label, body) => `<section class="sec" id="${id}" aria-labelledby="${id}-h">
+  <h2 class="vlabel" id="${id}-h">${label}</h2>
+  <div class="sec-body">${body}</div>
+</section>`;
+const linkCards = rows => `<ul class="cards">${rows.map(r => `<li id="item-${Number(r.id)}"><a href="${esc(r.data.url)}" target="_blank" rel="noopener"><b>${esc(r.data.title)}</b><span>${esc(r.data.body || host(r.data.url))}</span><i>前往 ${arrow}</i>${newTab}</a></li>`).join('')}</ul>`;
+
+export const noEvents = `<div class="first reveal"><p>暫時未有特別活動消息。查詢近期活動，請致電教會。</p><div class="cta"><a class="btn" href="tel:+85225609640">致電 2560 9640 ${arrow}</a><a class="link" href="/meetings/">看聚會時間</a></div></div>`;
+export const PAST_SHOWN = 12;
+
+// ---- regions: which item types each needs, and how it is drawn ----
+const byStart = (a, b) => (a.data.start_date + (a.data.start_time || '')).localeCompare(b.data.start_date + (b.data.start_time || '')) || a.id - b.id;
+const byNew = (a, b) => (b.data.starts || b.created_day).localeCompare(a.data.starts || a.created_day) || b.id - a.id;
+const byPos = (a, b) => a.pos - b.pos || a.id - b.id;
+const shown = (c, type, visibility = 'public') => c.rows.filter(r => r.type === type && r.data.visibility === visibility && phase(type, r.data, c.hk) === 'live');
+const list = (c, type) => c.rows.filter(r => r.type === type).sort(byPos).map(r => r.data);
+// Still the first copy? Then the page keeps its original source line ("按 … 整理").
+const untouched = (c, type) => !c.settings['edited_' + type];
+const weather = c => c.rows.find(r => r.type === 'weather')?.data;
+
+// Home cards in the order set in 內容管理; items not placed yet come first, newest first.
+export function homeCards(rows, order, hk) {
+  const place = r => { const i = order.indexOf(r.id); return i < 0 ? -1 : i; };
+  return rows.filter(r => (r.type === 'notice' || r.type === 'event') && onHome(r.type, r.data, hk)).sort((a, b) => place(a) - place(b) || b.id - a.id);
+}
+const newsCard = r => {
+  const d = r.data, img = d.images?.[0], href = `${r.type === 'event' ? '/activities/' : '/notices/'}#item-${Number(r.id)}`;
+  return `<li><a class="news${img ? ' has-img' : ''}" href="${href}">${img ? `<img src="${esc(fileUrl(img))}" alt=""${img.w && img.h ? ` width="${Number(img.w)}" height="${Number(img.h)}"` : ''}>` : ''}<span class="news-text"><small>${r.type === 'event' ? esc(whenText(d)) : '通告'}</small><b>${esc(d.title)}</b>${!img && d.body ? `<span class="news-body">${esc(d.body.replace(/\s+/g, ' ').slice(0, 90))}${d.body.length > 90 ? '…' : ''}</span>` : ''}<i>詳情 ${arrow}</i></span></a></li>`;
+};
+
+const REGIONS = {
+  banner: [['notice'], c => shown(c, 'notice').filter(r => isUrgent(r.data, c.hk)).sort(byNew).map(r => `<aside class="urgent" aria-label="緊急通告"><p><b>緊急通告</b><span>${esc(r.data.title)}</span><a href="/notices/#item-${Number(r.id)}">詳情</a></p></aside>`).join('')],
+  news: [['notice', 'event'], c => { const cards = homeCards(c.rows, c.settings.home_order, c.hk).slice(0, c.settings.home_max); return cards.length ? section('news', '最新消息', `<ul class="newscards" data-count="${cards.length}">${cards.map(newsCard).join('')}</ul>`) : ''; }],
+  spare: [['spare'], c => { const rows = shown(c, 'spare').sort(byPos); return rows.length ? section('more', '特別內容', posts(rows)) : ''; }],
+  worship: [['meeting'], c => worshipCards(list(c, 'meeting'))],
+  count: [['meeting'], c => String(list(c, 'meeting').length)],
+  week: [['meeting'], c => weekGrid(list(c, 'meeting'), { id: 'week-grid' })],
+  'week-note': [['meeting'], c => untouched(c, 'meeting') ? scheduleNote : sourceNote],
+  acts: [['meeting'], c => activityCards(list(c, 'meeting'))],
+  storm: [['weather'], c => weather(c) ? stormList(weather(c)) : null],
+  'weather-cancel': [['weather'], c => weather(c) ? esc(weather(c).cancel) : null],
+  'weather-lowered': [['weather'], c => weather(c) ? esc(weather(c).lowered) : null],
+  'weather-sunday': [['weather'], c => weather(c) ? esc(weather(c).sunday) : null],
+  'weather-date': [['weather'], c => untouched(c, 'weather') ? null : '以教會最新公布為準'],
+  staff: [['staff'], c => staffList(list(c, 'staff'))],
+  'staff-note': [['staff'], c => untouched(c, 'staff') ? reportNote : sourceNote],
+  events: [['event'], c => { const rows = shown(c, 'event').sort(byStart); return rows.length ? posts(rows) : noEvents; }],
+  past: [['event'], c => { const rows = c.rows.filter(r => r.type === 'event' && r.data.visibility === 'public' && phase('event', r.data, c.hk) === 'past').sort(byStart).reverse().slice(0, PAST_SHOWN); return rows.length ? `<details class="past"><summary>過往活動（${rows.length}）</summary>${posts(rows)}</details>` : ''; }],
+  outside: [['outside'], c => { const rows = shown(c, 'outside').sort(byStart); return rows.length ? section('outside', '堂外聚會', posts(rows)) : ''; }],
+  resources: [['resource'], c => { const rows = shown(c, 'resource').sort(byPos); return rows.length ? section('resources', '信仰資源', linkCards(rows)) : ''; }],
+  noticelist: [['notice'], c => { const rows = shown(c, 'notice').sort(byNew); return rows.length ? section('latest', '最新通告', posts(rows)) : ''; }],
+  // 肢體專區 → 會友消息. Served only after the login check.
+  members: [['notice', 'event', 'outside', 'resource', 'spare'], c => {
+    const m = type => shown(c, type, 'members');
+    const parts = [['通告', m('notice').sort(byNew)], ['活動', m('event').sort(byStart)], ['堂外聚會', m('outside').sort(byStart)], ['特別內容', m('spare').sort(byPos)]].filter(([, r]) => r.length).map(([label, r], i) => section('m' + i, label, posts(r)));
+    const res = m('resource').sort(byPos); if (res.length) parts.push(section('m-res', '信仰資源', linkCards(res)));
+    return parts.join('\n') || section('m0', '消息', '<p>暫時未有只限會友的消息。</p>');
+  }],
+};
+const MARK_RE = /<!--live:([a-z-]+)-->([\s\S]*?)<!--\/live:\1-->/g;
+export const typesFor = html => [...new Set([...html.matchAll(MARK_RE)].flatMap(m => REGIONS[m[1]]?.[0] || []))];
+// A region whose function returns null keeps the committed text.
+export function applyLive(html, { rows, settings, now }) {
+  const c = { rows, settings, hk: hkNow(now) };
+  return html.replace(MARK_RE, (all, name, fallback) => { const r = REGIONS[name]; return r ? r[1](c) ?? fallback : all; });
+}

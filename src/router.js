@@ -4,6 +4,8 @@ import { memberResources } from './member-resources.js';
 import { attendanceApi } from './attendance.js';
 import { songsApi, googleApi } from './songs.js';
 import { updatesApi } from './updates.js';
+import { cmsApi, cmsAccess, cmsFile, withLive, unseenChanges } from './cms.js';
+import { googleLogin, googleLoginOn, loginButton } from './google-login.js';
 import { configured, passwordMatches, sessionCookie, clearCookie, authenticated, revokeSession, SessionStorageUnavailable } from './auth.js';
 import { identify, readLink } from './unit-access.js';
 // Member views share one protected page; the script picks the view from the path.
@@ -46,9 +48,9 @@ export function siteRedirect(url) {
  if (old) { target.pathname = old; target.search = ''; }
  return target.href;
 }
-const PRIVATE_PREFIXES = ['/members', '/api/', '/login', '/attendance'];
+const PRIVATE_PREFIXES = ['/members', '/api/', '/login', '/attendance', '/files/'];
 export const indexable = url => url.hostname === CANONICAL_HOST && !PRIVATE_PREFIXES.some(p => url.pathname.startsWith(p));
-async function handle(request, env, { memberScript, memberHTML, waitUntil }) {
+async function handle(request, env, { memberScript, memberHTML, editScript, editHTML, newsHTML, waitUntil }) {
  const url=new URL(request.url), path=url.pathname;
  if (path==='/api/login'||path==='/api/logout') {
   if(request.method!=='POST')return json({error:'method_not_allowed'},405,{'Allow':'POST'});
@@ -66,14 +68,27 @@ async function handle(request, env, { memberScript, memberHTML, waitUntil }) {
  if(path.startsWith('/api/google/'))return googleApi(request,env);
  // 網站更新: same rule (methods, Origin for writes, then the 肢體專區 login; only 管理員 writes).
  if(path==='/api/updates')return updatesApi(request,env);
+ // 內容管理: same rule; only the allow-list and 管理員 may use it.
+ if(path==='/api/cms'||path.startsWith('/api/cms/'))return cmsApi(request,env,{newsHTML});
+ if(path.startsWith('/api/auth/google/'))return googleLogin(request,env);
  if(request.method!=='GET'&&request.method!=='HEAD')return json({error:'method_not_allowed'},405);
  if(path==='/api/session'){
   const session=await authenticated(request,env);
-  if(session)return json({authenticated:true,role:session.role});
+  if(session)return json({authenticated:true,role:session.role,edit:cmsAccess(session).edit,...(session.role==='admin'?{changes:await unseenChanges(env)}:{})});
   return json(await readLink(request,env)?{authenticated:false,link:true}:{authenticated:false});
  }
  if(path==='/api/member-resources')return memberResources(request,env);
  if(path.startsWith('/api/'))return json({error:'not_found'},404);
+ if(path.startsWith('/files/'))return cmsFile(request,env);
+ if(['/members/news','/members/edit'].includes(path))return new Response(null,{status:301,headers:{Location:path+'/'}});
+ if(path==='/members/news/'||path==='/members/edit/'||path==='/members/edit/app.js') {
+  const session=await authenticated(request,env);
+  if(!session)return path.endsWith('.js')?json({error:'authentication_required'},401):new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(path),'Cache-Control':'no-store'}});
+  if(path!=='/members/news/'&&!cmsAccess(session).edit)return path.endsWith('.js')?json({error:'forbidden'},403):new Response(null,{status:302,headers:{Location:'/members/','Cache-Control':'no-store'}});
+  const [text,type]=path==='/members/news/'?[newsHTML,'text/html']:path==='/members/edit/'?[editHTML,'text/html']:[editScript,'text/javascript'];
+  const page=new Response(request.method==='HEAD'?null:text,{headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'}});
+  return path==='/members/news/'?withLive(page,env):page;
+ }
  if(path==='/members'||path.startsWith('/members/')) {
   if(path==='/members'||MEMBER_VIEWS.some(v=>path===`/members/${v}`))return new Response(null,{status:301,headers:{Location:path+'/'}});
   if(!await authenticated(request,env)&&!(LINK_PATHS.includes(path)&&await readLink(request,env))) {
@@ -82,11 +97,17 @@ async function handle(request, env, { memberScript, memberHTML, waitUntil }) {
    return new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(next),'Cache-Control':'no-store'}});
   }
   if(path==='/members/app.js')return new Response(request.method==='HEAD'?null:memberScript,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}});
-  if(memberPagePath(path))return new Response(request.method==='HEAD'?null:memberHTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+  if(memberPagePath(path))return withLive(new Response(request.method==='HEAD'?null:memberHTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}}),env);
   return new Response('Not found',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
  }
  // Test addresses (workers.dev etc.) stay out of search engines; www serves public/robots.txt.
  if(path==='/robots.txt'&&url.hostname!==CANONICAL_HOST)return new Response('User-agent: *\nDisallow: /\n',{headers:{'Content-Type':'text/plain'}});
+ // Pages get the content from 內容管理, so a browser's old copy (If-None-Match) is not asked about.
+ if(request.method==='GET'&&!/\.[a-z0-9]+$/i.test(path)){
+  const headers=new Headers(request.headers);headers.delete('If-None-Match');headers.delete('If-Modified-Since');
+  const page=await withLive(await env.ASSETS.fetch(new Request(request.url,{headers})),env);
+  return path==='/login/'&&googleLoginOn(env)?new Response((await page.text()).replace('<!--google-login-->',loginButton),page):page;
+ }
  return env.ASSETS.fetch(request);
 }
 export async function respond(request, env, files) {
@@ -107,7 +128,7 @@ export async function respond(request, env, files) {
  const memberPage = memberPagePath(new URL(request.url).pathname) && response.status === 200;
  // The 肢體專區 page (one document for every member view) also allows Google Picker for the
  // 詩歌庫: api.js from apis.google.com, the Picker iframe on docs.google.com / drive.google.com.
- // Public pages keep script-src 'self' and no frames.
- response.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'" + (memberPage ? ' https://apis.google.com' : '') + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src " + (memberPage ? 'https://docs.google.com https://drive.google.com' : "'none'"));
+ // Public pages keep script-src 'self'; the only frame is a YouTube video in an event.
+ response.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'" + (memberPage ? ' https://apis.google.com' : '') + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src " + (memberPage ? 'https://docs.google.com https://drive.google.com' : 'https://www.youtube-nocookie.com'));
  return response;
 }

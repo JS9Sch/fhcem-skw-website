@@ -11,6 +11,7 @@ import { activitiesPage } from './pages/activities.mjs';
 import { noticesPage, documentPage, covidPage } from './pages/notices.mjs';
 import { contactPage } from './pages/contact.mjs';
 import { creditsPage, loginPage, attendanceLinkPage, notFoundPage } from './pages/misc.mjs';
+import { editIndex, newsIndex } from './pages/edit.mjs';
 import { memberIndex } from './pages/members.mjs';
 
 export const PAGES = {
@@ -35,6 +36,8 @@ export const PAGES = {
   'robots.txt': robots,
   'sitemap.xml': sitemap,
   '../src/member-index.txt': memberIndex,
+  '../src/edit-index.txt': editIndex,
+  '../src/news-index.txt': newsIndex,
 };
 
 // Search engines: only the public pages on www.fhcem-skw.org (the Worker adds noindex elsewhere).

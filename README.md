@@ -122,3 +122,12 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 公開：`/`、`/about/`（`faith/`、`history/`、`churches/`）、`/meetings/`、`/activities/`、`/notices/`（`weather/`、`song-copyright/`、`recreation/`、`weddings-funerals/`、`covid-2023/`）、`/contact/`、`/credits/`、`/login/`、`/attendance/`（打開團契點名連結）。不存在的網址顯示 404 頁；舊 Wix 網址不再轉向。
 
 肢體專區：`/members/`、`/members/resources/`、`/members/attendance/`、`/members/songs/`（`?song=<id>` 歌頁、`?tab=upload`、`?tab=admin`）、`/members/rooms/`、`/members/ppt/`。未登入會 302 到 `/login/?next=…`；`/members/app.js` 未登入回 401。只持團契點名連結的手機只可開 `/members/attendance/` 及其程式檔。
+
+## 內容管理（CMS）
+
+- 編輯頁 `/members/edit/`，API `/api/cms`，會友消息 `/members/news/`，檔案 `/files/<id>/<name>`。
+- 可以編輯：准許名單（`cms_editors`，用 Google 登入）內的「編輯＋同工」，以及網站管理員。共用同工密碼不能編輯。
+- 內容在 D1（`migrations/0005_cms.sql`），每次儲存都在 `cms_versions` 留下一個版本；圖片和 PDF 在 R2 `fhcem-skw-files`（binding `CMS_FILES`）。未有 R2 時其他功能照常，只是不能上載。
+- 每日 03:00（香港時間）把內容備份到教會 Drive「網站／內容備份」，並刪除一年沒有使用的檔案。
+- Google 登入：在 Google Cloud 的 OAuth client 加入 `https://www.fhcem-skw.org/api/auth/google/callback`，同意畫面設為 In production，再設 Worker 變數 `GOOGLE_LOGIN=on`。
+- 測試：`scripts/cms.test.mjs`（`npm test`）及 `scripts/check-cms.py`（只限本機）。

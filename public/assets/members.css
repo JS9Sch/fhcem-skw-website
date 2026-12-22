@@ -398,3 +398,4 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .workspace .up-mini .up-item{padding:12px 0}
 .workspace .up-mini .up-item:first-child{padding-top:0}
 .wip{display:inline-block;font:700 11px/1.6 var(--hei,sans-serif);letter-spacing:.04em;color:#fff;background:#B5541A;padding:0 7px;border-radius:3px;white-space:nowrap;vertical-align:2px;margin:0 6px}\n
+.workspace .cms-dot{display:inline-block;background:var(--red);color:#fff;font-size:12px;line-height:1.7;padding:0 8px;border-radius:10px;white-space:nowrap}

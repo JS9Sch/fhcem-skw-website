@@ -6,7 +6,7 @@ Cloudflare Workers + Pages website for 信望愛福音會筲箕灣堂 (Node.js >
 
 - `site/` — Static page templates, layouts, and structured data (`site/data/`). `npm run build` generates `public/**/index.html` and `src/member-index.txt`; commit generated outputs (`npm test` verifies they are up to date).
 - `public/` — Publicly accessible static pages, `assets/`, photos, and four public PDFs.
-- `src/` — Worker entrypoint (`worker.js`), router (`router.js`), auth/sessions (`auth.js`, `session-store.js`), fellowship attendance (`attendance*.js`, `unit-access.js`), song library (`songs*.js`, `drive.js`), site updates (`updates.js`), and member bundles (`member-app.txt`, `member-index.txt`).
+- `src/` — Worker entrypoint (`worker.js`), router (`router.js`), auth/sessions (`auth.js`, `session-store.js`), fellowship attendance (`attendance*.js`, `unit-access.js`), song library (`songs*.js`, `drive.js`), site updates (`updates.js`), 內容管理 (`cms.js`, `cms-core.js`, `google-login.js`), and member bundles (`member-app.txt`, `member-index.txt`, `edit-app.txt`, `edit-index.txt`, `news-index.txt`).
 - `preview-address/` — Pages Service Binding wrapper to the Worker.
 - `scripts/` — Build checks, unit tests, public-safety check, and Playwright verification scripts.
 
@@ -20,9 +20,11 @@ npm run check:public # Verify no private/secret files leak into public/
 npm run dev          # Local HTTPS preview at https://localhost:8787
 ```
 
-Playwright checks against `https://localhost:8787` (Python + Playwright + Chromium): `scripts/check-pages.py --members`, `check-auth.py`, `check-session-revocation.py`, `check-resources.py`, `check-doc-layout.py`, `check-ui-controls.py`, `check-walks.py`, `check-songs.py`, `check-updates.py`, `check-preview.py`.
+Playwright checks against `https://localhost:8787` (Python + Playwright + Chromium): `scripts/check-pages.py --members`, `check-auth.py`, `check-session-revocation.py`, `check-resources.py`, `check-doc-layout.py`, `check-ui-controls.py`, `check-walks.py`, `check-songs.py`, `check-updates.py`, `check-cms.py`, `check-preview.py`.
 
 ## Hard Guardrails
+
+- **內容管理**: `<!--live:name-->` regions in the built pages are replaced from D1 (`cms_items`) on each request by `site/lib/live.mjs`; the built text is only the fallback. Change timetable, staff, notices, events and weather text in 內容管理, not in `site/data/`. Who may edit is decided only by `cmsAccess()` in `src/cms.js`.
 
 - **Public repository privacy**: Every committed file and git history entry is public. Never commit `.env`, `.dev.vars`, API keys, cookies, member full names, internal PDFs/reports, private Drive URLs, or `evidence/`. Always pass `npm run check:public`.
 - **Auth & access boundaries**: Keep song permissions centralized in `src/songs.js` (`songAccess()`) and updates permissions in `src/updates.js` (`updatesAccess()`). Never weaken session revocation or allow fellowship link tokens outside `/members/attendance/`.

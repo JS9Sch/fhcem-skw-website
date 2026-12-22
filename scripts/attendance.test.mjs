@@ -191,7 +191,7 @@ test('one login box: member 8 h, 同工 and admin 90 days; 同工 password chang
   assert.equal(await m.login('wrong-password'), 401);
   assert.equal(await m.login(MEMBER_PASSWORD), 200);
   assert.match(m.jar[COOKIE], /^member\.0\.\d{10}\./);
-  assert.deepEqual((await m.page('GET', '/api/session')).body, { authenticated: true, role: 'member' });
+  assert.deepEqual((await m.page('GET', '/api/session')).body, { authenticated: true, role: 'member', edit: false });
   const a = await admin(env);
   assert.match(a.jar[COOKIE], /^admin\.0\./);
   assert.equal((await a.call('GET', 'me')).body.role.name, '網站管理員');
@@ -207,7 +207,7 @@ test('one login box: member 8 h, 同工 and admin 90 days; 同工 password chang
   assert.match(cookie, /Max-Age=7776000/); // 90 days
   assert.match((await m.page('POST', '/api/login', { password: MEMBER_PASSWORD }, { cookies: {} })).headers.get('Set-Cookie'), /Max-Age=28800/);
   assert.equal((await s.call('GET', 'me')).body.role.name, '傳道同工');
-  assert.deepEqual((await s.page('GET', '/api/session')).body, { authenticated: true, role: 'staff' });
+  assert.deepEqual((await s.page('GET', '/api/session')).body, { authenticated: true, role: 'staff', edit: false });
   assert.equal((await s.page('GET', '/members/rooms/')).status, 200); // 同工 are members too
   // Only the admin sets the 同工 password; a member cannot touch staff routes.
   assert.equal((await s.call('POST', 'staff-password', {})).status, 403);

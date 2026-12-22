@@ -1,6 +1,7 @@
 import content from '../data/content.mjs';
 import documents from '../data/documents.mjs';
-import { page, pagehead, sec, esc, external } from '../lib/layout.mjs';
+import { page, pagehead, sec, esc, external, edit } from '../lib/layout.mjs';
+import { mark } from '../lib/live.mjs';
 import { DOCS, stormCard, docList } from '../lib/blocks.mjs';
 import { statSync } from 'node:fs';
 
@@ -11,8 +12,8 @@ const kb = file => Math.round(statSync(new URL('../../public' + file, import.met
 function sections(slug) {
   const c = documents;
   if (slug === 'weather') return {
-    date: '教會 2026 年 11 月提供的指引', intro: '適用於八號或以上熱帶氣旋警告及黑色暴雨警告信號。', numbered: true,
-    items: c.weather.map((s, i) => ({ id: 'part-' + (i + 1), label: s.title, html: `<p>${esc(s.text)}</p>` })),
+    date: mark('weather-date', '教會 2026 年 11 月提供的指引'), intro: '適用於八號或以上熱帶氣旋警告及黑色暴雨警告信號。', numbered: true,
+    items: c.weather.map((s, i) => ({ id: 'part-' + (i + 1), label: s.title, html: `<p>${mark('weather-' + s.key, esc(s.text))}</p>` })),
   };
   if (slug === 'recreation' || slug === 'weddings-funerals') {
     const labels = slug === 'recreation'
@@ -37,7 +38,8 @@ function sections(slug) {
 
 export function noticesPage() {
   const body = pagehead({ title: '教會通告', lead: '聚會安排及教會指引。每份文件都可以在網頁閱讀，部分另附原本的 PDF。' }) +
-    sec({ id: 'now', label: '聚會安排', body: `<div class="notices">${stormCard(documents)}<div class="reveal">${docList({ skip: ['weather'] })}</div></div>` }) +
+    mark('noticelist') + edit('notice', '通告') +
+    sec({ id: 'now', label: '聚會安排', body: `<div class="notices">${stormCard(documents)}<div class="reveal">${docList({ skip: ['weather'] })}</div></div>${edit('weather', '颱風及暴雨安排')}` }) +
     sec({ id: 'pdf', label: '原文件', body: `<ul class="pdfs reveal">${DOCS.filter(d => d.file).map(d => `<li><a href="${d.file}" target="_blank" rel="noopener"><b>${d.title}</b><small>PDF・${kb(d.file)} KB</small>${external}<span class="vh">（在新分頁開啟）</span></a></li>`).join('')}</ul>` });
   return page({ path: '/notices/', title: '教會通告', description: '信望愛福音會筲箕灣堂的颱風及暴雨聚會安排、詩歌版權、康樂設施守則及聯會指引。', body });
 }
@@ -48,7 +50,7 @@ export function documentPage(slug) {
   const pdf = doc.file ? `<div class="cta"><a class="btn" href="${doc.file}" target="_blank" rel="noopener">開啟原文件（PDF・${kb(doc.file)} KB）${external}<span class="vh">（在新分頁開啟）</span></a><a class="link" href="${doc.file}" download>下載 PDF</a></div>` : '';
   const about = doc.file
     ? '<p>依原 PDF 整理段落和表格，部分小標題是為方便查閱而加上。金額、條款及聚會安排都是原文件內容，可開啟原文件核對。</p>'
-    : '<p>內容照錄教會 2026 年 11 月提供的文字，小標題是為方便查閱而加上。</p>';
+    : '<p>內容照錄教會提供的文字，小標題是為方便查閱而加上。</p>';
   const body = pagehead({ crumbs: CRUMB, title: doc.title, lead: esc(s.intro), note: `<p class="ph-meta">${s.date}</p>${pdf}` }) +
     `<div class="reader">
       <nav class="toc" aria-label="文件目錄"><h2>目錄</h2><ol>${s.items.map(i => `<li><a href="#${i.id}">${esc(i.label)}</a></li>`).join('')}</ol></nav>
