@@ -27,7 +27,7 @@ export const TYPES = {
     { key: 'urgent', label: '緊急通告', type: 'bool', help: '全站每一頁頂部會出現紅色橫額，時間到會自動消失。' },
     { key: 'urgent_until', label: '橫額消失時間', type: 'datetime', when: 'urgent' }, imgs(), pdfs, { key: 'url', label: '相關連結', type: 'url' }] },
   event: { name: '活動', one: '活動', page: '/activities/', fields: [title, ...dates, body('簡介'), imgs('海報'), youtube, pdfs, { key: 'signup', label: '報名連結', type: 'url' }, VISIBILITY, ...home] },
-  spare: { name: '特別內容（備用區域）', one: '特別內容', page: '/', ordered: true, fields: [title, body(), imgs(), youtube, pdfs, VISIBILITY, ...shownDates] },
+  spare: { name: '其他消息（備用區域）', one: '消息', page: '/', ordered: true, fields: [title, body(), imgs(), youtube, pdfs, VISIBILITY, ...shownDates] },
   outside: { name: '堂外聚會推介', one: '堂外聚會', page: '/activities/', fields: [title, { key: 'host', label: '主辦機構', type: 'text', max: 60 }, ...dates, body('簡介', 1000), { key: 'url', label: '詳情連結', type: 'url' }, imgs('海報', 2), VISIBILITY] },
   resource: { name: '信仰資源連結', one: '連結', page: '/activities/', ordered: true, fields: [{ ...title, label: '名稱' }, { key: 'url', label: '連結', type: 'url', required: true }, { ...body('一句簡介', 100), type: 'text', help: '' }, VISIBILITY] },
   meeting: { name: '聚會時間', one: '聚會', page: '/meetings/', ordered: true, fields: [{ key: 'name', label: '聚會名稱', type: 'text', max: 30, required: true },

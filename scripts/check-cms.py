@@ -100,7 +100,9 @@ with sync_playwright() as p:
     m.fill('#f-place', '203 室'); m.locator('button[type=submit]').click(); expect(m.locator('.cms-status')).to_contain_text('另一人剛剛儲存'); expect(m.locator('#f-place')).to_have_value('203 室')
     m.locator('[data-reload]').click(); expect(m.locator('#f-place')).to_have_value('副堂'); ok('conflict is refused and explained')
 
-    item = url.split('/')[-1]; d.goto(BASE + '/members/edit/#/history/' + item); expect(d.locator('.cms-hist > li')).to_have_count(2); shot(d, 'history-1440')
+    item = url.split('/')[-1]; d.goto(BASE + '/members/edit/#/history/' + item); expect(d.locator('.cms-hist > li')).to_have_count(2)
+    expect(d.locator('.diff li')).to_have_count(1); expect(d.locator('.diff')).to_contain_text('地點'); expect(d.locator('.diff del')).to_have_text('正'); expect(d.locator('.diff ins')).to_have_text('副'); layout(d, 'history 1440'); shot(d, 'history-1440')
+    m.goto(BASE + '/members/edit/#/history/' + item); expect(m.locator('.diff li')).to_have_count(1); layout(m, 'history 390'); shot(m, 'history-390'); m.goto(url)
     d.locator('[data-back]').click(); toast(d, '已還原'); expect(d.locator('.cms-hist > li')).to_have_count(3)
     pub.goto(BASE + '/activities/'); expect(pub.locator('.post-meta', has_text='正堂')).to_have_count(1); ok('restore an old version')
 

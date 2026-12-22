@@ -202,13 +202,41 @@ function homeOrder() {
 // ---- 修改紀錄 ----
 const shownValue = (f, v) => f.type === 'bool' ? (v ? '是' : '否') : f.type === 'choice' ? (f.options.find(o => o[0] === v)?.[1] || '') : f.type === 'slots' ? (v || []).map(s => `${s.day} ${s.time}`).join('、') : Array.isArray(v) ? v.map(x => x.name).join('、') : (v || '');
 function details(v) { return `<dl>${S.types[v.type].fields.map(f => [f.label, shownValue(f, v.data[f.key])]).filter(x => x[1] && x[1] !== '否').map(([k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>`; }
+// What one save changed, field by field. The changed stretch of a text is marked.
+function mark(a, b) {
+  const x = [...a], y = [...b]; let i = 0, j = 0;
+  while (i < x.length && i < y.length && x[i] === y[i]) i++;
+  while (j < x.length - i && j < y.length - i && x[x.length - 1 - j] === y[y.length - 1 - j]) j++;
+  // Long unchanged stretches are shortened; a wholly different text needs no marking.
+  const part = (t, tag) => { const head = t.slice(0, i), tail = t.slice(t.length - j), mid = t.slice(i, t.length - j).join(''); return `${head.length > 40 ? '…' : ''}${esc(head.slice(-40).join(''))}${mid ? `<${tag}>${esc(mid)}</${tag}>` : ''}${esc(tail.slice(0, 40).join(''))}${tail.length > 40 ? '…' : ''}`; };
+  return [part(x, 'del'), part(y, 'ins')];
+}
+function changes(v) {
+  if (!v.before) return '';
+  const rows = [];
+  if (v.state !== v.before_state) rows.push(`<li>${v.state === 'removed' ? '由網站移除' : '重新在網站顯示'}</li>`);
+  for (const f of S.types[v.type].fields) {
+    const a = v.before[f.key], b = v.data[f.key];
+    if (f.type === 'images' || f.type === 'files') {
+      const was = a || [], now = b || [], gone = was.filter(x => !now.some(y => y.id === x.id)), added = now.filter(x => !was.some(y => y.id === x.id));
+      if (gone.length || added.length) rows.push(`<li><b>${esc(f.label)}</b>${gone.map(x => `<p><i>移除</i><span><del>${esc(x.name)}</del></span></p>`).join('')}${added.map(x => `<p><i>加入</i><span><ins>${esc(x.name)}</ins></span></p>`).join('')}</li>`);
+      else if (was.map(x => x.id).join() !== now.map(x => x.id).join()) rows.push(`<li><b>${esc(f.label)}</b><p><span>改了次序</span></p></li>`);
+      continue;
+    }
+    const x = shownValue(f, a), y = shownValue(f, b); if (x === y) continue;
+    const [p, q] = mark(x, y);
+    rows.push(`<li><b>${esc(f.label)}</b><p><i>之前</i><span>${x ? p : '（沒有填）'}</span></p><p><i>之後</i><span>${y ? q : '（沒有填）'}</span></p></li>`);
+  }
+  if (!rows.length) rows.push(`<li>${v.action === 'order' ? '只改了顯示次序' : '內容沒有改變'}</li>`);
+  return `<ul class="diff" aria-label="這次修改">${rows.join('')}</ul>`;
+}
 async function historyScreen(item) {
   const one = item && S.items.find(i => i.id === item); let all = [], more = false;
   const load = async () => { const r = await api('GET', `/history?${new URLSearchParams({ ...(item ? { id: item } : {}), ...(all.length ? { before: all.at(-1).id } : {}) })}`); all = all.concat(r.versions); more = r.more; };
   shell(one ? `修改紀錄：${one.name}` : '修改紀錄', '<p role="status">正在讀取…</p>', ['#/' + (one ? one.type : ''), one ? S.types[one.type].name : '']);
   const at = location.hash; await load(); if (location.hash !== at) return;
   const paint = () => {
-    shell(one ? `修改紀錄：${one.name}` : '修改紀錄', `<ol class="cms-hist">${all.map((v, i) => `<li><p><span class="badge">${ACTIONS[v.action]}</span> <b>${esc(v.name)}</b>${item ? '' : `<small>${esc(S.types[v.type].name)}</small>`}</p><p><small>${esc(v.by)}・${when(v.at)}</small>${v.version === v.current ? '<span class="badge on">現時版本</span>' : ''}</p><details><summary>內容</summary>${details(v)}</details>${v.version !== v.current || v.state === 'removed' ? `<button type="button" class="b" data-back="${i}">還原到這個版本</button>` : ''}${item ? '' : `<a class="link" href="#/history/${v.item_id}">這一項的全部版本</a>`}</li>`).join('')}</ol>${more ? '<button type="button" class="b" data-more>載入更早的紀錄</button>' : ''}`, ['#/' + (one ? one.type : ''), one ? S.types[one.type].name : '']);
+    shell(one ? `修改紀錄：${one.name}` : '修改紀錄', `<ol class="cms-hist">${all.map((v, i) => `<li><p><span class="badge">${ACTIONS[v.action]}</span> <b>${esc(v.name)}</b>${item ? '' : `<small>${esc(S.types[v.type].name)}</small>`}</p><p><small>${esc(v.by)}・${when(v.at)}</small>${v.version === v.current ? '<span class="badge on">現時版本</span>' : ''}</p>${changes(v)}<details><summary>${v.before ? '全部內容' : '內容'}</summary>${details(v)}</details>${v.version !== v.current || v.state === 'removed' ? `<button type="button" class="b" data-back="${i}">還原到這個版本</button>` : ''}${item ? '' : `<a class="link" href="#/history/${v.item_id}">這一項的全部版本</a>`}</li>`).join('')}</ol>${more ? '<button type="button" class="b" data-more>載入更早的紀錄</button>' : ''}`, ['#/' + (one ? one.type : ''), one ? S.types[one.type].name : '']);
     $('[data-more]')?.addEventListener('click', async () => { try { await load(); paint(); } catch (e) { toast(e.message); } });
     $$('[data-back]').forEach(b => b.addEventListener('click', async () => {
       const v = all[b.dataset.back]; if (!confirm(`把「${v.name}」還原到 ${when(v.at)} 的版本？網站會即時更新。`)) return; b.disabled = true;

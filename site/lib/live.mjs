@@ -146,7 +146,7 @@ const newsCard = r => {
 const REGIONS = {
   banner: [['notice'], c => shown(c, 'notice').filter(r => isUrgent(r.data, c.hk)).sort(byNew).map(r => `<aside class="urgent" aria-label="緊急通告"><p><b>緊急通告</b><span>${esc(r.data.title)}</span><a href="/notices/#item-${Number(r.id)}">詳情</a></p></aside>`).join('')],
   news: [['notice', 'event'], c => { const cards = homeCards(c.rows, c.settings.home_order, c.hk).slice(0, c.settings.home_max); return cards.length ? section('news', '最新消息', `<ul class="newscards" data-count="${cards.length}">${cards.map(newsCard).join('')}</ul>`) : ''; }],
-  spare: [['spare'], c => { const rows = shown(c, 'spare').sort(byPos); return rows.length ? section('more', '特別內容', posts(rows)) : ''; }],
+  spare: [['spare'], c => { const rows = shown(c, 'spare').sort(byPos); return rows.length ? section('more', '其他消息', posts(rows)) : ''; }],
   worship: [['meeting'], c => worshipCards(list(c, 'meeting'))],
   'hero-time': [['meeting'], c => heroTime(list(c, 'meeting'))],
   'worship-lead': [['meeting'], c => worshipLead(list(c, 'meeting'))],
@@ -171,7 +171,7 @@ const REGIONS = {
   // 肢體專區 → 會友消息. Served only after the login check.
   members: [['notice', 'event', 'outside', 'resource', 'spare'], c => {
     const m = type => shown(c, type, 'members');
-    const parts = [['通告', m('notice').sort(byNew)], ['活動', m('event').sort(byStart)], ['堂外聚會', m('outside').sort(byStart)], ['特別內容', m('spare').sort(byPos)]].filter(([, r]) => r.length).map(([label, r], i) => section('m' + i, label, posts(r)));
+    const parts = [['通告', m('notice').sort(byNew)], ['活動', m('event').sort(byStart)], ['堂外聚會', m('outside').sort(byStart)], ['其他消息', m('spare').sort(byPos)]].filter(([, r]) => r.length).map(([label, r], i) => section('m' + i, label, posts(r)));
     const res = m('resource').sort(byPos); if (res.length) parts.push(section('m-res', '信仰資源', linkCards(res)));
     return parts.join('\n') || section('m0', '消息', '<p>暫時未有只限會友的消息。</p>');
   }],

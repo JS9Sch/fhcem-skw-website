@@ -125,6 +125,7 @@ test('publish, conflict, remove, restore; repeated create makes one item', async
   assert.equal((await c('POST', '/api/cms/restore', { id: a.id, version: 3, to: 1 })).json.item.data.title, '第一版');
   assert.match((await c('GET', '/notices/')).text, /第一版/);
   assert.deepEqual((await c('GET', '/api/cms/history?id=' + a.id)).json.versions.map(v => v.action), ['restore', 'remove', 'edit', 'create']);
+  const log = (await c('GET', '/api/cms/history?id=' + a.id)).json.versions; assert.deepEqual(log.map(v => v.before?.title ?? null), ['第二版', '第二版', '第一版', null]); assert.equal(log[0].before_state, 'removed');
   assert.equal((await c('POST', '/api/cms/items', { type: 'weather', data: {}, key: randomUUID() })).status, 400);
 });
 

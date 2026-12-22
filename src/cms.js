@@ -207,9 +207,9 @@ async function overview(ctx) {
 }
 async function history(ctx, q) {
   const id = Number(q.get('id')), before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
-  const { results } = await (id ? ctx.env.ATT_DB.prepare('SELECT v.*, i.version AS current FROM cms_versions v JOIN cms_items i ON i.id = v.item_id WHERE v.item_id = ? AND v.id < ? ORDER BY v.id DESC LIMIT 50').bind(id, before)
-    : ctx.env.ATT_DB.prepare('SELECT v.*, i.version AS current FROM cms_versions v JOIN cms_items i ON i.id = v.item_id WHERE v.id < ? ORDER BY v.id DESC LIMIT 50').bind(before)).all();
-  return { more: results.length === 50, versions: results.map(v => { const data = JSON.parse(v.data); return { id: v.id, item_id: v.item_id, version: v.version, current: v.current, type: v.type, name: nameOf(v.type, data), data, state: v.state, action: v.action, at: v.at, by: v.by }; }) };
+  const { results } = await (id ? ctx.env.ATT_DB.prepare('SELECT v.*, i.version AS current, p.data AS before, p.state AS before_state FROM cms_versions v JOIN cms_items i ON i.id = v.item_id LEFT JOIN cms_versions p ON p.item_id = v.item_id AND p.version = v.version - 1 WHERE v.item_id = ? AND v.id < ? ORDER BY v.id DESC LIMIT 50').bind(id, before)
+    : ctx.env.ATT_DB.prepare('SELECT v.*, i.version AS current, p.data AS before, p.state AS before_state FROM cms_versions v JOIN cms_items i ON i.id = v.item_id LEFT JOIN cms_versions p ON p.item_id = v.item_id AND p.version = v.version - 1 WHERE v.id < ? ORDER BY v.id DESC LIMIT 50').bind(before)).all();
+  return { more: results.length === 50, versions: results.map(v => { const data = JSON.parse(v.data); return { id: v.id, item_id: v.item_id, version: v.version, current: v.current, type: v.type, name: nameOf(v.type, data), data, before: v.before ? JSON.parse(v.before) : null, before_state: v.before_state, state: v.state, action: v.action, at: v.at, by: v.by }; }) };
 }
 // The real page with this unsaved change in it, as HTML for a script-less frame.
 async function preview(ctx, b) {
