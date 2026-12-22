@@ -1,7 +1,7 @@
 // Google Drive access for 詩歌庫 (and later 月訊／週刊). Two back ends with one interface:
 //   folder(parent, name)  find or create a sub-folder → id
 //   upload(parent, name, mime, bytes) → {id, name, size}
-//   move(id, toParent, newName)   rename(id, name)   meta(id)   list(parent)
+//   move(id, toParent, newName)   rename(id, name)   meta(id)   list(parent)   trash(id)
 //   read(id) → Response (the file bytes)   about() → {email}
 // - Google: OAuth refresh token, scope drive.file (only files this website made or that
 //   someone picked with Google Picker). Worker secrets GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET;
@@ -138,6 +138,7 @@ export function googleDrive(env, fetcher = globalThis.fetch) {
       return patch(id, { addParents: toParent, removeParents: parents.join(',') }, newName ? { name: newName } : {});
     },
     rename: (id, name) => patch(id, {}, { name }),
+    trash: id => patch(id, {}, { trashed: true }), // Google deletes it 30 days later
     meta: id => call(`${API}/files/${encodeURIComponent(id)}?fields=id,name,mimeType,size,parents,trashed`),
     async list(parent) {
       const out = []; let pageToken;
@@ -184,6 +185,7 @@ export function fakeDrive(db) {
     },
     async move(fid, toParent, newName) { const r = await row(fid); await db.prepare('UPDATE fake_drive_files SET parent = ?, name = ? WHERE id = ?').bind(toParent, newName || r.name, fid).run(); return { id: fid, name: newName || r.name }; },
     async rename(fid, name) { await row(fid); await db.prepare('UPDATE fake_drive_files SET name = ? WHERE id = ?').bind(name, fid).run(); return { id: fid, name }; },
+    async trash(fid) { await row(fid); await db.prepare('DELETE FROM fake_drive_chunks WHERE id = ?').bind(fid).run(); await db.prepare('DELETE FROM fake_drive_files WHERE id = ?').bind(fid).run(); return { id: fid }; },
     async meta(fid) { const r = await row(fid); return { id: r.id, name: r.name, mimeType: r.mime, size: r.size, parents: [r.parent], trashed: false }; },
     async list(parent) { await setup(); return (await db.prepare('SELECT id, name, mime, size FROM fake_drive_files WHERE parent = ? ORDER BY name').bind(parent).all()).results.map(r => ({ id: r.id, name: r.name, mimeType: r.mime, size: r.size })); },
     async read(fid) {

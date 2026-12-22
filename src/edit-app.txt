@@ -4,7 +4,7 @@
 const root = document.getElementById('cms'), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s, r = root) => r.querySelector(s), $$ = (s, r = root) => [...r.querySelectorAll(s)];
 let S = null, form = null, dirty = false, seq = 0;
-const ERR = { conflict: '另一人剛剛儲存了這一項，你的修改未有儲存。', offline: '網絡未連接，未能儲存。內容仍在畫面上，恢復網絡後再試。', files_unavailable: '上載檔案的功能暫時未開放。', file_type: '只接受 JPG、PNG、WebP 圖片或 PDF。', too_large: '檔案超過 20 MB。', forbidden: '你的帳戶沒有這個權限。', rate_limited: '嘗試次數太多，請稍後再試。' };
+const ERR = { conflict: '另一人剛剛儲存了這一項，你的修改未有儲存。', offline: '網絡未連接，未能儲存。內容仍在畫面上，恢復網絡後再試。', files_unavailable: '網站未連接教會 Google Drive，暫時不能上載檔案。請通知網站管理員。', drive_failed: '未能把檔案存到教會 Google Drive，請稍後再試。如仍然失敗，請通知網站管理員。', file_type: '只接受 JPG、PNG、WebP 圖片或 PDF。', too_large: '檔案超過 20 MB。', forbidden: '你的帳戶沒有這個權限。', rate_limited: '嘗試次數太多，請稍後再試。' };
 const ACTIONS = { create: '新增', edit: '修改', remove: '移除', restore: '還原', order: '改次序' };
 let toastTimer; function toast(t) { const el = document.getElementById('cms-toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 4000); }
 async function api(method, path = '', body, headers = {}) {

@@ -127,10 +127,9 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 
 - 編輯頁 `/members/edit/`，API `/api/cms`，會友消息 `/members/news/`，檔案 `/files/<id>/<name>`。
 - 可以編輯：准許名單（`cms_editors`，用 Google 登入）內的「編輯＋同工」，以及網站管理員。共用同工密碼不能編輯。
-- 內容在 D1（`migrations/0005_cms.sql`），每次儲存都在 `cms_versions` 留下一個版本；圖片和 PDF 在 R2 `fhcem-skw-files`（binding `CMS_FILES`）。未有 R2 時其他功能照常，只是不能上載。
-- 每日 03:00（香港時間）把內容備份到教會 Drive「網站／內容備份」，並刪除一年沒有使用的檔案。
+- 內容在 D1（`migrations/0005_cms.sql`），每次儲存都在 `cms_versions` 留下一個版本；圖片和 PDF 在教會 Drive「網站／圖片及文件」（用詩歌庫的 Drive 連接），前面有 Cloudflare 快取。未連接 Drive 時其他功能照常，只是不能上載。Drive 內的檔案是唯一一份：可以移到其他資料夾，但不要刪除。
+- 每日 03:00（香港時間）把內容備份到教會 Drive「網站／內容備份」，把一年沒有使用的檔案放進 Drive 垃圾桶，並檢查使用中的檔案有沒有被刪除。
 - Google 登入：在 Google Cloud 的 OAuth client 加入 `https://www.fhcem-skw.org/api/auth/google/callback`，同意畫面設為 In production，再設 Worker 變數 `GOOGLE_LOGIN=on`。
-- 資料庫中斷時，公開網頁改用最後一份已發佈內容（存在 Durable Object，不經 D1），通告、橫額和圖片照常顯示。
-- `npm run deploy` 會先檢查 R2 bucket 和 token 權限；未準備好就停止並說明原因，網上版本不變。
+- 資料庫中斷時，公開網頁改用最後一份已發佈內容（存在 Durable Object，不經 D1），通告和橫額照常顯示；圖片只限 Cloudflare 仍有快取的。
 - 內建內容（時間表、同工、颱風安排）可用備份檔更新：`node scripts/cms-refresh.mjs <內容備份.json> && npm run build`。上線後不要退回 CMS 之前的版本；要退回時，選有 CMS 的上一個版本。
 - 測試：`scripts/cms.test.mjs`（`npm test`）及 `scripts/check-cms.py`（只限本機）。

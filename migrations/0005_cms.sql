@@ -36,7 +36,7 @@ CREATE TABLE cms_files (
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL,
   unused_since TEXT,
-  backed_up INTEGER NOT NULL DEFAULT 0
+  drive_id TEXT NOT NULL          -- the file in the church Google Drive, 網站／圖片及文件
 );
 -- Who may sign in with Google: 'editor' = 編輯＋同工, 'staff' = 只同工.
 CREATE TABLE cms_editors (

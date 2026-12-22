@@ -8,7 +8,7 @@ import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
 import { cmsNightly, liveHtml, normalEmail } from '../src/cms.js';
 import { clean, sniff } from '../src/cms-core.js';
-import { checkBucket, bucketName } from './check-launch.mjs';
+import { openDrive } from '../src/drive.js';
 import { builtCopy } from './cms-refresh.mjs';
 import { restoreSql } from './cms-restore.mjs';
 import { googleLogin } from '../src/google-login.js';
@@ -24,11 +24,11 @@ function d1() {
   return { raw, prepare: sql => st(sql), batch: async list => { raw.exec('BEGIN'); try { const out = []; for (const s of list) out.push(await s.run()); raw.exec('COMMIT'); return out; } catch (e) { raw.exec('ROLLBACK'); throw e; } } };
 }
 function environment() {
-  const records = new Map(), files = new Map();
+  const records = new Map();
   return {
-    PREVIEW_PASSWORD_HASH: createHash('sha256').update('test-only').digest('hex'), PREVIEW_SESSION_SECRET: randomBytes(32).toString('hex'), ATTENDANCE_ADMIN_CODE_HASH: 'a'.repeat(32) + ':' + 'b'.repeat(64), ATT_DB: d1(), files,
+    PREVIEW_PASSWORD_HASH: createHash('sha256').update('test-only').digest('hex'), PREVIEW_SESSION_SECRET: randomBytes(32).toString('hex'), ATTENDANCE_ADMIN_CODE_HASH: 'a'.repeat(32) + ':' + 'b'.repeat(64), ATT_DB: d1(),
     SESSIONS: { idFromName: id => id, get: id => ({ keepCopy: async t => records.set('copy', t), readCopy: async () => records.get('copy') ?? null, create: async e => records.set(id, e), active: async e => records.get(id) === e, revoke: async () => records.delete(id) }) },
-    CMS_FILES: { put: async (k, v) => files.set(k, v), get: async k => files.has(k) ? { body: files.get(k), arrayBuffer: async () => files.get(k).buffer } : null, delete: async k => files.delete(k) },
+    SONGS_FAKE_DRIVE: '1',
     ASSETS: { fetch: async r => { const p = new URL(r.url).pathname.slice(1), html = PAGES[p + (p === '' || p.endsWith('/') ? 'index.html' : '')]; return new Response(html ?? PAGES['404.html'], { status: html ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: '"x"' } }); } },
   };
 }
@@ -207,19 +207,32 @@ test('Google login: listed people only, tied to one Google account', async () =>
   assert.equal((await attempt({ sub: 's2' })).status, 403);
 });
 
+const stored = env => env.ATT_DB.raw.prepare("SELECT * FROM fake_drive_files WHERE mime <> 'application/vnd.google-apps.folder'").all();
 test('nightly: copy to Drive only after changes; unused files go after a year', async () => {
-  const env = environment(), c = await client(env, 'admin'), up = [], drive = { rootId: 'root', folder: async (p, n) => `${p}/${n}`, upload: async (p, n, m, b) => { up.push([p, n, b]); } };
+  const env = environment(), c = await client(env, 'admin'), up = [], drive = { ...openDrive(env), upload: async (p, n, m, b) => { up.push([n, b]); } };
   const f = (await c('POST', '/api/cms/files', JPG)).json.file, n = (await add(c, 'notice', { title: 'x', images: [{ id: f.id }] })).json.item;
-  assert.equal((await cmsNightly(env, { drive })).exported, true); assert.equal(up.length, 2); assert.match(up[0][1], /^內容備份 \d{4}-\d\d-\d\d\.json$/); assert.equal(JSON.parse(new TextDecoder().decode(up[0][2])).items.length, 28);
+  assert.equal((await cmsNightly(env, { drive })).exported, true); assert.equal(up.length, 1); assert.match(up[0][0], /^內容備份 \d{4}-\d\d-\d\d\.json$/); assert.equal(JSON.parse(new TextDecoder().decode(up[0][1])).items.length, 28);
   assert.equal((await cmsNightly(env, { drive })).exported, false);
-  await c('DELETE', '/api/cms/items', { id: n.id, version: 1 }); await cmsNightly(env, { drive }); assert.equal(env.files.size, 1);
-  await cmsNightly(env, { drive, now: Date.now() + 366 * 86400e3 }); assert.equal(env.files.size, 0);
+  await c('DELETE', '/api/cms/items', { id: n.id, version: 1 }); await cmsNightly(env, { drive }); assert.equal(stored(env).length, 1);
+  await cmsNightly(env, { drive, now: Date.now() + 366 * 86400e3 }); assert.equal(stored(env).length, 0);
   assert.deepEqual((await c('POST', '/api/cms/restore', { id: n.id, version: 2, to: 1 })).json.item.data.images, []);
+});
+
+test('files live in the church Drive: failures are reported, moved files still work, deleted ones are named', async () => {
+  const env = environment(), c = await client(env, 'admin'), f = (await c('POST', '/api/cms/files', JPG, { 'X-File-Name': 'poster.jpg' })).json.file, url = `/files/${f.id}/x`, d = openDrive(env);
+  await add(c, 'notice', { title: 'x', images: [{ id: f.id }] });
+  const [s] = stored(env); assert.equal(s.name, `${f.id.slice(0, 8)} poster.jpg`); assert.doesNotMatch(JSON.stringify(f), /fake-/);
+  await d.move(s.id, await d.folder('root', '其他')); assert.deepEqual((await cmsNightly(env)).missing, []); assert.equal((await c('GET', url)).status, 200);
+  await d.trash(s.id); assert.deepEqual((await cmsNightly(env)).missing, ['poster.jpg']); assert.match((await c('GET', '/api/cms')).json.backup.error, /poster\.jpg/); assert.equal((await c('GET', url)).status, 404);
+  const error = console.error; console.error = () => {}; const prepare = env.ATT_DB.prepare;
+  env.ATT_DB.prepare = sql => { if (sql.includes('INSERT INTO fake_drive')) throw new Error('Drive down'); return prepare(sql); };
+  const r = await c('POST', '/api/cms/files', JPG); assert.equal(r.status, 503); assert.equal(r.json.error, 'drive_failed'); env.ATT_DB.prepare = prepare; console.error = error;
+  env.SONGS_FAKE_DRIVE = ''; assert.equal((await c('GET', '/api/cms')).json.files, false); assert.equal((await c('POST', '/api/cms/files', JPG)).json.error, 'files_unavailable');
 });
 
 test('a failed backup is shown to the 管理員; a backup file restores everything', async () => {
   const env = environment(), c = await client(env, 'admin'), log = console.error; let file;
-  const drive = { rootId: 'root', folder: async () => 'f', upload: async (p, n, m, b) => { file = JSON.parse(new TextDecoder().decode(b)); } };
+  const drive = { ...openDrive(env), upload: async (p, n, m, b) => { file = JSON.parse(new TextDecoder().decode(b)); } };
   await add(c, 'notice', { title: "O'Brien 測試" });
   console.error = () => {}; await cmsNightly(env, { drive: { ...drive, upload: async () => { throw new Error('revoked'); } } }); console.error = log;
   let b = (await c('GET', '/api/cms')).json.backup; assert.equal(b.late, true); assert.match(b.error, /Google Drive/);
@@ -238,6 +251,7 @@ test('pages read only what they can show', async () => {
 });
 
 test('database outage: pages, banner and pictures come from the live copy; members-only stays private', async () => {
+  const kept = new Map(); globalThis.caches = { default: { match: async k => kept.has(k) ? new Response(kept.get(k)) : undefined, put: async (k, r) => { kept.set(k, await r.arrayBuffer()); } } };
   const env = environment(), c = await client(env, 'admin'), open = await client(env), f = (await c('POST', '/api/cms/files', JPG)).json.file, g = (await c('POST', '/api/cms/files', PDF)).json.file;
   await add(c, 'notice', { title: '今日取消', urgent: true, urgent_until: hkNow(Date.now() + 3600e3), images: [{ id: f.id }] });
   await add(c, 'notice', { title: '內部', visibility: 'members', files: [{ id: g.id }] });
@@ -246,6 +260,7 @@ test('database outage: pages, banner and pictures come from the live copy; membe
   assert.equal((await open('GET', '/notices/')).text, before); assert.match(before, /今日取消/); assert.doesNotMatch(before, /內部/);
   assert.match((await open('GET', '/about/')).text, /class="urgent"/);
   assert.equal((await open('GET', `/files/${f.id}/x`)).headers.get('Content-Type'), 'image/jpeg'); assert.equal((await open('GET', `/files/${g.id}/x`)).status, 404);
+  kept.clear(); assert.equal((await open('GET', `/files/${f.id}/x`)).status, 404); delete globalThis.caches;
   console.error = error;
 });
 
@@ -261,14 +276,8 @@ test('service times on the pages follow the timetable', async () => {
 test('the built pages can be refreshed from a backup, without notices', async () => {
   const env = environment(), c = await client(env, 'admin'), staff = (await c('GET', '/api/cms')).json.items.find(i => i.type === 'staff'); let file;
   await c('PUT', '/api/cms/items', { id: staff.id, version: 1, data: { role: '堂主任', name: '測試先生' } }); await add(c, 'notice', { title: '內部', visibility: 'members' });
-  await cmsNightly(env, { drive: { rootId: 'r', folder: async () => 'f', upload: async (p, n, t, b) => { file = JSON.parse(new TextDecoder().decode(b)); } } });
+  await cmsNightly(env, { drive: { ...openDrive(env), upload: async (p, n, t, b) => { file = JSON.parse(new TextDecoder().decode(b)); } } });
   const copy = builtCopy(file), pages = render(copy); assert.doesNotMatch(JSON.stringify(copy), /內部/); assert.match(pages['contact/index.html'], /<!--live:staff-->.*測試先生/s);
   assert.equal(await liveHtml(pages['contact/index.html'], env), await liveHtml(PAGES['contact/index.html'], env));
   assert.equal(pages['about/index.html'], PAGES['about/index.html']);
-});
-
-test('launch check names the R2 problem', async () => {
-  const ask = (status, body) => checkBucket({ token: 't', account: 'a', bucket: 'b', fetcher: async () => Response.json(body, { status }) }), err = code => ({ success: false, errors: [{ code }] });
-  assert.equal(await ask(200, { success: true }), null); assert.match(await ask(403, err(10000)), /no R2 permission/); assert.match(await ask(403, err(10042)), /not turned on/); assert.match(await ask(404, err(10006)), /does not exist/); assert.match(await ask(500, err(1)), /500/);
-  assert.equal(bucketName(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8')), 'fhcem-skw-files');
 });

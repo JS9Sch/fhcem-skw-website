@@ -22,8 +22,6 @@
       "migrations_dir": "migrations"
     }
   ],
-  // 內容管理: pictures and PDFs uploaded by editors.
-  "r2_buckets": [{ "binding": "CMS_FILES", "bucket_name": "fhcem-skw-files" }],
   // 03:00 Hong Kong: content backup to the church Drive, and clean-up of files unused for a year.
   "triggers": { "crons": ["0 19 * * *"] },
   "assets": {

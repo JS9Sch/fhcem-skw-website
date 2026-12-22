@@ -1,6 +1,6 @@
 // Turns one nightly 內容備份 file (church Drive, 網站／內容備份) back into SQL. Replaces ALL
 // 內容管理 content and versions in the target database; 准許名單 is not in the backup and is left alone.
-// Pictures and PDFs are copied separately to 網站／內容備份／附件.
+// Pictures and PDFs stay in 網站／圖片及文件; the backup keeps their Drive ids.
 //
 // usage: node scripts/cms-restore.mjs <backup.json> > /tmp/cms-restore.sql
 //        npx wrangler d1 execute ATT_DB --local --file /tmp/cms-restore.sql   (check first, then --remote)

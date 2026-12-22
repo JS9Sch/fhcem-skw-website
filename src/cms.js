@@ -1,10 +1,10 @@
 // 內容管理. Editors are people on the allow-list (cms_editors, Google login) or the 管理員.
 // Publishing is immediate; every version stays in cms_versions and can be restored.
-// Text is in D1 (ATT_DB), pictures and PDFs in R2 (CMS_FILES).
+// Text is in D1 (ATT_DB), pictures and PDFs in the church Google Drive (網站／圖片及文件).
 import { authenticated } from './auth.js';
 import { applyLive, typesFor, phase, onHome, isUrgent, hkNow, homeCards } from '../site/lib/live.mjs';
 import { TYPES, clean, checkUrgent, Invalid, nameOf, fileIds, sniff, FILE_ID } from './cms-core.js';
-import { openDrive, driveMode } from './drive.js';
+import { openDrive, driveMode, refreshToken } from './drive.js';
 
 export const MAX_FILE = 20 * 1024 * 1024;
 const FILE_RETENTION = 365 * 86400e3;
@@ -94,31 +94,41 @@ async function readLimited(request, max) {
   for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.byteLength; if (size > max) { await reader.cancel(); stop(413, 'too_large'); } chunks.push(value); }
   const out = new Uint8Array(size); let at = 0; for (const c of chunks) { out.set(c, at); at += c.byteLength; } return out;
 }
+// Cloudflare's cache in front of Drive. The Worker answers every address before this cache and
+// has no page at /cms-cache/, so a file is only reached through cmsFile, which checks permission.
+const cacheKey = id => 'https://www.fhcem-skw.org/cms-cache/' + id;
+async function cached(id) { try { const r = await globalThis.caches?.default.match(cacheKey(id)); return r ? await r.arrayBuffer() : null; } catch { return null; } }
+async function keepCached(id, bytes) { try { await globalThis.caches?.default.put(cacheKey(id), new Response(bytes, { headers: { 'Cache-Control': 'public, max-age=31536000' } })); } catch {} }
+const driveReady = async env => driveMode(env) === 'fake' || !!(driveMode(env) && await refreshToken(env));
+const siteFolder = async (d, name) => d.folder(await d.folder(d.rootId, '網站'), name);
 async function upload(ctx) {
   const { request, env, now, who } = ctx;
-  if (!env.CMS_FILES) stop(503, 'files_unavailable');
+  if (!await driveReady(env)) stop(503, 'files_unavailable');
   const bytes = await readLimited(request, MAX_FILE), type = sniff(bytes);
   if (!type) stop(415, 'file_type');
   let name = ''; try { name = decodeURIComponent(request.headers.get('X-File-Name') || ''); } catch {}
   name = (name.normalize('NFC').replace(/[\u0000-\u001f\u007f\\/:*?"<>|#%]/g, ' ').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/\s+/g, ' ').trim().slice(0, 60) || (type.ext === 'pdf' ? '附件' : '圖片')) + '.' + type.ext;
   const side = h => { const n = Number(request.headers.get(h)); return Number.isInteger(n) && n > 0 && n < 20000 ? n : null; };
   const f = { id: crypto.randomUUID(), name, size: bytes.byteLength, w: side('X-Image-Width'), h: side('X-Image-Height') };
-  await env.CMS_FILES.put(f.id, bytes, { httpMetadata: { contentType: type.mime } });
-  try { await env.ATT_DB.prepare('INSERT INTO cms_files (id, name, mime, size, w, h, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(f.id, f.name, type.mime, f.size, f.w, f.h, new Date(now).toISOString(), who).run(); }
-  catch (e) { await env.CMS_FILES.delete(f.id); throw e; }
+  const d = openDrive(env); let driveId;
+  try { driveId = (await d.upload(await siteFolder(d, '圖片及文件'), `${f.id.slice(0, 8)} ${f.name}`, type.mime, bytes)).id; }
+  catch (e) { console.error('cms: upload to Drive failed', e?.message); stop(503, 'drive_failed'); }
+  try { await env.ATT_DB.prepare('INSERT INTO cms_files (id, name, mime, size, w, h, created_at, created_by, drive_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(f.id, f.name, type.mime, f.size, f.w, f.h, new Date(now).toISOString(), who, driveId).run(); }
+  catch (e) { await d.trash(driveId).catch(() => {}); throw e; }
+  await keepCached(f.id, bytes);
   return { file: f };
 }
 // GET /files/<id>/<name>. Open to everyone only while a published 公開 item uses the file;
 // otherwise it needs the 肢體專區 login.
 export async function cmsFile(request, env) {
   const id = new URL(request.url).pathname.split('/')[2] || '', none = () => new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
-  if (!FILE_ID.test(id) || !env.CMS_FILES || !env.ATT_DB) return none();
+  if (!FILE_ID.test(id) || !env.ATT_DB) return none();
   let f, open;
   try {
   f = await env.ATT_DB.prepare('SELECT * FROM cms_files WHERE id = ?').bind(id).first(); if (!f) return none();
   open = await env.ATT_DB.prepare("SELECT 1 AS y FROM cms_items WHERE state = 'active' AND json_extract(data, '$.visibility') = 'public' AND instr(data, ?) > 0 LIMIT 1").bind(id).first();
   } catch {
-    // D1 is down: only files of 公開 items in the live copy.
+    // D1 is down: only files of 公開 items in the live copy, if Cloudflare still has them cached.
     const copy = await readCopy(env).catch(() => null);
     f = copy?.rows.filter(r => r.data.visibility === 'public').flatMap(r => [...(r.data.images || []), ...(r.data.files || [])]).find(x => x.id === id); if (!f) return none();
     f = { ...f, mime: { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' }[f.name.split('.').pop()] }; open = true;
@@ -127,8 +137,18 @@ export async function cmsFile(request, env) {
   // A file never changes under its id, so a browser that has it only needs the permission check.
   const cache = { ETag: `"${id}"`, 'Cache-Control': open ? 'public, max-age=300' : 'private, no-cache' };
   if (request.headers.get('If-None-Match')?.includes(id)) return new Response(null, { status: 304, headers: cache });
-  const object = await env.CMS_FILES.get(id); if (!object) return none();
-  return new Response(request.method === 'HEAD' ? null : object.body, { headers: { 'Content-Type': f.mime, 'Content-Length': String(f.size), 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`, ...cache } });
+  let body = await cached(id);
+  if (!body) {
+    if (!f.drive_id) return none(); // D1 is down: Drive cannot be opened either
+    try { body = await (await openDrive(env).read(f.drive_id)).arrayBuffer(); }
+    catch (e) {
+      if (e?.code === 'drive_file_missing') return none();
+      console.error('cms: Drive unavailable', e?.message);
+      return new Response('Unavailable', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+    }
+    await keepCached(id, body);
+  }
+  return new Response(request.method === 'HEAD' ? null : body, { headers: { 'Content-Type': f.mime, 'Content-Length': String(body.byteLength), 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`, ...cache } });
 }
 
 // ---- items ----
@@ -202,7 +222,7 @@ async function overview(ctx) {
   const db = ctx.env.ATT_DB, settings = await cmsSettings(db);
   const { results } = await db.prepare('SELECT * FROM cms_items ORDER BY type, pos, id').all(), rows = results.map(row), active = rows.filter(r => r.state === 'active');
   const unseen = ctx.can.admin ? await unseenChanges(ctx.env) : 0;
-  return { can: ctx.can, who: ctx.who, types: TYPES, files: !!ctx.env.CMS_FILES, now: hkNow(ctx.now), home_max: settings.home_max, ...(ctx.can.admin ? { backup: { ok: settings.backup_ok || null, error: settings.backup_error || null, late: !settings.backup_ok || ctx.now - Date.parse(settings.backup_ok) > 2 * 86400e3 } } : {}),
+  return { can: ctx.can, who: ctx.who, types: TYPES, files: await driveReady(ctx.env), now: hkNow(ctx.now), home_max: settings.home_max, ...(ctx.can.admin ? { backup: { ok: settings.backup_ok || null, error: settings.backup_error || null, late: !settings.backup_ok || ctx.now - Date.parse(settings.backup_ok) > 2 * 86400e3 } } : {}),
     home: homeCards(active, settings.home_order, hkNow(ctx.now)).map(r => r.id), unseen, items: rows.map(r => out(r, ctx.now)) };
 }
 async function history(ctx, q) {
@@ -293,37 +313,45 @@ export async function cmsApi(request, env, { now = Date.now(), newsHTML = '', wa
 }
 
 // ---- nightly (cron in wrangler.jsonc) ----
-// 1. Files no published item uses are marked, and deleted a year later.
-// 2. If anything changed, a full copy of the content goes to the church Drive 網站／內容備份.
+// 1. Files no published item uses are marked, and go to the Drive bin a year later.
+// 2. Files in use that someone removed from Drive are reported to the 管理員.
+// 3. If anything changed, a full copy of the content goes to the church Drive 網站／內容備份.
 export async function cmsNightly(env, options = {}) {
   const db = env.ATT_DB, at = new Date(options.now ?? Date.now()).toISOString();
   try {
     const r = await nightly(env, options);
-    if (r.backup) await db.batch([setting(db, 'backup_ok', at), setting(db, 'backup_error', '')]); else await setting(db, 'backup_error', '網站未連接教會 Google Drive。').run();
+    if (r.backup) await db.batch([setting(db, 'backup_ok', at), setting(db, 'backup_error', r.missing.length ? `有 ${r.missing.length} 個使用中的檔案在教會 Google Drive 找不到，或已放進垃圾桶：${r.missing.slice(0, 5).join('、')}。` : '')]); else await setting(db, 'backup_error', '網站未連接教會 Google Drive。').run();
     return r;
   } catch (e) { console.error('cms: nightly job failed', e?.message); await setting(db, 'backup_error', '未能寫入教會 Google Drive。').run(); return { failed: true }; }
+}
+// Staff may move files to another folder (the id still works); only deleted ones are missing.
+async function missingFiles(db, d) {
+  const { results } = await db.prepare('SELECT name, drive_id FROM cms_files WHERE unused_since IS NULL').all(); if (!results.length) return [];
+  const there = new Set((await d.list(await siteFolder(d, '圖片及文件'))).map(f => f.id)), missing = [];
+  for (const f of results.filter(f => !there.has(f.drive_id)).slice(0, 20)) {
+    try { if ((await d.meta(f.drive_id)).trashed) missing.push(f.name); } catch (e) { if (e?.code !== 'drive_file_missing') throw e; missing.push(f.name); }
+  }
+  return missing;
 }
 async function nightly(env, { now = Date.now(), drive } = {}) {
   await keepCopy(env, now).catch(e => console.error('cms: live copy not updated', e?.message));
   const db = env.ATT_DB, at = new Date(now).toISOString();
   const used = "EXISTS (SELECT 1 FROM cms_items i WHERE i.state = 'active' AND instr(i.data, cms_files.id) > 0)";
   await db.batch([db.prepare(`UPDATE cms_files SET unused_since = NULL WHERE unused_since IS NOT NULL AND ${used}`), db.prepare(`UPDATE cms_files SET unused_since = ? WHERE unused_since IS NULL AND NOT ${used}`).bind(at)]);
-  const { results: old } = await db.prepare('SELECT id FROM cms_files WHERE unused_since < ? LIMIT 20').bind(new Date(now - FILE_RETENTION).toISOString()).all();
-  if (env.CMS_FILES) for (const f of old) { await env.CMS_FILES.delete(f.id); await db.prepare('DELETE FROM cms_files WHERE id = ?').bind(f.id).run(); }
-  if (!drive && !driveMode(env)) return { deleted: old.length, exported: false, backup: false };
+  if (!drive && !await driveReady(env)) return { deleted: 0, exported: false, backup: false, missing: [] };
+  const d = drive || openDrive(env);
+  const { results: old } = await db.prepare('SELECT id, drive_id FROM cms_files WHERE unused_since < ? LIMIT 20').bind(new Date(now - FILE_RETENTION).toISOString()).all();
+  for (const f of old) {
+    try { await d.trash(f.drive_id); } catch (e) { if (e?.code !== 'drive_file_missing') throw e; }
+    await db.prepare('DELETE FROM cms_files WHERE id = ?').bind(f.id).run();
+  }
+  const missing = await missingFiles(db, d);
   const latest = (await db.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM cms_versions').first()).n, last = (await cmsSettings(db)).exported || 0;
-  const { results: fresh } = await db.prepare('SELECT * FROM cms_files WHERE backed_up = 0 AND unused_since IS NULL LIMIT 5').all();
-  if (latest === last && !fresh.length) return { deleted: old.length, exported: false, backup: true };
-  const d = drive || openDrive(env), folder = await d.folder(await d.folder(d.rootId, '網站'), '內容備份');
-  if (latest !== last) {
-    const all = async sql => (await db.prepare(sql).all()).results;
-    const copy = { exported_at: at, items: (await all('SELECT * FROM cms_items')).map(r => ({ ...r, data: JSON.parse(r.data) })), versions: (await all('SELECT * FROM cms_versions')).map(r => ({ ...r, data: JSON.parse(r.data) })), settings: await all('SELECT * FROM cms_settings'), files: await all('SELECT * FROM cms_files') };
-    await d.upload(folder, `內容備份 ${hkNow(now).slice(0, 10)}.json`, 'application/json', new TextEncoder().encode(JSON.stringify(copy)));
-    await setting(db, 'exported', latest).run();
-  }
-  if (fresh.length && env.CMS_FILES) {
-    const box = await d.folder(folder, '附件');
-    for (const f of fresh) { const o = await env.CMS_FILES.get(f.id); if (o) await d.upload(box, `${f.id.slice(0, 8)} ${f.name}`, f.mime, new Uint8Array(await o.arrayBuffer())); await db.prepare('UPDATE cms_files SET backed_up = 1 WHERE id = ?').bind(f.id).run(); }
-  }
-  return { deleted: old.length, exported: true, backup: true };
+  if (latest === last) return { deleted: old.length, exported: false, backup: true, missing };
+  const folder = await siteFolder(d, '內容備份');
+  const all = async sql => (await db.prepare(sql).all()).results;
+  const copy = { exported_at: at, items: (await all('SELECT * FROM cms_items')).map(r => ({ ...r, data: JSON.parse(r.data) })), versions: (await all('SELECT * FROM cms_versions')).map(r => ({ ...r, data: JSON.parse(r.data) })), settings: await all('SELECT * FROM cms_settings'), files: await all('SELECT * FROM cms_files') };
+  await d.upload(folder, `內容備份 ${hkNow(now).slice(0, 10)}.json`, 'application/json', new TextEncoder().encode(JSON.stringify(copy)));
+  await setting(db, 'exported', latest).run();
+  return { deleted: old.length, exported: true, backup: true, missing };
 }
