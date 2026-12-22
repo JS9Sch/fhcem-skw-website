@@ -130,4 +130,7 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 - 內容在 D1（`migrations/0005_cms.sql`），每次儲存都在 `cms_versions` 留下一個版本；圖片和 PDF 在 R2 `fhcem-skw-files`（binding `CMS_FILES`）。未有 R2 時其他功能照常，只是不能上載。
 - 每日 03:00（香港時間）把內容備份到教會 Drive「網站／內容備份」，並刪除一年沒有使用的檔案。
 - Google 登入：在 Google Cloud 的 OAuth client 加入 `https://www.fhcem-skw.org/api/auth/google/callback`，同意畫面設為 In production，再設 Worker 變數 `GOOGLE_LOGIN=on`。
+- 資料庫中斷時，公開網頁改用最後一份已發佈內容（存在 Durable Object，不經 D1），通告、橫額和圖片照常顯示。
+- `npm run deploy` 會先檢查 R2 bucket 和 token 權限；未準備好就停止並說明原因，網上版本不變。
+- 內建內容（時間表、同工、颱風安排）可用備份檔更新：`node scripts/cms-refresh.mjs <內容備份.json> && npm run build`。上線後不要退回 CMS 之前的版本；要退回時，選有 CMS 的上一個版本。
 - 測試：`scripts/cms.test.mjs`（`npm test`）及 `scripts/check-cms.py`（只限本機）。

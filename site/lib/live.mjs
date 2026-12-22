@@ -28,7 +28,22 @@ export function worshipCards(meetings) {
   const items = meetings.filter(m => m.main && m.slots.length).sort((a, b) => DAY_NAMES.indexOf(a.slots[0].day) - DAY_NAMES.indexOf(b.slots[0].day));
   return `<div class="wcards reveal">${items.map(m => `<div class="wcard"><span class="d">${esc(m.slots[0].day.replace('星期', '週'))}</span><time>${esc(m.slots[0].time)}</time><b>${esc(m.name)}</b>${m.note ? `<small>${esc(m.note)}</small>` : ''}</div>`).join('')}</div>`;
 }
-const LINES = { 崇拜: '主日及週六晚崇拜，另有幼兒崇拜。', 學習: '主日學及青成聖經班。', 禱告: '例行祈禱會。', 團契: '按年齡及生活階段分組的團契和小組。' };
+// "10:30" on 星期日 → 主日上午十時半, the wording of the church's own timetable.
+const NUM = '零一二三四五六七八九'.split('');
+const zhNum = n => n < 10 ? NUM[n] : (n >= 20 ? NUM[Math.floor(n / 10)] : '') + '十' + (n % 10 ? NUM[n % 10] : '');
+export function zhTime(t) {
+  const [h, m] = t.split(':').map(Number);
+  return (h < 12 ? '上午' : h === 12 ? '中午' : h < 18 ? '下午' : '晚上') + zhNum(h % 12 || 12) + '時' + (m === 30 ? '半' : m ? (m < 10 ? '零' : '') + zhNum(m) + '分' : '');
+}
+const zhDay = d => d === '星期日' ? '主日' : d.replace('星期', '週');
+const mains = meetings => meetings.filter(m => m.main && m.slots.length).sort((a, b) => DAY_NAMES.indexOf(a.slots[0].day) - DAY_NAMES.indexOf(b.slots[0].day) || a.slots[0].time.localeCompare(b.slots[0].time));
+// Home headline: the first main service of the week.
+export const heroTime = meetings => { const s = mains(meetings)[0]?.slots[0]; return s ? zhDay(s.day) + zhTime(s.time) : null; };
+export const worshipLead = meetings => mains(meetings).length ? mains(meetings).map(m => `${esc(m.name)}在${m.slots.map(s => zhDay(s.day) + zhTime(s.time)).join('及')}`).join('，') + '。' : '';
+export const worshipCount = meetings => { const n = mains(meetings).length; return n === 2 ? '兩' : zhNum(n); };
+export const mainNames = meetings => mains(meetings).map(m => esc(m.name)).join('和') || '主要崇拜';
+
+const LINES = { 崇拜: '崇拜、幼兒崇拜及詩班。', 學習: '主日學及青成聖經班。', 禱告: '例行祈禱會。', 團契: '按年齡及生活階段分組的團契和小組。' };
 export function activityCards(meetings) {
   return `<div class="acts">${CATEGORIES.map(cat => {
     const list = meetings.filter(m => m.category === cat);
@@ -133,6 +148,10 @@ const REGIONS = {
   news: [['notice', 'event'], c => { const cards = homeCards(c.rows, c.settings.home_order, c.hk).slice(0, c.settings.home_max); return cards.length ? section('news', '最新消息', `<ul class="newscards" data-count="${cards.length}">${cards.map(newsCard).join('')}</ul>`) : ''; }],
   spare: [['spare'], c => { const rows = shown(c, 'spare').sort(byPos); return rows.length ? section('more', '特別內容', posts(rows)) : ''; }],
   worship: [['meeting'], c => worshipCards(list(c, 'meeting'))],
+  'hero-time': [['meeting'], c => heroTime(list(c, 'meeting'))],
+  'worship-lead': [['meeting'], c => worshipLead(list(c, 'meeting'))],
+  'worship-count': [['meeting'], c => list(c, 'meeting').some(m => m.main) ? worshipCount(list(c, 'meeting')) : null],
+  'main-names': [['meeting'], c => mainNames(list(c, 'meeting'))],
   count: [['meeting'], c => String(list(c, 'meeting').length)],
   week: [['meeting'], c => weekGrid(list(c, 'meeting'), { id: 'week-grid' })],
   'week-note': [['meeting'], c => untouched(c, 'meeting') ? scheduleNote : sourceNote],
@@ -160,6 +179,11 @@ const REGIONS = {
 const MARK_RE = /<!--live:([a-z-]+)-->([\s\S]*?)<!--\/live:\1-->/g;
 // The banner is left out: its notices are always fetched.
 export const typesFor = html => [...new Set([...html.matchAll(MARK_RE)].filter(m => m[1] !== 'banner').flatMap(m => REGIONS[m[1]]?.[0] || []))];
+// Used by the build: fills only the regions drawn from these types and keeps the marks.
+export function applyBuilt(html, { rows, settings }, types) {
+  const c = { rows: rows.map(r => ({ ...r, version: 1 })), settings, hk: '' };
+  return html.replace(MARK_RE, (all, name, fallback) => { const r = REGIONS[name]; return r && r[0].every(t => types.includes(t)) ? mark(name, r[1](c) ?? fallback) : all; });
+}
 // A region whose function returns null keeps the committed text.
 export function applyLive(html, { rows, settings, now }) {
   const c = { rows, settings, hk: hkNow(now) };

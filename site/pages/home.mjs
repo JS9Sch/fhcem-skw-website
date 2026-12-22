@@ -1,7 +1,7 @@
 import documents from '../data/documents.mjs';
 import { page, arrow, edit } from '../lib/layout.mjs';
 import { scene } from '../lib/scene.mjs';
-import { mark, worshipCards } from '../lib/live.mjs';
+import { mark, worshipCards, heroTime, worshipCount } from '../lib/live.mjs';
 import { count, meetings, addressBlock, mapsButton, waysBlock, steps, stormCard, docList } from '../lib/blocks.mjs';
 
 export default function home() {
@@ -21,7 +21,7 @@ ${edit('home', '最新消息')}
     </div>
     <div class="hero-row">
       <div class="hello">
-        <h1 id="hello">主日上午十時半，<br><em>二樓</em>見。</h1>
+        <h1 id="hello">${mark('hero-time', heroTime(meetings))}，<br><em>二樓</em>見。</h1>
         <p><strong>筲箕灣道 334–346 號華寶商業中心 2 樓。</strong>第一次來，也歡迎你和我們一同敬拜。</p>
         <div class="cta">
           <a class="btn" href="/meetings/">看聚會時間 ${arrow}</a>
@@ -36,7 +36,7 @@ ${edit('home', '最新消息')}
 <section class="sec" id="week" aria-labelledby="week-h">
   <h2 class="vlabel" id="week-h">每週聚會</h2>
   <div class="sec-body">
-    <p class="lead reveal">每週兩堂崇拜，歡迎第一次來的朋友。</p>
+    <p class="lead reveal">每週${mark('worship-count', worshipCount(meetings))}堂崇拜，歡迎第一次來的朋友。</p>
     ${mark('worship', worshipCards(meetings))}
     <div class="weeknote"><span>另有主日學、祈禱會及團契，一星期共 ${count} 項恆常聚會。</span><a class="link" href="/meetings/">全部聚會時間</a></div>
   </div>
@@ -81,5 +81,5 @@ ${mark('spare')}
     </div>
   </div>
 </section>`;
-  return page({ path: '/', title: '主頁', description: '信望愛福音會筲箕灣堂：主日上午十時半崇拜，筲箕灣道 334–346 號華寶商業中心 2 樓。聚會時間、交通及教會通告。', body, bodyClass: 'home' });
+  return page({ path: '/', title: '主頁', description: '信望愛福音會筲箕灣堂，筲箕灣道 334–346 號華寶商業中心 2 樓。崇拜及聚會時間、交通及教會通告。', body, bodyClass: 'home' });
 }

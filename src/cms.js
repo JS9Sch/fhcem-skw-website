@@ -50,15 +50,26 @@ export async function liveHtml(html, env, { now = Date.now(), change } = {}) {
   const rows = change ? [...stored.filter(r => r.id !== change.id), change] : stored;
   return applyLive(html, { rows, settings, now });
 }
-// Puts the published content into one HTML page. If the database cannot be read (or the CMS
-// tables do not exist yet) the page keeps the text it was built with.
+// ---- live copy: what the public pages need, kept outside D1 after every change and nightly ----
+const copyStore = env => env.SESSIONS.get(env.SESSIONS.idFromName('cms-live-copy'));
+export async function keepCopy(env, now = Date.now()) {
+  const [settings, rows] = await Promise.all([cmsSettings(env.ATT_DB), pageRows(env.ATT_DB, Object.keys(TYPES), hkNow(now))]);
+  await copyStore(env).keepCopy(JSON.stringify({ at: new Date(now).toISOString(), settings, rows }));
+}
+const readCopy = async env => { const text = await copyStore(env).readCopy(); return text ? JSON.parse(text) : null; };
+// Puts the published content into one HTML page. If D1 cannot be read the live copy is used;
+// with neither (or before the CMS tables exist) the page keeps the text it was built with.
 export async function withLive(response, env, now) {
   if (!env.ATT_DB || !(response.headers.get('Content-Type') || '').includes('text/html') || !response.body) return response;
   const html = await response.text(), headers = new Headers(response.headers);
   for (const h of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) headers.delete(h);
   if (!headers.has('Cache-Control') || !headers.get('Cache-Control').includes('no-store')) headers.set('Cache-Control', 'no-cache');
   let out = html;
-  try { out = await liveHtml(html, env, { now }); } catch (e) { console.error('cms: live content unavailable', e?.message); }
+  try { out = await liveHtml(html, env, { now }); }
+  catch (e) {
+    console.error('cms: D1 unavailable, using the live copy', e?.message);
+    try { const copy = await readCopy(env); if (copy) out = applyLive(html, { ...copy, now: now ?? Date.now() }); } catch (x) { console.error('cms: no live copy', x?.message); }
+  }
   return new Response(out, { status: response.status, headers });
 }
 
@@ -102,8 +113,16 @@ async function upload(ctx) {
 export async function cmsFile(request, env) {
   const id = new URL(request.url).pathname.split('/')[2] || '', none = () => new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
   if (!FILE_ID.test(id) || !env.CMS_FILES || !env.ATT_DB) return none();
-  const f = await env.ATT_DB.prepare('SELECT * FROM cms_files WHERE id = ?').bind(id).first(); if (!f) return none();
-  const open = await env.ATT_DB.prepare("SELECT 1 AS y FROM cms_items WHERE state = 'active' AND json_extract(data, '$.visibility') = 'public' AND instr(data, ?) > 0 LIMIT 1").bind(id).first();
+  let f, open;
+  try {
+  f = await env.ATT_DB.prepare('SELECT * FROM cms_files WHERE id = ?').bind(id).first(); if (!f) return none();
+  open = await env.ATT_DB.prepare("SELECT 1 AS y FROM cms_items WHERE state = 'active' AND json_extract(data, '$.visibility') = 'public' AND instr(data, ?) > 0 LIMIT 1").bind(id).first();
+  } catch {
+    // D1 is down: only files of 公開 items in the live copy.
+    const copy = await readCopy(env).catch(() => null);
+    f = copy?.rows.filter(r => r.data.visibility === 'public').flatMap(r => [...(r.data.images || []), ...(r.data.files || [])]).find(x => x.id === id); if (!f) return none();
+    f = { ...f, mime: { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' }[f.name.split('.').pop()] }; open = true;
+  }
   if (!open && !await authenticated(request, env)) return none();
   // A file never changes under its id, so a browser that has it only needs the permission check.
   const cache = { ETag: `"${id}"`, 'Cache-Control': open ? 'public, max-age=300' : 'private, no-cache' };
@@ -236,7 +255,7 @@ async function editors(ctx, method, b) {
 }
 
 const ROUTES = { '': ['GET'], items: ['POST', 'PUT', 'DELETE'], restore: ['POST'], order: ['POST'], history: ['GET'], preview: ['POST'], settings: ['PUT'], files: ['POST'], editors: ['GET', 'POST', 'DELETE'] };
-export async function cmsApi(request, env, { now = Date.now(), newsHTML = '' } = {}) {
+export async function cmsApi(request, env, { now = Date.now(), newsHTML = '', waitUntil } = {}) {
   const url = new URL(request.url), route = url.pathname.replace(/^\/api\/cms\/?/, ''), method = request.method === 'HEAD' ? 'GET' : request.method;
   if (!Object.hasOwn(ROUTES, route)) return reply(request, { error: 'not_found' }, 404);
   if (!ROUTES[route].includes(method)) return reply(request, { error: 'method_not_allowed' }, 405, { Allow: ROUTES[route].join(', ') });
@@ -255,12 +274,16 @@ export async function cmsApi(request, env, { now = Date.now(), newsHTML = '' } =
       if (!b || typeof b !== 'object' || Array.isArray(b)) stop(400, 'invalid_request');
     }
     if (route === '') return reply(request, await overview(ctx));
-    if (route === 'items') return method === 'POST' ? reply(request, await create(ctx, b), 201) : reply(request, await (method === 'PUT' ? update : remove)(ctx, b));
-    if (route === 'restore') return reply(request, await restore(ctx, b));
-    if (route === 'order') return reply(request, await order(ctx, b));
+    const change = { items: { POST: create, PUT: update, DELETE: remove }[method], restore, order, settings: settingsPut }[route];
+    if (change) {
+      const done = await change(ctx, b);
+      // Published already; a problem with the copy must not look like a failed save.
+      const copied = keepCopy(env, now).catch(e => console.error('cms: live copy not updated', e?.message));
+      if (waitUntil) waitUntil(copied); else await copied;
+      return reply(request, done, route === 'items' && method === 'POST' ? 201 : 200);
+    }
     if (route === 'history') return reply(request, await history(ctx, url.searchParams));
     if (route === 'preview') return reply(request, await preview(ctx, b));
-    if (route === 'settings') return reply(request, await settingsPut(ctx, b));
     return reply(request, await editors(ctx, method, b));
   } catch (e) {
     if (e instanceof Invalid) return reply(request, { error: 'invalid', field: e.field, message: e.message }, 400);
@@ -281,6 +304,7 @@ export async function cmsNightly(env, options = {}) {
   } catch (e) { console.error('cms: nightly job failed', e?.message); await setting(db, 'backup_error', '未能寫入教會 Google Drive。').run(); return { failed: true }; }
 }
 async function nightly(env, { now = Date.now(), drive } = {}) {
+  await keepCopy(env, now).catch(e => console.error('cms: live copy not updated', e?.message));
   const db = env.ATT_DB, at = new Date(now).toISOString();
   const used = "EXISTS (SELECT 1 FROM cms_items i WHERE i.state = 'active' AND instr(i.data, cms_files.id) > 0)";
   await db.batch([db.prepare(`UPDATE cms_files SET unused_since = NULL WHERE unused_since IS NOT NULL AND ${used}`), db.prepare(`UPDATE cms_files SET unused_since = ? WHERE unused_since IS NULL AND NOT ${used}`).bind(at)]);

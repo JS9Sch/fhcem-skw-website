@@ -8,12 +8,14 @@ import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
 import { cmsNightly, liveHtml, normalEmail } from '../src/cms.js';
 import { clean, sniff } from '../src/cms-core.js';
+import { checkBucket, bucketName } from './check-launch.mjs';
+import { builtCopy } from './cms-refresh.mjs';
 import { restoreSql } from './cms-restore.mjs';
 import { googleLogin } from '../src/google-login.js';
-import { applyLive, richText, whenText, youtubeId, hkNow } from '../site/lib/live.mjs';
+import { applyLive, richText, whenText, youtubeId, hkNow, zhTime } from '../site/lib/live.mjs';
 import { render } from '../site/build.mjs';
 
-const BASE = 'https://preview.example', PAGES = render();
+const BASE = 'https://preview.example', PAGES = render(null);
 const SQL = readdirSync(new URL('../migrations/', import.meta.url)).sort().map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 function d1() {
   const raw = new DatabaseSync(':memory:'); for (const m of SQL) raw.exec(m);
@@ -25,7 +27,7 @@ function environment() {
   const records = new Map(), files = new Map();
   return {
     PREVIEW_PASSWORD_HASH: createHash('sha256').update('test-only').digest('hex'), PREVIEW_SESSION_SECRET: randomBytes(32).toString('hex'), ATTENDANCE_ADMIN_CODE_HASH: 'a'.repeat(32) + ':' + 'b'.repeat(64), ATT_DB: d1(), files,
-    SESSIONS: { idFromName: id => id, get: id => ({ create: async e => records.set(id, e), active: async e => records.get(id) === e, revoke: async () => records.delete(id) }) },
+    SESSIONS: { idFromName: id => id, get: id => ({ keepCopy: async t => records.set('copy', t), readCopy: async () => records.get('copy') ?? null, create: async e => records.set(id, e), active: async e => records.get(id) === e, revoke: async () => records.delete(id) }) },
     CMS_FILES: { put: async (k, v) => files.set(k, v), get: async k => files.has(k) ? { body: files.get(k), arrayBuffer: async () => files.get(k).buffer } : null, delete: async k => files.delete(k) },
     ASSETS: { fetch: async r => { const p = new URL(r.url).pathname.slice(1), html = PAGES[p + (p === '' || p.endsWith('/') ? 'index.html' : '')]; return new Response(html ?? PAGES['404.html'], { status: html ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: '"x"' } }); } },
   };
@@ -232,4 +234,40 @@ test('pages read only what they can show', async () => {
   const counts = [], prepare = env.ATT_DB.prepare; env.ATT_DB.prepare = sql => { const st = prepare(sql), bind = st.bind; st.bind = (...a) => { const s = bind(...a), all = s.all; s.all = async () => { const r = await all(); counts.push(r.results.length); return r; }; return s; }; return st; };
   await c('GET', '/about/'); await c('GET', '/notices/'); assert.ok(Math.max(...counts) <= 1, String(counts));
   assert.match((await c('GET', '/activities/')).text, /未來活動[\s\S]*過往活動（12）/);
+});
+
+test('database outage: pages, banner and pictures come from the live copy; members-only stays private', async () => {
+  const env = environment(), c = await client(env, 'admin'), open = await client(env), f = (await c('POST', '/api/cms/files', JPG)).json.file, g = (await c('POST', '/api/cms/files', PDF)).json.file;
+  await add(c, 'notice', { title: '今日取消', urgent: true, urgent_until: hkNow(Date.now() + 3600e3), images: [{ id: f.id }] });
+  await add(c, 'notice', { title: '內部', visibility: 'members', files: [{ id: g.id }] });
+  const before = (await open('GET', '/notices/')).text, error = console.error; console.error = () => {};
+  env.ATT_DB.prepare = () => { throw new Error('D1 down'); };
+  assert.equal((await open('GET', '/notices/')).text, before); assert.match(before, /今日取消/); assert.doesNotMatch(before, /內部/);
+  assert.match((await open('GET', '/about/')).text, /class="urgent"/);
+  assert.equal((await open('GET', `/files/${f.id}/x`)).headers.get('Content-Type'), 'image/jpeg'); assert.equal((await open('GET', `/files/${g.id}/x`)).status, 404);
+  console.error = error;
+});
+
+test('service times on the pages follow the timetable', async () => {
+  assert.deepEqual(['09:15', '10:30', '12:30', '14:30', '17:00', '19:30', '20:05', '11:45'].map(zhTime), ['上午九時十五分', '上午十時半', '中午十二時半', '下午二時半', '下午五時', '晚上七時半', '晚上八時零五分', '上午十一時四十五分']);
+  const env = environment(), c = await client(env, 'admin'), m = (await c('GET', '/api/cms')).json.items.find(i => i.name === '主日崇拜');
+  assert.match((await c('GET', '/')).text, />主日上午十時半，<br>/); assert.match((await c('GET', '/meetings/')).text, /主日崇拜在主日上午十時半，週六晚崇拜在週六晚上七時半。歡迎/);
+  await c('PUT', '/api/cms/items', { id: m.id, version: 1, data: { ...m.data, slots: [{ day: '星期日', time: '11:00' }] } });
+  for (const p of ['/', '/meetings/', '/activities/']) assert.doesNotMatch((await c('GET', p)).text, /十時半/, p);
+  assert.match((await c('GET', '/')).text, />主日上午十一時，<br>/);
+});
+
+test('the built pages can be refreshed from a backup, without notices', async () => {
+  const env = environment(), c = await client(env, 'admin'), staff = (await c('GET', '/api/cms')).json.items.find(i => i.type === 'staff'); let file;
+  await c('PUT', '/api/cms/items', { id: staff.id, version: 1, data: { role: '堂主任', name: '測試先生' } }); await add(c, 'notice', { title: '內部', visibility: 'members' });
+  await cmsNightly(env, { drive: { rootId: 'r', folder: async () => 'f', upload: async (p, n, t, b) => { file = JSON.parse(new TextDecoder().decode(b)); } } });
+  const copy = builtCopy(file), pages = render(copy); assert.doesNotMatch(JSON.stringify(copy), /內部/); assert.match(pages['contact/index.html'], /<!--live:staff-->.*測試先生/s);
+  assert.equal(await liveHtml(pages['contact/index.html'], env), await liveHtml(PAGES['contact/index.html'], env));
+  assert.equal(pages['about/index.html'], PAGES['about/index.html']);
+});
+
+test('launch check names the R2 problem', async () => {
+  const ask = (status, body) => checkBucket({ token: 't', account: 'a', bucket: 'b', fetcher: async () => Response.json(body, { status }) }), err = code => ({ success: false, errors: [{ code }] });
+  assert.equal(await ask(200, { success: true }), null); assert.match(await ask(403, err(10000)), /no R2 permission/); assert.match(await ask(403, err(10042)), /not turned on/); assert.match(await ask(404, err(10006)), /does not exist/); assert.match(await ask(500, err(1)), /500/);
+  assert.equal(bucketName(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8')), 'fhcem-skw-files');
 });

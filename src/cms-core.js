@@ -34,7 +34,7 @@ export const TYPES = {
     { key: 'category', label: '類別', type: 'choice', options: CATEGORIES.map(c => [c, c]), initial: '團契' },
     { key: 'slots', label: '日子和時間', type: 'slots', max: 4, help: '沒有固定日子的聚會可以不加，並在備註說明。' },
     { key: 'note', label: '備註', type: 'text', max: 40, help: '例如「每月第二週」。' },
-    { key: 'main', label: '主要崇拜（主頁顯示，時間表用紅字）', type: 'bool', help: '主頁和聚會時間頁的標題句子另外寫有崇拜時間。更改主要崇拜的時間時，請同時通知網站管理員。' }] },
+    { key: 'main', label: '主要崇拜（主頁顯示，時間表用紅字）', type: 'bool', help: '主頁大標題會用每週第一堂主要崇拜的時間，並自動更新。' }] },
   staff: { name: '同工名單', one: '同工', page: '/contact/', ordered: true, fields: [{ key: 'role', label: '職銜', type: 'text', max: 12, required: true }, { key: 'name', label: '姓名及稱謂', type: 'text', max: 20, required: true, help: '只限傳道同工及幹事。' }] },
   weather: { name: '颱風及暴雨安排', one: '颱風及暴雨安排', page: '/notices/weather/', single: true, fields: [
     { key: 'sunday', label: '主日崇拜安排', type: 'lines', max: 600, required: true }, { key: 'cancel', label: '聚會取消', type: 'lines', max: 600, required: true }, { key: 'lowered', label: '訊號除下後', type: 'lines', max: 600, required: true }] },

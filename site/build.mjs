@@ -1,7 +1,8 @@
 // Generates the static public pages into public/. Run: npm run build
 // The output is committed so the existing deploy workflow needs no build step;
 // `npm test` fails if public/ is out of date with these sources.
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { applyBuilt } from './lib/live.mjs';
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import home from './pages/home.mjs';
@@ -53,8 +54,11 @@ function robots() {
   return `User-agent: *\nDisallow: /members/\nDisallow: /api/\nDisallow: /login/\nDisallow: /attendance/\n\nSitemap: ${SITE}/sitemap.xml\n`;
 }
 
+// Set by scripts/cms-refresh.mjs; until then the pages keep the first copy in site/data.
+const COPY = new URL('./data/cms-copy.json', import.meta.url);
+const builtCopy = existsSync(COPY) ? JSON.parse(readFileSync(COPY, 'utf8')) : null;
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export function render() { return Object.fromEntries(Object.entries(PAGES).map(([file, fn]) => [file, fn()])); }
+export function render(copy = builtCopy) { return Object.fromEntries(Object.entries(PAGES).map(([file, fn]) => [file, copy && file.endsWith('.html') ? applyBuilt(fn(), copy, ['meeting', 'staff', 'weather']) : fn()])); }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes('--check');

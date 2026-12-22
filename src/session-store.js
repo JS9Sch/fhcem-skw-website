@@ -21,6 +21,11 @@ export class PreviewSession extends DurableObject {
     await this.ctx.storage.deleteAlarm();
   }
 
+  // One extra object, named in src/cms.js, keeps the last published content. It is separate
+  // from D1, so the public pages stay current while D1 cannot be read.
+  async keepCopy(text) { await this.ctx.storage.put('copy', text); }
+  async readCopy() { return await this.ctx.storage.get('copy') ?? null; }
+
   async alarm() {
     await this.ctx.storage.deleteAll();
   }

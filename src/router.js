@@ -69,7 +69,7 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
  // 網站更新: same rule (methods, Origin for writes, then the 肢體專區 login; only 管理員 writes).
  if(path==='/api/updates')return updatesApi(request,env);
  // 內容管理: same rule; only the allow-list and 管理員 may use it.
- if(path==='/api/cms'||path.startsWith('/api/cms/'))return cmsApi(request,env,{newsHTML});
+ if(path==='/api/cms'||path.startsWith('/api/cms/'))return cmsApi(request,env,{newsHTML,waitUntil});
  if(path.startsWith('/api/auth/google/'))return googleLogin(request,env);
  if(request.method!=='GET'&&request.method!=='HEAD')return json({error:'method_not_allowed'},405);
  if(path==='/api/session'){
