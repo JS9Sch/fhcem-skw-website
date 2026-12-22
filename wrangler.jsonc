@@ -24,6 +24,8 @@
   ],
   // 03:00 Hong Kong: content backup to the church Drive, and clean-up of files unused for a year.
   "triggers": { "crons": ["0 19 * * *"] },
+  // Editors sign in to 內容管理 with Google (allow-list in cms_editors). "off" hides it.
+  "vars": { "GOOGLE_LOGIN": "on" },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
