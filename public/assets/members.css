@@ -45,6 +45,7 @@
 .workspace .side-nav a.active{background:none;color:var(--red);font-weight:700;box-shadow:inset 4px 0 0 var(--red);padding-left:14px}
 .workspace .side-nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;flex:none}
 .workspace .side-nav span{flex:1}
+.workspace .side-nav .wip{flex:none;margin:0}
 .workspace .dev{font-style:normal;font-size:11px;font-weight:500;letter-spacing:.06em;color:var(--ink-soft);border:1px solid var(--tile);padding:0 5px;border-radius:2px;white-space:nowrap}
 .workspace .sidebar-note{margin-top:18px;font-size:13px;line-height:1.7;color:var(--ink-soft);background:none;border:0;padding:0}
 .workspace .sidebar-note p{color:var(--ink-soft);margin-bottom:8px}
@@ -80,16 +81,24 @@
   .workspace .side-nav{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;min-width:0}
   .workspace .sidebar-note{display:none}
 }
+/* Phones: a two-column menu has no room beside the name, so the WIP label goes under it. */
+@media (max-width:640px){
+  .workspace .side-nav a{flex-wrap:wrap;align-content:center;row-gap:3px}
+  .workspace .side-nav a > span:not(.wip){flex:1 1 calc(100% - 34px);min-width:0}
+  .workspace .side-nav .wip{margin-left:30px}
+  .workspace .side-nav .cms-dot{display:table;margin-top:3px}
+}
 @media (max-width:400px){
   .workspace .side-nav{column-gap:12px}
   .workspace .side-nav a{font-size:14px;gap:7px}
   .workspace .side-nav span{white-space:nowrap}
-  .workspace .side-nav .dev{font-size:10px;letter-spacing:0;padding:0 3px}
+  .workspace .side-nav .wip{margin-left:27px}
 }
 @media (max-width:360px){
   .workspace .side-nav{column-gap:8px}
   .workspace .side-nav a{font-size:13px;gap:5px;padding-left:2px;padding-right:2px}
   .workspace .side-nav svg{width:18px;height:18px}
+  .workspace .side-nav .wip{margin-left:23px}
 }
 .workspace .ui-action{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .workspace .ui-action .arr{width:16px;height:16px;flex:none;transition:transform .2s ease}
@@ -397,5 +406,5 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .workspace .up-recent{margin-top:24px}
 .workspace .up-mini .up-item{padding:12px 0}
 .workspace .up-mini .up-item:first-child{padding-top:0}
-.wip{display:inline-block;font:700 11px/1.6 var(--hei,sans-serif);letter-spacing:.04em;color:#fff;background:#B5541A;padding:0 7px;border-radius:3px;white-space:nowrap;vertical-align:2px;margin:0 6px}\n
+.wip{display:inline-block;font:700 11px/1.6 var(--hei,sans-serif);letter-spacing:.04em;color:#fff;background:#B5541A;padding:0 7px;border-radius:3px;white-space:nowrap;vertical-align:2px;margin:0 6px}
 .workspace .cms-dot{display:inline-block;background:var(--red);color:#fff;font-size:12px;line-height:1.7;padding:0 8px;border-radius:10px;white-space:nowrap}

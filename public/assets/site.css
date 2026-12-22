@@ -563,7 +563,7 @@ html:not(.js) .needs-js{display:none}
 .link-open{gap:8px}
 .link-open .form-note{display:block;margin:0}
 .link-open .form-note a{color:var(--red);text-decoration:underline;text-underline-offset:3px}
-.wip{display:inline-block;font:700 11px/1.6 var(--hei,sans-serif);letter-spacing:.04em;color:#fff;background:#B5541A;padding:0 7px;border-radius:3px;white-space:nowrap;vertical-align:2px;margin:0 6px}\n
+.wip{display:inline-block;font:700 11px/1.6 var(--hei,sans-serif);letter-spacing:.04em;color:#fff;background:#B5541A;padding:0 7px;border-radius:3px;white-space:nowrap;vertical-align:2px;margin:0 6px}
 /* ---------- 內容管理: published content ---------- */
 .sec + .edit-link + .sec::before{content:"";position:absolute;top:0;left:var(--gutter);width:min(220px,30vw);height:calc(var(--rail-h)*2 + var(--rail-gap));background:linear-gradient(var(--red) 0 var(--rail-h),transparent var(--rail-h) calc(var(--rail-h) + var(--rail-gap)),var(--red) 0)}
 .edit-link{margin-top:18px}
