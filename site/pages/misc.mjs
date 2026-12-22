@@ -1,4 +1,4 @@
-import { page, pagehead, sec, esc, arrow, external, NAV } from '../lib/layout.mjs';
+import { page, pagehead, sec, esc, arrow, external, NAV, CHURCH } from '../lib/layout.mjs';
 import { UIVERSE } from '../data/credits.mjs';
 
 export function creditsPage() {
@@ -27,6 +27,44 @@ export function creditsPage() {
     </dl>
     <p class="src">教會的文字、相片和文件屬信望愛福音會筲箕灣堂所有，不包括在上述開放源碼授權之內。</p>` });
   return page({ path: '/credits/', title: '鳴謝及授權', description: '信望愛福音會筲箕灣堂網站使用的相片、字型、地圖資料及開放源碼元件。', body });
+}
+
+// Says what the code does. Change it whenever the site starts or stops keeping something.
+export function privacyPage() {
+  const row = (title, text) => `<div><dt>${title}</dt><dd>${text}</dd></div>`;
+  const out = (href, text) => `<a class="link" href="${href}" target="_blank" rel="noopener">${text}</a>`;
+  const body = pagehead({ title: '私隱政策', lead: '這個網站會收集甚麼資料、用來做甚麼，以及如何聯絡我們查詢。', note: '<p class="src">最後更新：2026 年 12 月 22 日・<a class="link" href="#english">English</a></p>' }) +
+    sec({ id: 'visit', label: '瀏覽網站', body: `<dl class="facts credits reveal">
+      ${row('公開頁面', '不需登入，也不需提供個人資料。網站沒有廣告，也沒有使用訪客分析工具。')}
+      ${row('聯絡我們', '「聯絡我們」頁的表格不會把內容傳送給本堂或儲存。如以電郵、電話或 WhatsApp 聯絡，本堂會用你提供的資料回覆。')}
+      ${row('Cookie', '只在登入後使用，用來保持登入狀態。會友登入最長 8 小時，其他登入最長 90 日；登出後即失效。')}
+      ${row('瀏覽器內的儲存', '肢體專區的部分功能會在你的裝置上記住設定、未送出的點名記錄或未發布的草稿。')}
+    </dl>` }) +
+    sec({ id: 'members', label: '肢體專區', body: `<dl class="facts credits reveal">
+      ${row('團契點名', '儲存組員在團契內使用的簡稱、出席狀況和日期，供團契負責人及同工關顧和統計之用。不儲存全名、電話或生日。')}
+      ${row('誰可以查看', '點名記錄只供持有該團契點名連結的人及同工查看，不會公開。')}
+      ${row('保留時間', '點名記錄目前沒有自動刪除期限。如想更正或刪除自己的記錄，請聯絡本堂。')}
+    </dl>` }) +
+    sec({ id: 'google', label: 'Google 帳戶', body: `<dl class="facts credits reveal">
+      ${row('同工登入', '獲授權更新網站的同工、執事及幹事如以 Google 帳戶登入，網站只會取得電郵地址和 Google 帳戶編號，用來核對身分，並記錄最後登入時間和內容修改記錄。')}
+      ${row('Google Drive', '詩歌庫的歌譜，以及編輯上載的圖片和 PDF，都存放在教會的 Google Drive。網站只可存取由網站建立，或由同工親自選取的檔案。')}
+      ${row('不會用作', '從 Google 取得的資料不會出售、不會用於廣告，也不會用於上述以外的用途。')}
+      ${row('撤回權限', `可隨時在 ${out('https://myaccount.google.com/connections', 'Google 帳戶的連結設定')} 移除本網站的權限，或請本堂把你從編輯名單移除。`)}
+    </dl>` }) +
+    sec({ id: 'services', label: '其他服務', body: `<dl class="facts credits reveal">
+      ${row('Cloudflare', `網站及資料庫由 Cloudflare 託管。Cloudflare 會處理 IP 位址等連線資料；網站亦會用 IP 位址限制登入次數，防止他人試密碼。${out('https://www.cloudflare.com/privacypolicy/', '私隱政策')}`)}
+      ${row('Google', `網站字型由 Google Fonts 載入，部分頁面會顯示 Google Drive、Google 試算表或 YouTube 的內容。載入時，Google 會收到你的 IP 位址等連線資料。${out('https://policies.google.com/privacy?hl=zh-HK', '私隱政策')}`)}
+    </dl>` }) +
+    sec({ id: 'ask', label: '查詢及更正', body: `<p class="lead reveal">如想查閱、更正或刪除本網站所存的個人資料，請聯絡本堂：電話 <a class="link nw" href="tel:${CHURCH.tel}">${CHURCH.phone}</a>，電郵 <a class="link" href="mailto:${CHURCH.email}">${CHURCH.email}</a>。</p>` }) +
+    sec({ id: 'english', label: 'English', body: `<div class="prose reveal" lang="en">
+      <p>This is the website of Faith Hope Charity Evangelical Mission, Shau Kei Wan (信望愛福音會筲箕灣堂). Public pages need no login. The site has no advertising and no visitor analytics.</p>
+      <p><b>Google sign-in.</b> When church staff, deacons or office staff who are authorised to update this website sign in with Google, the site receives only their email address and Google account ID. It uses them to check that the person is an authorised editor, and keeps the last sign-in time and a history of edits.</p>
+      <p><b>Google Drive.</b> Song sheets, and the pictures and PDFs that editors upload, are kept in the church’s Google Drive. The site can open only files that it created or that church staff picked for it.</p>
+      <p>Data received from Google is not sold, not used for advertising, and not used for any other purpose. You can remove the site’s access at any time in your ${out('https://myaccount.google.com/connections', 'Google Account connections')}.</p>
+      <p><b>Other data.</b> Fellowship attendance is kept under the short names used within each group and is not public. Login cookies only keep you signed in. The site is hosted by Cloudflare, and fonts and some embedded content are loaded from Google; both receive connection data such as your IP address.</p>
+      <p>To see, correct or delete your data, contact <a class="link" href="mailto:${CHURCH.email}">${CHURCH.email}</a> or <a class="link nw" href="tel:${CHURCH.tel}">${CHURCH.phone}</a>.</p>
+    </div>` });
+  return page({ path: '/privacy/', title: '私隱政策', description: '信望愛福音會筲箕灣堂網站收集的資料、用途及查詢方法。', body });
 }
 
 export function loginPage() {

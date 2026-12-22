@@ -15,7 +15,7 @@ from browser_target import browser_target, same_origin
 PAGES = ['/', '/about/', '/about/faith/', '/about/history/', '/about/churches/', '/meetings/',
          '/activities/', '/notices/', '/notices/weather/', '/notices/song-copyright/',
          '/notices/recreation/', '/notices/weddings-funerals/', '/notices/covid-2023/',
-         '/contact/', '/credits/', '/login/', '/attendance/', '/no-such-page/']
+         '/contact/', '/credits/', '/privacy/', '/login/', '/attendance/', '/no-such-page/']
 SIZES = [('desktop', 1440, 1000), ('mobile', 390, 844), ('narrow', 320, 740)]
 if '--size' in sys.argv:
     SIZES = [s for s in SIZES if s[0] == sys.argv[sys.argv.index('--size') + 1]]
