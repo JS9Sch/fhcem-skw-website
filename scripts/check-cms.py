@@ -120,7 +120,11 @@ with sync_playwright() as p:
     m.goto(BASE + '/members/edit/#/meeting'); m.locator('.cms-list a', has_text='以斯帖團').click(); expect(m.locator('.slot')).to_have_count(2); layout(m, 'meeting 390'); shot(m, 'meeting-390')
     m.goto(BASE + '/members/edit/#/editors'); expect(m.locator('#f-email')).to_be_visible(); layout(m, 'editors 390'); shot(m, 'editors-390')
     m.goto(BASE + '/members/edit/#/home'); layout(m, 'home order 390')
-    d.goto(BASE + '/members/'); expect(d.locator('.side-nav a', has_text='內容管理')).to_be_visible(); shot(d, 'members-1440', False); ok('timetable form, allow-list, member menu')
+    d.goto(BASE + '/members/'); expect(d.locator('.side-nav a', has_text='內容管理')).to_be_visible(); shot(d, 'members-1440', False);
+    # The menu must open these pages, not only change the address.
+    d.locator('.side-nav a', has_text='內容管理').click(); expect(d.locator('.cms')).to_be_visible(); d.go_back(); expect(d.locator('.side-nav a', has_text='會友消息')).to_be_visible()
+    d.locator('.side-nav a', has_text='會友消息').click(); expect(d.locator('h1')).to_have_text('會友消息'); expect(d.locator('.side-nav')).to_have_count(0); d.goto(BASE + '/members/')
+    ok('timetable form, allow-list, member menu')
 
     for kind, text in (('notice', '測試緊急通告' + TAG), ('event', title)):
         m.goto(BASE + '/members/edit/#/' + kind); m.locator('.cms-list a', has_text=text).click(); m.locator('[data-remove]').click(); toast(m, '已移除')

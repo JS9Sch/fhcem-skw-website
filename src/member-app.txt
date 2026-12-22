@@ -1019,5 +1019,6 @@ function attInPlace(){
  links.forEach((a,i)=>{a.setAttribute('href',attUrl({tab:ids[i]==='roll'?'':ids[i],group}));if(ids[i]===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
  view.dataset.tab=tab;attView(++routeSequence);return true;
 }
-document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/members/"]');if(!a||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||a.target)return;e.preventDefault();const url=a.getAttribute('href');if(url!==location.pathname+location.search)go(url);else route()});
+// 會友消息 and 內容管理 are separate pages, so their links load normally.
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/members/"]');if(!a||/^\/members\/(news|edit)\//.test(a.getAttribute('href'))||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||a.target)return;e.preventDefault();const url=a.getAttribute('href');if(url!==location.pathname+location.search)go(url);else route()});
 window.addEventListener('popstate',()=>{if(!attInPlace())route()});window.addEventListener('pageshow',e=>{if(e.persisted){$('#app').innerHTML='';route()}});route();
