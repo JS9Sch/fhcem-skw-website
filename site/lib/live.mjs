@@ -28,7 +28,7 @@ export function worshipCards(meetings) {
   const items = meetings.filter(m => m.main && m.slots.length).sort((a, b) => DAY_NAMES.indexOf(a.slots[0].day) - DAY_NAMES.indexOf(b.slots[0].day));
   return `<div class="wcards reveal">${items.map(m => `<div class="wcard"><span class="d">${esc(m.slots[0].day.replace('星期', '週'))}</span><time>${esc(m.slots[0].time)}</time><b>${esc(m.name)}</b>${m.note ? `<small>${esc(m.note)}</small>` : ''}</div>`).join('')}</div>`;
 }
-const LINES = { 崇拜: '主日及週六晚崇拜，另有幼兒崇拜。', 學習: '主日學及青成聖經班。', 禱告: '每週三有例行祈禱會。', 團契: '按年齡及生活階段分組的團契和小組。' };
+const LINES = { 崇拜: '主日及週六晚崇拜，另有幼兒崇拜。', 學習: '主日學及青成聖經班。', 禱告: '例行祈禱會。', 團契: '按年齡及生活階段分組的團契和小組。' };
 export function activityCards(meetings) {
   return `<div class="acts">${CATEGORIES.map(cat => {
     const list = meetings.filter(m => m.category === cat);
@@ -158,7 +158,8 @@ const REGIONS = {
   }],
 };
 const MARK_RE = /<!--live:([a-z-]+)-->([\s\S]*?)<!--\/live:\1-->/g;
-export const typesFor = html => [...new Set([...html.matchAll(MARK_RE)].flatMap(m => REGIONS[m[1]]?.[0] || []))];
+// The banner is left out: its notices are always fetched.
+export const typesFor = html => [...new Set([...html.matchAll(MARK_RE)].filter(m => m[1] !== 'banner').flatMap(m => REGIONS[m[1]]?.[0] || []))];
 // A region whose function returns null keeps the committed text.
 export function applyLive(html, { rows, settings, now }) {
   const c = { rows, settings, hk: hkNow(now) };

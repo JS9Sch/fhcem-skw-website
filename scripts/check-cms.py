@@ -85,7 +85,14 @@ with sync_playwright() as p:
     card.click(); expect(pub.locator('.post', has_text=title).locator('iframe')).to_have_attribute('src', 'https://www.youtube-nocookie.com/embed/abcdefghijk'); layout(pub, 'activities 390'); shot(pub, 'activities-390')
     expect(pub.locator('.edit-link').first).to_be_visible(); ok('home card, event page, picture reduced to 1600px, edit link')
 
+    # An expired login keeps the text, and the draft survives a reload.
+    m.goto(BASE + '/members/edit/#/notice/new'); m.fill('#f-title', '草稿' + TAG); jar = phone.cookies(); phone.clear_cookies()
+    m.locator('button[type=submit]').click(); expect(m.locator('.cms-status')).to_contain_text('登入已過期'); expect(m.locator('#f-title')).to_have_value('草稿' + TAG)
+    phone.add_cookies(jar); m.reload(wait_until='domcontentloaded'); m.locator('[data-draft]').click(); expect(m.locator('#f-title')).to_have_value('草稿' + TAG); layout(m, 'draft 390')
+    m.goto(BASE + '/members/edit/#/notice'); m.goto(BASE + '/members/edit/#/notice/new'); m.locator('[data-nodraft]').click(); expect(m.locator('.draft-note')).to_have_count(0); ok('expired login and draft')
+
     # Two windows on the same item: the later save is refused.
+    m.goto(BASE + '/members/edit/#/event')
     m.locator('.cms-list a', has_text=title).click(); expect(m.locator('#f-title')).to_have_value(title); url = m.url
     d.goto(url); d.reload(wait_until='domcontentloaded'); expect(d.locator('#f-title')).to_have_value(title); expect(d.frame_locator('.cms-preview iframe').locator('.post h3', has_text=title)).to_be_visible()
     d.locator('input[name=pv][value=desk]').check(force=True); layout(d, 'form 1440'); shot(d, 'event-form-1440', False)
@@ -101,7 +108,8 @@ with sync_playwright() as p:
     d.locator('[data-move="0"][data-by="1"]').click(); toast(d, '次序已更新'); expect(names.first).to_have_text(before[1])
     d.locator('[data-move="0"][data-by="1"]').click(); expect(names.first).to_have_text(before[0]); ok('order up and down')
 
-    m.goto(BASE + '/members/edit/#/notice/new'); m.fill('#f-title', '測試緊急通告' + TAG); expect(m.locator('#f-urgent_until')).to_be_hidden(); m.check('#f-urgent')
+    m.goto(BASE + '/members/edit/#/notice/urgent'); m.fill('#f-title', '測試緊急通告' + TAG); expect(m.locator('#f-urgent')).to_be_checked(); assert m.input_value('#f-urgent_until').endswith('T23:59')
+    m.locator('[data-preview]').click(); m.locator('.pv-home input').check(); expect(m.frame_locator('.cms-preview iframe').locator('.urgent')).to_contain_text(TAG); shot(m, 'urgent-preview-390', False); m.locator('[data-close]').click()
     m.fill('#f-urgent_until', day(1) + 'T12:00'); m.locator('button[type=submit]').click(); toast(m, '已發佈')
     pub.goto(BASE + '/about/'); expect(pub.locator('.urgent')).to_contain_text('測試緊急通告' + TAG); layout(pub, 'banner 390'); shot(pub, 'urgent-390', False); ok('urgent banner on every page')
     for path in ('/', '/activities/', '/notices/'):

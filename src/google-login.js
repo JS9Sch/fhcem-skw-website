@@ -40,7 +40,7 @@ export async function googleLogin(request, env, { now = Date.now(), fetcher = gl
     claims = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part), c => c.charCodeAt(0))));
   } catch { return fail('Google 暫時未能完成登入，請稍後再試。', 502); }
   if (claims.aud !== env.GOOGLE_CLIENT_ID || !['https://accounts.google.com', 'accounts.google.com'].includes(claims.iss) || !(claims.exp * 1000 > now) || claims.nonce !== nonce || claims.email_verified !== true || !claims.sub) return fail('Google 登入資料不正確，請再試一次。');
-  const person = await env.ATT_DB.prepare("SELECT * FROM cms_editors WHERE email_key = ? AND state = 'active'").bind(normalEmail(claims.email) || '').first();
+  const person = await env.ATT_DB.prepare('SELECT * FROM cms_editors WHERE email_key = ?').bind(normalEmail(claims.email) || '').first();
   // The first login ties the entry to that Google account, so a reused address cannot get in.
   if (!person || (person.google_sub && person.google_sub !== claims.sub)) return fail(`「${claims.email}」不在准許名單上。請向網站管理員查詢。`, 403);
   await env.ATT_DB.prepare('UPDATE cms_editors SET google_sub = ?, last_login = ? WHERE id = ?').bind(claims.sub, new Date(now).toISOString(), person.id).run();

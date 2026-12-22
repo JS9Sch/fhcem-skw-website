@@ -45,7 +45,6 @@ CREATE TABLE cms_editors (
   email TEXT NOT NULL,
   name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('editor', 'staff')),
-  state TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'removed')),
   google_sub TEXT,
   created_at TEXT NOT NULL,
   last_login TEXT

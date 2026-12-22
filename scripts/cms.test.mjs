@@ -8,6 +8,7 @@ import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
 import { cmsNightly, liveHtml, normalEmail } from '../src/cms.js';
 import { clean, sniff } from '../src/cms-core.js';
+import { restoreSql } from './cms-restore.mjs';
 import { googleLogin } from '../src/google-login.js';
 import { applyLive, richText, whenText, youtubeId, hkNow } from '../site/lib/live.mjs';
 import { render } from '../site/build.mjs';
@@ -100,6 +101,8 @@ test('who may edit: 管理員 and listed editors; not 會友, 同工 password, o
   assert.equal((await admin('DELETE', '/api/cms/editors', { id: person.id })).status, 200);
   assert.equal((await editor('GET', '/api/cms')).status, 401);
   assert.equal((await editor('GET', '/members/')).status, 302);
+  await admin('POST', '/api/cms/editors', { email: 'x@gmail.com', name: '幹事', role: 'editor' });
+  assert.equal((await editor('GET', '/api/cms')).status, 401); // added again: the old login stays dead
 });
 
 test('publish, conflict, remove, restore; repeated create makes one item', async () => {
@@ -107,6 +110,11 @@ test('publish, conflict, remove, restore; repeated create makes one item', async
   const a = (await add(c, 'notice', { title: '第一版' }, key)).json.item;
   assert.equal((await add(c, 'notice', { title: '第一版' }, key)).json.item.id, a.id);
   assert.match((await c('GET', '/notices/')).text, /第一版/);
+  const fixed = (await add(c, 'notice', { title: '第一版改' }, key)).json.item; assert.deepEqual([fixed.id, fixed.version, fixed.data.title], [a.id, 2, '第一版改']);
+  assert.equal((await c('POST', '/api/cms/restore', { id: a.id, version: 2, to: 1 })).status, 200);
+  const b = (await add(c, 'notice', { title: '重送' })).json.item;
+  for (let i = 0; i < 2; i++) assert.equal((await c('PUT', '/api/cms/items', { id: b.id, version: 1, data: { title: '重送二' } })).json.item.version, 2);
+  env.ATT_DB.raw.prepare('DELETE FROM cms_versions WHERE item_id = ? AND version > 1').run(a.id); env.ATT_DB.raw.prepare('UPDATE cms_items SET version = 1 WHERE id = ?').run(a.id);
   assert.equal((await c('PUT', '/api/cms/items', { id: a.id, version: 1, data: { title: '第二版' } })).json.item.version, 2);
   const lost = await c('PUT', '/api/cms/items', { id: a.id, version: 1, data: { title: '遲了' } });
   assert.equal(lost.status, 409); assert.equal(lost.json.item.data.title, '第二版');
@@ -130,7 +138,7 @@ test('members-only items and files never reach the public', async () => {
   assert.match((await member('GET', '/members/news/')).text, /內部消息[\s\S]*內部活動/);
   assert.equal((await open('GET', url)).status, 404); assert.equal((await member('GET', url)).status, 200);
   await c('PUT', '/api/cms/items', { id: n.id, version: 1, data: { title: '公開消息', files: [{ id: up.id }] } });
-  const r = await open('GET', url); assert.equal(r.status, 200); assert.equal(r.headers.get('Content-Type'), 'application/pdf'); assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff');
+  const r = await open('GET', url); assert.equal(r.status, 200); assert.equal((await open('GET', url, null, { 'If-None-Match': r.headers.get('ETag') })).status, 304); assert.equal(r.headers.get('Content-Type'), 'application/pdf'); assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff');
   assert.equal((await c('POST', '/api/cms/files', new TextEncoder().encode('<html><script>1</script>'))).status, 415);
   assert.equal((await member('POST', '/api/cms/files', JPG)).status, 403);
   assert.equal((await add(c, 'notice', { title: 'x', images: [{ id: up.id }] })).json.field, 'images'); // a PDF is not a picture
@@ -148,7 +156,10 @@ test('home cards, dates, urgent banner, past events', async () => {
   const acts = await c('GET', '/activities/');
   assert.match(acts.text, /明日活動[\s\S]*youtube-nocookie\.com\/embed\/abcdefghijk[\s\S]*過往活動（1）[\s\S]*昨日活動/); assert.doesNotMatch(acts.text, /暫時未有特別活動/);
   assert.match(acts.headers.get('Content-Security-Policy'), /frame-src https:\/\/www\.youtube-nocookie\.com$/); assert.equal(acts.headers.get('ETag'), null);
-  await add(c, 'notice', { title: '取消崇拜', urgent: true, urgent_until: hkNow(Date.now() + 3600e3) }); await add(c, 'notice', { title: '舊警告', urgent: true, urgent_until: hkNow(Date.now() - 60e3) });
+  await add(c, 'notice', { title: '取消崇拜', urgent: true, urgent_until: hkNow(Date.now() + 3600e3) }); assert.equal((await add(c, 'notice', { title: '舊警告', urgent: true, urgent_until: hkNow(Date.now() - 60e3) })).json.field, 'urgent_until');
+  const old = (await add(c, 'notice', { title: '舊警告', urgent: true, urgent_until: hkNow(Date.now() + 3600e3) })).json.item;
+  env.ATT_DB.raw.prepare("UPDATE cms_items SET data = json_set(data, '$.urgent_until', '2026-01-01T00:00') WHERE id = ?").run(old.id);
+  assert.equal((await c('PUT', '/api/cms/items', { id: old.id, version: 1, data: { title: '舊警告二', urgent: true, urgent_until: '2026-01-01T00:00' } })).status, 200);
   for (const p of ['/', '/about/', '/credits/', '/no-such-page/', '/members/']) { const t = (await c('GET', p)).text.split('<header')[0]; assert.match(t, /取消崇拜/, p); assert.doesNotMatch(t, /舊警告/); }
 });
 
@@ -201,4 +212,24 @@ test('nightly: copy to Drive only after changes; unused files go after a year', 
   await c('DELETE', '/api/cms/items', { id: n.id, version: 1 }); await cmsNightly(env, { drive }); assert.equal(env.files.size, 1);
   await cmsNightly(env, { drive, now: Date.now() + 366 * 86400e3 }); assert.equal(env.files.size, 0);
   assert.deepEqual((await c('POST', '/api/cms/restore', { id: n.id, version: 2, to: 1 })).json.item.data.images, []);
+});
+
+test('a failed backup is shown to the 管理員; a backup file restores everything', async () => {
+  const env = environment(), c = await client(env, 'admin'), log = console.error; let file;
+  const drive = { rootId: 'root', folder: async () => 'f', upload: async (p, n, m, b) => { file = JSON.parse(new TextDecoder().decode(b)); } };
+  await add(c, 'notice', { title: "O'Brien 測試" });
+  console.error = () => {}; await cmsNightly(env, { drive: { ...drive, upload: async () => { throw new Error('revoked'); } } }); console.error = log;
+  let b = (await c('GET', '/api/cms')).json.backup; assert.equal(b.late, true); assert.match(b.error, /Google Drive/);
+  await cmsNightly(env, { drive }); b = (await c('GET', '/api/cms')).json.backup; assert.equal(b.late, false); assert.equal(b.error, null);
+  const other = environment(); other.ATT_DB.raw.exec(restoreSql(file));
+  for (const t of ['cms_items', 'cms_versions']) assert.deepEqual(other.ATT_DB.raw.prepare(`SELECT * FROM ${t} ORDER BY id`).all(), env.ATT_DB.raw.prepare(`SELECT * FROM ${t} ORDER BY id`).all());
+});
+
+test('pages read only what they can show', async () => {
+  const env = environment(), c = await client(env, 'admin'), add1 = env.ATT_DB.raw.prepare("INSERT INTO cms_items (type, data, created_at, updated_at, updated_by) VALUES (?, ?, '2026-01-01T00:00:00Z', '', '')");
+  for (let i = 0; i < 300; i++) { add1.run('notice', JSON.stringify({ title: 'n' + i, visibility: 'public', ends: '2026-01-02' })); add1.run('event', JSON.stringify({ title: 'e' + i, visibility: 'public', start_date: `202${i % 6}-01-01` })); }
+  await add(c, 'event', { title: '未來活動', start_date: day(9) });
+  const counts = [], prepare = env.ATT_DB.prepare; env.ATT_DB.prepare = sql => { const st = prepare(sql), bind = st.bind; st.bind = (...a) => { const s = bind(...a), all = s.all; s.all = async () => { const r = await all(); counts.push(r.results.length); return r; }; return s; }; return st; };
+  await c('GET', '/about/'); await c('GET', '/notices/'); assert.ok(Math.max(...counts) <= 1, String(counts));
+  assert.match((await c('GET', '/activities/')).text, /未來活動[\s\S]*過往活動（12）/);
 });

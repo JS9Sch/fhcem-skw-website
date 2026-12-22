@@ -79,7 +79,7 @@ export async function authenticated(request, env, now = Date.now()) {
   if (token.role === 'google') {
     // Read on every request, so taking someone off the list signs them out at once.
     let person = null;
-    try { person = await env.ATT_DB.prepare("SELECT id, name, role FROM cms_editors WHERE id = ? AND state = 'active'").bind(token.version).first(); } catch { return false; }
+    try { person = await env.ATT_DB.prepare("SELECT id, name, role FROM cms_editors WHERE id = ?").bind(token.version).first(); } catch { return false; }
     return person ? { ...token, role: 'staff', editor: { id: person.id, name: person.name, role: person.role } } : false;
   }
   return token;

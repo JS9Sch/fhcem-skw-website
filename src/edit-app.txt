@@ -11,14 +11,20 @@ async function api(method, path = '', body, headers = {}) {
   let r; try { r = await fetch('/api/cms' + path, { method, cache: 'no-store', headers: body && !(body instanceof Blob) ? { 'Content-Type': 'application/json' } : headers, body: body ? body instanceof Blob ? body : JSON.stringify(body) : undefined }); }
   catch { throw Object.assign(new Error(ERR.offline), { code: 'offline' }); }
   const d = await r.json().catch(() => ({}));
-  if (r.status === 401) { dirty = false; location.replace('/login/?next=%2Fmembers%2Fedit%2F'); throw new Error('請重新登入。'); }
+  if (r.status === 401) { if (!form) { location.replace('/login/?next=%2Fmembers%2Fedit%2F'); } throw Object.assign(new Error('登入已過期，內容未有儲存，但仍保留在這一頁。請重新登入後再按「發佈」。'), { code: 'login' }); }
   if (!r.ok) throw Object.assign(new Error(d.message || ERR[d.error] || '未能完成，請稍後再試。'), { code: d.error, field: d.field, item: d.item });
   return d;
 }
+// Unpublished text is kept in this browser until it is published, dropped, or a week old.
+const DRAFT = 'fhcem-cms-draft:', draftKey = () => `${DRAFT}${form.type}:${form.item?.id || 'new'}`;
+try { for (const k of Object.keys(localStorage)) if (k.startsWith(DRAFT) && !(Date.now() - JSON.parse(localStorage.getItem(k)).at < 7 * 864e5)) localStorage.removeItem(k); } catch {}
+const dropDraft = () => { try { localStorage.removeItem(draftKey()); } catch {} };
+const keepDraft = () => { if (form && dirty) try { localStorage.setItem(draftKey(), JSON.stringify({ at: Date.now(), version: form.version, key: form.key, data: { ...read(), ...form.uploads } })); } catch {} };
+const getDraft = () => { try { return JSON.parse(localStorage.getItem(draftKey())); } catch { return null; } };
 const items = (type, state = 'active') => S.items.filter(i => i.type === type && i.state === state);
 const put = item => { const i = S.items.findIndex(x => x.id === item.id); if (i < 0) S.items.push(item); else S.items[i] = item; };
 const when = t => new Date(t).toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-const badges = i => i.badges.map(b => `<span class="badge${b === '緊急' ? ' hot' : b === '顯示中' || b === '首頁' ? ' on' : ''}">${esc(b)}</span>`).join('');
+const badges = i => i.badges.map(b => `<span class="badge${b === '緊急橫額顯示中' || b === '橫額沒有顯示' ? ' hot' : b === '顯示中' || b === '首頁' ? ' on' : ''}">${esc(b)}</span>`).join('');
 const hint = i => i.type === 'meeting' ? (i.data.slots.map(s => `${s.day} ${s.time}`).join('、') || i.data.note) : i.type === 'resource' ? i.data.url : i.data.start_date || '';
 
 function shell(title, body, back) {
@@ -33,7 +39,9 @@ function home() {
     <li><b>填寫和預覽。</b>有「必填」的欄位一定要填。按「預覽」可以看手機版和電腦版的樣子。</li>
     <li><b>發佈。</b>按「發佈」後網站會即時更新，不用等候批核。</li>
     <li><b>改錯了？</b>在該項目按「修改紀錄」，選擇舊版本再按「還原」。</li>
-    <li><b>緊急安排。</b>例如因颱風取消聚會：在「最新消息及通告」新增通告，剔選「緊急通告」，並填橫額消失時間。</li></ol></details>
+    <li><b>緊急安排。</b>例如因颱風取消聚會：按「發出緊急通告」，填寫標題，核對橫額消失時間，再按「發佈」。</li></ol></details>
+    ${S.backup && (S.backup.error || S.backup.late) ? `<p class="cms-warn"><b>內容備份需要處理</b>${esc(S.backup.error || '')}${S.backup.ok ? `上次成功：${when(S.backup.ok)}。` : '未有成功的備份。'}</p>` : ''}
+    <p class="cms-bar"><a class="b danger" href="#/notice/urgent">發出緊急通告</a></p>
     <ul class="cms-tiles">${Object.entries(S.types).map(tile).join('')}</ul>
     <h2>設定及紀錄</h2><ul class="cms-tiles small"><li><a href="#/home"><b>首頁消息次序</b><small>首頁現有 ${S.home.length} 項</small></a></li><li><a href="#/history"><b>修改紀錄</b><small>${S.unseen ? `<span class="badge hot">${S.unseen} 項新修改</span>` : '查看及還原'}</small></a></li>${S.can.admin ? '<li><a href="#/editors"><b>准許名單</b><small>誰可以用 Google 登入</small></a></li>' : ''}</ul>`);
 }
@@ -66,7 +74,7 @@ function field(f, v) {
   if (f.type === 'choice') return wrap(`<fieldset><legend>${esc(f.label)}</legend><div class="pick">${f.options.map(([k, n]) => `<label><input type="radio" name="${f.key}" value="${esc(k)}"${(v ?? f.initial) === k ? ' checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div></fieldset>${help}`);
   if (f.type === 'lines') return wrap(`${label}<textarea ${at} rows="${f.max > 600 ? 8 : 4}" maxlength="${f.max}">${esc(v)}</textarea>${help}`);
   if (f.type === 'slots') return wrap(`<fieldset><legend>${esc(f.label)}</legend><div class="slots"></div><button type="button" class="b" data-slot-add>加一個時段</button></fieldset>${help}`);
-  if (f.type === 'images' || f.type === 'files') return wrap(`<fieldset><legend>${esc(f.label)}（最多 ${f.max} 個）</legend><ul class="ups"></ul>${S.files ? `<label class="b up"><input type="file" ${f.max > 1 ? 'multiple ' : ''}accept="${f.type === 'images' ? 'image/*,.heic,.heif' : 'application/pdf,.pdf'}" data-up="${f.key}"><span>${f.type === 'images' ? '加入圖片' : '加入 PDF'}</span></label>` : `<p class="help">${ERR.files_unavailable}</p>`}</fieldset>${help}`);
+  if (f.type === 'images' || f.type === 'files') return wrap(`<fieldset><legend>${esc(f.label)}（最多 ${f.max} 個）</legend><ul class="ups"></ul>${S.files ? `<label class="b up"><input type="file" ${f.max > 1 ? 'multiple ' : ''}accept="${f.type === 'images' ? 'image/*' : 'application/pdf,.pdf'}" data-up="${f.key}"><span>${f.type === 'images' ? '加入圖片' : '加入 PDF'}</span></label>` : `<p class="help">${ERR.files_unavailable}</p>`}</fieldset>${help}`);
   return wrap(`${label}<input type="${INPUT[f.type] || 'text'}" ${at} value="${esc(v)}"${f.max ? ` maxlength="${f.max}"` : ''}${INPUT[f.type] === 'url' ? ' inputmode="url" autocapitalize="off" placeholder="https://"' : ''}>${help}`);
 }
 const DAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
@@ -118,23 +126,27 @@ function read() {
   return d;
 }
 const toggles = () => $$('[data-when]').forEach(e => { e.hidden = !$('#' + id(e.dataset.when)).checked; });
-let previewTimer; const wide = matchMedia('(min-width:1180px)');
-function changed() { dirty = true; toggles(); clearTimeout(previewTimer); if (wide.matches) previewTimer = setTimeout(() => preview(true), 900); }
+let previewTimer, draftTimer; const wide = matchMedia('(min-width:1180px)');
+function changed() { dirty = true; toggles(); clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 400); clearTimeout(previewTimer); if (wide.matches) previewTimer = setTimeout(() => preview(true), 900); }
 function showError(e) {
   $$('.f .err').forEach(x => { x.textContent = ''; }); $$('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));
   const box = e.field && $(`[data-f="${e.field}"]`);
   if (box) { box.hidden = false; $('.err', box).textContent = e.message; const c = $('input,textarea,select,button', box); c?.setAttribute('aria-invalid', 'true'); c?.focus(); box.scrollIntoView({ block: 'center' }); }
-  const s = $('.cms-status'); s.className = 'cms-status bad'; s.innerHTML = esc(box ? '有欄位需要修改。' : e.message) + (e.code === 'conflict' ? ' <button type="button" class="b" data-reload>載入最新版本</button>' : '');
-  $('[data-reload]', s)?.addEventListener('click', async () => { if (!confirm('載入後，你在這一頁未儲存的修改會消失。如有需要，請先複製文字。')) return; dirty = false; S = await api('GET'); route(); });
+  const s = $('.cms-status'); s.className = 'cms-status bad'; s.innerHTML = esc(box ? '有欄位需要修改。' : e.message) + (e.code === 'conflict' ? ' <button type="button" class="b" data-reload>載入最新版本</button>' : e.code === 'login' ? ' <a class="b" href="/login/?next=%2Fmembers%2F" target="_blank" rel="noopener">重新登入（新分頁）</a>' : '');
+  $('[data-reload]', s)?.addEventListener('click', async () => { if (!confirm('載入後，你在這一頁未儲存的修改會消失。如有需要，請先複製文字。')) return; dropDraft(); dirty = false; S = await api('GET'); route(); });
 }
-function edit(type, item) {
-  const t = S.types[type], d = item?.data || {};
-  form = { type, item, key: crypto.randomUUID(), busy: 0, slots: (d.slots || []).map(s => ({ ...s })), uploads: Object.fromEntries(t.fields.filter(f => f.type === 'images' || f.type === 'files').map(f => [f.key, [...(d[f.key] || [])]])), view: 'phone' };
-  dirty = false;
-  shell(t.single ? t.name : item ? `修改${t.one}` : `新增${t.one}`, `<div class="cms-edit"><form novalidate autocomplete="off">${item ? `<p class="last">上次由${esc(item.updated_by)}在 ${when(item.updated_at)} 儲存・<a href="#/history/${item.id}">修改紀錄</a></p>` : ''}
+function edit(type, item, draft, preset) {
+  const t = S.types[type], d = draft?.data || item?.data || preset || {};
+  // A draft keeps the version it was started from, so a newer save by someone else is still noticed.
+  form = { type, item, version: draft?.version || item?.version, key: draft?.key || crypto.randomUUID(), busy: 0, slots: (d.slots || []).map(s => ({ ...s })), uploads: Object.fromEntries(t.fields.filter(f => f.type === 'images' || f.type === 'files').map(f => [f.key, [...(d[f.key] || [])]])), view: 'phone' };
+  dirty = !!draft; const saved = !draft && getDraft();
+  shell(t.single ? t.name : item ? `修改${t.one}` : `新增${t.one}`, `<div class="cms-edit"><form novalidate autocomplete="off">${saved ? `<p class="cms-warn draft-note"><b>有未發佈的草稿</b>${when(saved.at)}，只存在這部裝置。<button type="button" class="b" data-draft>載入草稿</button><button type="button" class="b" data-nodraft>刪除草稿</button></p>` : ''}${item ? `<p class="last">上次由${esc(item.updated_by)}在 ${when(item.updated_at)} 儲存・<a href="#/history/${item.id}">修改紀錄</a></p>` : ''}
     <div class="fields">${t.fields.map(f => field(f, d[f.key])).join('')}</div>
     <div class="cms-actions"><p class="cms-status" role="status" aria-live="polite"></p><button type="submit" class="b primary">發佈</button><button type="button" class="b only-narrow" data-preview>預覽</button>${item && !t.single ? '<button type="button" class="b danger" data-remove>移除</button>' : ''}</div></form>
-    <section class="cms-preview" aria-label="預覽"><div class="pv-bar"><b>預覽</b><span class="pick"><label><input type="radio" name="pv" value="phone" checked><span>手機</span></label><label><input type="radio" name="pv" value="desk"><span>電腦</span></label></span><button type="button" class="b only-narrow" data-close>關閉</button></div><div class="pv-box"><p class="pv-msg">填好必填欄位後，這裏會顯示發佈後的樣子。</p><iframe title="發佈後的網頁" sandbox="allow-same-origin" hidden></iframe></div></section></div>`, t.single ? ['#/', ''] : ['#/' + type, t.name]);
+    <section class="cms-preview" aria-label="預覽"><div class="pv-bar"><b>預覽</b><span class="pick"><label><input type="radio" name="pv" value="phone" checked><span>手機</span></label><label><input type="radio" name="pv" value="desk"><span>電腦</span></label></span><label class="pv-home" hidden><input type="checkbox"><span>看首頁</span></label><button type="button" class="b only-narrow" data-close>關閉</button></div><div class="pv-box"><p class="pv-msg">填好必填欄位後，這裏會顯示發佈後的樣子。</p><iframe title="發佈後的網頁" sandbox="allow-same-origin" hidden></iframe></div></section></div>`, t.single ? ['#/', ''] : ['#/' + type, t.name]);
+  $('[data-draft]')?.addEventListener('click', () => edit(type, item, saved)); $('[data-nodraft]')?.addEventListener('click', () => { dropDraft(); $('.draft-note').remove(); });
+  $('.pv-home input').addEventListener('change', () => preview(true));
+  $('#f-urgent')?.addEventListener('change', e => { const u = $('#f-urgent_until'); if (e.target.checked && !u.value) u.value = S.now.slice(0, 10) + 'T23:59'; });
   paintSlots(); t.fields.filter(f => form.uploads[f.key]).forEach(paintFiles); toggles();
   const el = $('form');
   el.addEventListener('input', e => { const box = e.target.closest('.f'); if (box) { $('.err', box).textContent = ''; e.target.removeAttribute('aria-invalid'); } changed(); }); el.addEventListener('submit', publish);
@@ -145,7 +157,7 @@ function edit(type, item) {
   $$('input[name="pv"]').forEach(r => r.addEventListener('change', () => { form.view = r.value; size(); }));
   $('[data-remove]')?.addEventListener('click', async () => {
     if (!confirm(`移除「${item.name}」？網站會即時不再顯示。日後可在「已移除」或「修改紀錄」還原。`)) return;
-    try { put((await api('DELETE', '/items', { id: item.id, version: item.version })).item); await done(`已移除「${item.name}」`, type); } catch (e) { showError(e); }
+    try { put((await api('DELETE', '/items', { id: item.id, version: form.version })).item); dropDraft(); await done(`已移除「${item.name}」`, type); } catch (e) { showError(e); }
   });
   if (item && wide.matches) preview(true);
 }
@@ -154,8 +166,8 @@ async function publish(e) {
   e.preventDefault(); if (form.busy) return;
   const f = form; f.busy++; buttons(); const s = $('.cms-status'); s.className = 'cms-status'; s.textContent = '正在發佈…';
   try {
-    const { item } = f.item ? await api('PUT', '/items', { id: f.item.id, version: f.item.version, data: read() }) : await api('POST', '/items', { type: f.type, key: f.key, data: read() });
-    put(item); await done(`已發佈「${item.name}」`, f.type);
+    const { item } = f.item ? await api('PUT', '/items', { id: f.item.id, version: f.version, data: read() }) : await api('POST', '/items', { type: f.type, key: f.key, data: read() });
+    put(item); clearTimeout(draftTimer); dropDraft(); await done(`已發佈「${item.name}」${item.badges.includes('緊急橫額顯示中') ? '，緊急橫額現正顯示' : ''}`, f.type);
   } catch (x) { if (form === f && $('.cms-status')) showError(x); }
   f.busy--; if (form === f && $('.cms-actions')) buttons();
 }
@@ -164,15 +176,16 @@ function size() {
   const w = form.view === 'phone' ? 390 : 1280, k = Math.min(1, box.clientWidth / w); frame.style.width = w + 'px'; frame.style.height = Math.ceil(box.clientHeight / k) + 'px'; frame.style.transform = `scale(${k})`;
   frame.style.marginLeft = Math.max(0, (box.clientWidth - w * k) / 2) + 'px'; jump();
 }
-function jump() { try { const doc = $('.pv-box iframe').contentDocument, el = doc.getElementById(form.anchor) || doc.querySelector('.urgent') || doc.getElementById(form.anchorAlt); el?.closest('details')?.setAttribute('open', ''); el?.scrollIntoView({ block: 'start' }); } catch {} }
+function jump() { try { const doc = $('.pv-box iframe').contentDocument, el = doc.getElementById(form.anchor) || (form.anchorAlt ? doc.getElementById(form.anchorAlt) : doc.querySelector('.urgent,#news')); el?.closest('details')?.setAttribute('open', ''); el?.scrollIntoView({ block: 'start' }); } catch {} }
 async function preview(quiet) {
   const n = ++seq, mine = form, pane = $('.cms-preview'); if (!pane) return;
+  const spot = $('.pv-home'), ticked = !!($('#f-home')?.checked || $('#f-urgent')?.checked); spot.hidden = !ticked;
   try {
-    const r = await api('POST', '/preview', { type: form.type, id: form.item?.id, data: read() }); if (n !== seq || form !== mine) return;
+    const r = await api('POST', '/preview', { type: form.type, id: form.item?.id, data: read(), where: ticked && $('input', spot).checked ? 'home' : '' }); if (n !== seq || form !== mine) return;
     if (!quiet) { pane.classList.add('open'); document.body.classList.add('pv-open'); $('[data-close]').focus(); }
     const frame = $('iframe', pane); form.anchor = r.anchor; form.anchorAlt = { meeting: 'week', staff: 'staff', weather: 'part-1' }[form.type];
     frame.onload = () => size(); frame.hidden = false; $('.pv-msg').hidden = true; frame.srcdoc = r.html; size();
-  } catch (e) { if (!quiet && form === mine) showError(e); }
+  } catch (e) { if ((!quiet || e.code === 'login') && form === mine) showError(e); }
 }
 function closePreview() { $('.cms-preview')?.classList.remove('open'); document.body.classList.remove('pv-open'); $('[data-preview]')?.focus(); }
 
@@ -227,6 +240,7 @@ async function route() {
   const [, a = '', b = ''] = location.hash.split('/'); form = null; dirty = false; document.body.classList.remove('pv-open');
   try {
     if (a === 'home') homeOrder(); else if (a === 'history') await historyScreen(Number(b) || 0); else if (a === 'editors' && S.can.admin) await editorsScreen();
+    else if (a === 'notice' && b === 'urgent') edit('notice', undefined, undefined, { urgent: true, urgent_until: S.now.slice(0, 10) + 'T23:59' });
     else if (S.types[a]) { const item = b && S.items.find(i => i.id === Number(b) && i.type === a && i.state === 'active'); if (b === 'new' || item) edit(a, item || undefined); else list(a); } else home();
   } catch (e) { toast(e.message); }
   document.title = ($('h1')?.textContent || '內容管理') + '・內容管理'; scrollTo(0, 0); $('h1')?.focus({ preventScroll: true });
@@ -234,9 +248,10 @@ async function route() {
 let current = location.hash;
 addEventListener('hashchange', () => {
   if (location.hash === current) return;
-  if (dirty && !confirm('有未發佈的修改。離開後會消失，確定離開？')) { history.replaceState(null, '', current || '#/'); return; }
+  if (dirty && !confirm('有未發佈的修改，確定離開？草稿會保留在這部裝置 7 天。')) { history.replaceState(null, '', current || '#/'); return; }
   current = location.hash; route();
 });
+addEventListener('pagehide', keepDraft); document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); });
 addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 addEventListener('resize', () => { if (form) size(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.cms-preview.open')) closePreview(); });

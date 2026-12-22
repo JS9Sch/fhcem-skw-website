@@ -96,6 +96,12 @@ export function clean(type, input) {
   if (type === 'meeting' && d.main && !d.slots.length) throw new Invalid('slots', '主要崇拜要有日子和時間。');
   return d;
 }
+// A banner time that has already passed would publish with no banner at all. An old notice
+// that keeps its earlier time can still be corrected.
+export function checkUrgent(d, hk, before) {
+  if (d.urgent && d.urgent_until <= hk && !(before?.urgent && before.urgent_until === d.urgent_until)) throw new Invalid('urgent_until', '橫額消失時間已經過去，橫額不會出現。請選擇較後的時間。');
+  return d;
+}
 export const fileIds = (type, d) => TYPES[type].fields.filter(f => f.type === 'images' || f.type === 'files').flatMap(f => (d[f.key] || []).map(x => x.id || x));
 
 // File type from the first bytes, never from the name or the browser's word.
