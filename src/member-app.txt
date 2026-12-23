@@ -476,7 +476,7 @@ function attSettings(view){
 // (a PDF, or up to 10 phone photos joined into one PDF in this browser), replace, delete
 // (moved to 已刪除 on Drive, never erased) and match files found by 重新掃描 Drive.
 const SONG_API='/api/songs/',SONG_NOTICE='只供本堂聚會及練習使用，請勿外傳。';
-const SONG_ERR={authentication_required:'登入已過期，請重新登入。',forbidden:'只有傳道同工或網站管理員可以修改詩歌庫。',song_not_found:'找不到這首歌。',file_not_found:'找不到這個檔案。',title_required:'請填寫中文歌名或英文歌名。',invalid_title_zh:'中文歌名要有中文字；只有英文歌名請填在「英文歌名」。',invalid_title_en:'英文歌名太長。',duplicate_title:'詩歌庫已有這首歌。',invalid_key:'調不正確。',invalid_kind:'請選樂譜或鼓譜。',invalid_version:'版本名稱不正確（最多 16 字，不可有斜線）。',invalid_tags:'標籤不正確：最多 5 個，每個 1 至 12 字。',not_pdf:'檔案不是 PDF。',not_image:'相片格式不支援（可用 JPEG、PNG、HEIC）。',too_large:'檔案超過 20 MB 上限。',too_many_photos:'最多 10 張相片。',drive_not_connected:'網站未連接教會的 Google Drive，請網站管理員到「管理」連接。',drive_unavailable:'Google Drive 暫時未能使用，請稍後再試。',drive_file_missing:'Google Drive 上找不到這個檔案。',already_filed:'這個檔案已在詩歌庫。',picker_not_configured:'未設定 Google Picker。',unavailable:'詩歌庫暫時未能使用，請稍後再試。',offline:'網絡未連接，請稍後再試。'};
+const SONG_ERR={authentication_required:'登入已過期，請重新登入。',forbidden:'只有傳道同工或網站管理員可以修改詩歌庫。',song_not_found:'找不到這首歌。',file_not_found:'找不到這個檔案。',title_required:'請填寫中文歌名或英文歌名。',invalid_title_zh:'中文歌名要有中文字；只有英文歌名請填在「英文歌名」。',invalid_title_en:'英文歌名太長。',duplicate_title:'詩歌庫已有這首歌。',invalid_key:'調不正確。',invalid_kind:'請選樂譜或鼓譜。',invalid_version:'版本名稱不正確（最多 16 字，不可有斜線）。',invalid_tags:'標籤不正確：最多 5 個，每個 1 至 12 字。',not_pdf:'檔案不是 PDF。',not_image:'相片格式不支援（可用 JPEG、PNG、HEIC）。',too_large:'檔案超過 20 MB 上限。',too_many_photos:'最多 10 張相片。',drive_not_connected:'網站未連接教會的 Google Drive，請網站管理員到「管理」連接。',drive_unavailable:'Google Drive 暫時未能使用，請稍後再試。',drive_file_missing:'Google Drive 上找不到這個檔案。',already_filed:'這個檔案已在詩歌庫。',lyrics_not_found:'找不到這份歌詞，可能已被刪除。',lyrics_changed:'其他人剛更新了這份歌詞。請先複製你的修改，再重新整理頁面。',duplicate_label:'這首歌已有同名的歌詞，請改用另一個名稱。',invalid_label:'請填寫歌詞名稱（最多 16 字），例如「中文」。',invalid_lyrics:'請填寫歌詞（最多 8000 字）。',invalid_sequence:'唱的次序不正確：最多 40 段，每段名稱最多 40 字。',invalid_credits:'出處資料太長。',invalid_note:'備註最多 300 字。',picker_not_configured:'未設定 Google Picker。',unavailable:'詩歌庫暫時未能使用，請稍後再試。',offline:'網絡未連接，請稍後再試。'};
 const songErr=code=>SONG_ERR[code]||'未能完成，請稍後再試。';
 const SONG_KEYS=['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B','Cm','C♯m','Dm','Em','Fm','F♯m','Gm','Am','B♭m','Bm'];
 const SONG_VERSIONS=['簡譜','鋼琴','前奏','和弦','和音'],SONG_TAGS=['只有鼓譜','其他'];
@@ -498,7 +498,7 @@ const sgVersion=v=>{const t=String(v||'').normalize('NFKC').replace(/\s+/g,' ').
 const sgFileLabel=f=>(f.kind==='drum'?'鼓譜':'樂譜')+(f.version?`（${f.version}）`:'')+(f.key?`（${f.key}調）`:'');
 const sgTagChips=tags=>(tags||[]).map(t=>`<em class="sg-tag">${esc(t)}</em>`).join('');
 const sgPdfUrl=(f,s)=>`${SONG_API}pdf/${f.id}/${encodeURIComponent(sgTitle(s)+'－'+sgFileLabel(f))}.pdf`;
-function songScreen(){return workShell('songs',title('詩歌庫','樂譜及鼓譜：在手機檢視，或下載 PDF。')+'<div id="sg-root" aria-live="polite">'+attLoading()+'</div>')}
+function songScreen(){return workShell('songs',title('詩歌庫','樂譜、鼓譜及歌詞：在手機檢視，或下載 PDF。')+'<div id="sg-root" aria-live="polite">'+attLoading()+'</div>')}
 function sgProblem(code){return `<section class="panel"><h2 class="att-h2">未能讀取</h2><p class="att-help">${songErr(code)}</p><button type="button" class="att-btn" data-sg-reload>重新讀取</button></section>`}
 async function loadSongs(sequence){
  const root=$('#sg-root');if(!root)return;
@@ -523,7 +523,7 @@ async function sgList(root,sequence){
  if(!r.ok){root.innerHTML=sgProblem(r.data.error);return}
  sg.list=r.data;
  root.innerHTML=`${sgTabs(r.data.can,'')}<p class="sg-notice">${SONG_NOTICE}</p>
- <div class="toolbar sg-toolbar">${memberSearch('song-search','搜尋詩歌','輸入中文或英文歌名','清除詩歌搜尋')}</div>
+ <div class="toolbar sg-toolbar">${memberSearch('song-search','搜尋詩歌','輸入歌名或一句歌詞','清除詩歌搜尋')}</div>
  <div class="status-select sg-show" role="group" aria-label="顯示"><button type="button" data-sg-show="all" aria-pressed="${sg.show==='all'}">全部（${r.data.total}）</button><button type="button" data-sg-show="recent" aria-pressed="${sg.show==='recent'}">最近加入</button></div>
  ${sgTagFilter(r.data.tags||[])}
  <p class="sg-count" id="sg-count" role="status"></p><ol class="sg-list" id="sg-list"></ol>`;
@@ -550,7 +550,7 @@ function sgTagFilter(tags){
 }
 function sgRow(s){
  const chips=[...s.keys.map(k=>`${esc(k)}調`),...(s.drum?['鼓譜']:[]),...(!s.score&&!s.drum?['未有樂譜']:[])];
- return `<li><a class="sg-item" href="${sgUrl({song:s.id})}"><span class="sg-name"><b>${esc(sgTitle(s))}</b>${sgSub(s)}</span><span class="sg-tags">${sgTagChips(s.tags)}${chips.map(t=>`<em>${t}</em>`).join('')}</span></a></li>`;
+ return `<li><a class="sg-item" href="${sgUrl({song:s.id})}"><span class="sg-name"><b>${esc(sgTitle(s))}</b>${sgSub(s)}</span><span class="sg-tags">${s.by_lyrics?'<em class="sg-hit">歌詞相符</em>':''}${sgTagChips(s.tags)}${chips.map(t=>`<em>${t}</em>`).join('')}</span></a></li>`;
 }
 function sgPaint(found){
  const list=$('#sg-list');if(!list)return;
@@ -564,7 +564,7 @@ async function sgSong(root,id,sequence){
  const r=await sgFetch('song?id='+encodeURIComponent(id));
  if(sequence!==routeSequence||!root.isConnected)return;
  if(!r.ok){root.innerHTML=`<p><a class="text-link sg-back" href="${sgUrl()}">← 返回歌單</a></p>`+sgProblem(r.data.error);return}
- const {song:s,files,old,can}=r.data;
+ const {song:s,files,old,can,lyrics=[]}=r.data;
  document.title=`${sgTitle(s)}・詩歌庫・信望愛福音會筲箕灣堂`;
  // 標準 is named only when the same 類型 and 調 also has other versions.
  const siblings=f=>files.some(x=>x!==f&&x.kind===f.kind&&x.key===f.key);
@@ -576,8 +576,10 @@ async function sgSong(root,id,sequence){
  <p class="sg-notice" role="note">${SONG_NOTICE}</p>
  <h3 class="att-h3">檔案</h3>${files.length?`<ul class="sg-files">${files.map(f=>fileRow(f,false)).join('')}</ul>`:'<p class="att-empty">這首歌未有樂譜。</p>'}
  ${can.edit?`<p><a class="att-btn primary" href="${sgUrl({tab:'upload',song:s.id})}">為這首歌上載樂譜</a></p>`:''}</section>
+ ${sgLyricsPanel(lyrics,can)}
  ${can.edit&&old.length?`<section class="panel"><h3 class="att-h3">舊版</h3><p class="att-help">取代後的舊檔案保存在 Google Drive 這首歌的「舊版」資料夾；還原只會換回同一版本。只有傳道同工及網站管理員看到。</p><ul class="sg-files">${old.map(f=>fileRow(f,true)).join('')}</ul></section>`:''}
  ${can.edit?sgEditForm(s):''}`;
+ sgBindLyrics(root,s,lyrics);
  root.querySelectorAll('[data-sg-delete]').forEach(b=>b.addEventListener('click',async()=>{
   const f=[...files,...old].find(x=>x.id==b.dataset.sgDelete);
   if(!confirm(`刪除「${sgFileLabel(f)}」？檔案會移到 Google Drive 的「已刪除」資料夾，不會真正刪除。`))return;
@@ -593,6 +595,52 @@ async function sgSong(root,id,sequence){
   toast('已還原舊版');loadSongs(routeSequence);
  }));
  if(can.edit)sgBindEdit(root,s);
+}
+// ----- 歌詞 -----
+const LYRIC_CREDITS=[['words','詞'],['music','曲'],['arranger','編曲'],['translator','翻譯'],['hymnal','詩集'],['hymnal_no','編號'],['year','年份'],['copyright','版權']];
+function sgLyricsPanel(list,can){
+ if(!list.length&&!can.edit)return '';
+ return `<section class="panel" id="sg-lyrics" aria-labelledby="sg-lyrics-title"><h3 class="att-h3" id="sg-lyrics-title">歌詞</h3>${list.map(l=>sgLyricView(l,can)).join('')||'<p class="att-empty">這首歌未有歌詞。</p>'}${can.edit?'<div data-ly-new><button type="button" class="att-btn primary" data-ly-add>加入歌詞</button></div>':''}</section>`;
+}
+function sgLyricView(l,can){
+ const en=/^english|^英/i.test(l.label)?' lang="en"':'',credits=LYRIC_CREDITS.filter(([k])=>l.credits[k]);
+ return `<details class="ly" data-ly="${l.id}" open><summary><b>${esc(l.label)}</b> <span class="ly-state${l.checked?' ok':''}">${l.checked?'已核對':'未核對'}</span></summary><div class="ly-view">
+ ${l.note&&can.edit?`<p class="ly-note"><b>待核對：</b>${esc(l.note)}</p>`:''}
+ ${l.sequence.length?`<p class="ly-seq"><b>唱的次序</b> ${l.sequence.map(x=>`<span>${esc(x)}</span>`).join('<i aria-hidden="true">→</i>')}</p>`:''}
+ <div class="ly-text"${en}>${l.sections.map(x=>`<section>${x.name?`<h4 lang="zh-Hant">${esc(x.name)}${x.inferred?' <small>推斷</small>':''}</h4>`:''}${x.slides.map(q=>`<p>${q.map(esc).join('<br>')}</p>`).join('')}</section>`).join('')}</div>
+ ${credits.length?`<dl class="ly-credits">${credits.map(([k,t])=>`<div><dt>${t}</dt><dd>${esc(l.credits[k])}</dd></div>`).join('')}</dl>`:''}
+ <div class="att-actions"><button type="button" class="att-btn" data-ly-copy="${l.id}">複製歌詞</button>${can.edit?`<button type="button" class="att-btn" data-ly-edit="${l.id}">修改</button>${l.checked?'':`<button type="button" class="att-btn" data-ly-check="${l.id}">標為已核對</button>`}`:''}</div></div></details>`;
+}
+function sgLyricForm(l){const id='ly-'+(l?.id||'new'),c=l?.credits||{};return `<form class="ly-form up-text" id="${id}" novalidate>
+ <label class="att-pick" for="${id}-label">歌詞名稱<input id="${id}-label" maxlength="16" list="${id}-hints" autocomplete="off" value="${esc(l?.label||'中文')}"></label><datalist id="${id}-hints">${['中文','國語','粵語','English'].map(x=>`<option value="${x}">`).join('')}</datalist>
+ <label class="att-pick up-text" for="${id}-body">歌詞<textarea id="${id}-body" rows="14" maxlength="8000" aria-describedby="${id}-help">${esc(l?.body||'[主歌 Verse 1]\n\n\n[副歌 Chorus 1]\n')}</textarea></label>
+ <p class="att-help" id="${id}-help">每段用方括號開頭，例如 [主歌 Verse 1]、[副歌 Chorus 1]、[橋段 Bridge]、[尾聲 Coda]。空一行代表下一張簡報，每張約 3 至 5 行。</p>
+ <label class="att-pick up-text" for="${id}-seq">唱的次序（每行一段，可留空）<textarea class="ly-seq-in" id="${id}-seq" rows="5">${esc((l?.sequence||[]).join('\n'))}</textarea></label>
+ <details class="sg-edit"><summary>曲詞作者及版權</summary><div class="ly-credit-in">${LYRIC_CREDITS.map(([k,t])=>`<label class="att-pick" for="${id}-${k}">${t}<input id="${id}-${k}" data-credit="${k}" maxlength="400" autocomplete="off" value="${esc(c[k]||'')}"></label>`).join('')}</div></details>
+ <label class="att-pick" for="${id}-note">待核對的地方（可留空，會友看不到）<input id="${id}-note" maxlength="300" autocomplete="off" value="${esc(l?.note||'')}"></label>
+ <label class="check sg-check"><input type="checkbox" id="${id}-checked" ${l?.checked?'checked':''}><span class="checkmark" aria-hidden="true"></span><span>已對照樂譜核對</span></label>
+ <div class="att-actions"><button class="att-btn primary" type="submit">儲存歌詞</button><button class="att-btn" type="button" data-ly-cancel>取消</button>${l?'<button class="att-btn sg-danger" type="button" data-ly-delete>刪除這份歌詞</button>':''}</div><p class="error" role="alert"></p></form>`}
+const lyricPlain=l=>l.sections.map(x=>(x.name?`[${x.name}]\n`:'')+x.slides.map(q=>q.join('\n')).join('\n\n')).join('\n\n');
+function sgBindLyrics(root,s,list){
+ const box=$('#sg-lyrics');if(!box)return;const of=id=>list.find(l=>l.id==id);
+ const save=(l,change)=>sgFetch('lyrics',{method:'PATCH',body:{id:l.id,version:l.version,label:l.label,body:l.body,sequence:l.sequence,credits:l.credits,note:l.note,checked:l.checked,...change}});
+ const open=(l,place,restore)=>{
+  place.innerHTML=sgLyricForm(l);const form=place.querySelector('form'),get=n=>document.getElementById(form.id+'-'+n),error=form.querySelector('.error');get(l?'body':'label').focus();
+  form.querySelector('[data-ly-cancel]').addEventListener('click',restore);
+  form.addEventListener('submit',async e=>{e.preventDefault();error.textContent='';const b=form.querySelector('[type=submit]');b.disabled=true;
+   const f={label:get('label').value,body:get('body').value,sequence:get('seq').value.split(/\n|→/).map(x=>x.trim()).filter(Boolean),credits:Object.fromEntries([...form.querySelectorAll('[data-credit]')].map(i=>[i.dataset.credit,i.value])),note:get('note').value,checked:get('checked').checked};
+   const x=l?await save(l,f):await sgFetch('lyrics',{method:'POST',body:{song:s.id,...f}});b.disabled=false;
+   if(!x.ok){error.textContent=songErr(x.data.error);return}
+   toast('已儲存歌詞');loadSongs(routeSequence)});
+  form.querySelector('[data-ly-delete]')?.addEventListener('click',async()=>{if(!confirm(`刪除「${l.label}」歌詞？刪除後會從頁面消失，資料庫仍保留紀錄。`))return;
+   const x=await sgFetch('lyrics',{method:'DELETE',body:{id:l.id,version:l.version}});if(!x.ok){error.textContent=songErr(x.data.error);return}toast('已刪除歌詞');loadSongs(routeSequence)});
+ };
+ box.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.lyCopy){const text=lyricPlain(of(b.dataset.lyCopy));try{await navigator.clipboard.writeText(text);toast('已複製歌詞')}catch{toast('未能複製，請選取文字後複製。')}}
+  else if(b.dataset.lyCheck){b.disabled=true;const x=await save(of(b.dataset.lyCheck),{checked:true});if(!x.ok){b.disabled=false;toast(songErr(x.data.error));return}toast('已標為已核對');loadSongs(routeSequence)}
+  else if(b.dataset.lyEdit){const view=b.closest('.ly-view'),keep=[...view.childNodes];open(of(b.dataset.lyEdit),view,()=>{view.replaceChildren(...keep);b.focus()})}
+  else if('lyAdd' in b.dataset){const place=b.closest('[data-ly-new]'),keep=[...place.childNodes];open(null,place,()=>{place.replaceChildren(...keep);b.focus()})}
+ });
 }
 function sgEditForm(s){return `<section class="panel"><details class="sg-edit"><summary>修改歌曲資料</summary><form id="sg-edit" novalidate>
  ${sgTitleFields(s)}

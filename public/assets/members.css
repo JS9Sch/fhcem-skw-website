@@ -414,3 +414,20 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .news-page .work-main .sec:first-of-type::before{display:none}
 /* On a phone the menu would push every form down; the path above leads back instead. */
 @media (max-width:900px){.cms-inner .member-shell .sidebar{display:none}}
+
+/* 歌詞 on a song page */
+.workspace .ly{border-top:1px solid var(--tile);padding:4px 0 14px}
+.workspace .ly summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;font-size:16px}
+.workspace .ly summary::before{content:"▸";color:var(--red)}.workspace .ly[open]>summary::before{content:"▾"}
+.workspace .ly summary::-webkit-details-marker{display:none}
+.workspace .ly-state{font-size:12px;border:1px dashed var(--ink-soft);border-radius:2px;padding:1px 7px;color:var(--ink-soft)}
+.workspace .ly-state.ok{border-style:solid;border-color:var(--green);color:var(--green)}
+.workspace .ly-note{border-left:4px solid var(--red);background:rgba(255,255,255,.55);padding:8px 12px;font-size:14px;line-height:1.7;margin:0 0 12px}
+.workspace .ly-seq{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:13px;line-height:1.7;color:var(--ink-soft);margin:0 0 14px}.workspace .ly-seq i{font-style:normal}
+.workspace .ly-text{columns:300px 2;column-gap:36px;font-size:17px;line-height:1.75;color:var(--ink)}
+.workspace .ly-text section{margin:0 0 16px}.workspace .ly-text h4{font-size:14px;font-weight:700;color:var(--red);margin:0 0 4px;break-after:avoid}
+.workspace .ly-text h4 small{font-weight:400;font-size:12px;color:var(--ink-soft);border:1px dashed var(--ink-soft);border-radius:2px;padding:0 5px}
+.workspace .ly-text p{margin:0 0 12px;break-inside:avoid;overflow-wrap:anywhere}
+.workspace .ly-credits{font-size:13px;line-height:1.6;margin:4px 0 14px;display:grid;gap:2px}.workspace .ly-credits div{display:flex;gap:10px}.workspace .ly-credits dt{font-weight:700;flex:none;min-width:2.2em}.workspace .ly-credits dd{margin:0;overflow-wrap:anywhere;min-width:0}
+.workspace .ly-form{display:grid;gap:14px;max-width:640px}.workspace .ly-form .att-help{margin:0}.workspace .ly-form textarea{width:100%;resize:vertical}.workspace .ly-credit-in{display:grid;gap:12px;margin-top:10px}
+.workspace .sg-tags em.sg-hit{border-color:var(--green);color:var(--green)}

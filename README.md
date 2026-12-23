@@ -133,3 +133,7 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 - 資料庫中斷時，公開網頁改用最後一份已發佈內容（存在 Durable Object，不經 D1），通告和橫額照常顯示；圖片只限 Cloudflare 仍有快取的。
 - 內建內容（時間表、同工、颱風安排）可用備份檔更新：`node scripts/cms-refresh.mjs <內容備份.json> && npm run build`。上線後不要退回 CMS 之前的版本；要退回時，選有 CMS 的上一個版本。
 - 測試：`scripts/cms.test.mjs`（`npm test`）及 `scripts/check-cms.py`（只限本機）。
+
+## 歌詞 (詩歌庫)
+
+`song_lyrics` (migration 0006) keeps lyrics as text; a song can have several (中文, 國語, 粵語, English). `[主歌 Verse 1]` starts a section, an empty line starts the next slide, and `（推斷）` at the end of a heading marks a section name that is not printed on the score. `/api/songs/lyrics` (POST／PATCH／DELETE) is for 同工 and 管理員; any signed-in 會友 can read. PATCH and DELETE send the `version` they loaded, so nobody overwrites newer text. Every wording is kept in `song_lyric_versions`. The 詩歌庫 search also looks inside the lyrics (`search` column, 祢＝你).

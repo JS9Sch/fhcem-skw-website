@@ -4,7 +4,7 @@
 import { authenticated } from './auth.js';
 import { roleName } from './unit-access.js';
 import { openDrive, driveMode, storedConnection, saveConnection, refreshToken, accessGrant, consentUrl, exchangeCode, DriveError, FOLDER_MIME } from './drive.js';
-import { cleanTitle, cleanKey, cleanVersion, cleanTags, parseTags, folderName, sortSongs, searchSongs, searchForm, KINDS, ROOT_PATH, OLD_FOLDER, ORIGINALS_FOLDER, DELETED_FOLDER, fileName, oldName, deletedName, downloadName, disposition, MAX_UPLOAD, MAX_PHOTOS, isPdf, imageType, hasChinese } from './songs-core.js';
+import { cleanTitle, cleanKey, cleanVersion, cleanTags, parseTags, folderName, sortSongs, searchSongs, searchForm, KINDS, ROOT_PATH, OLD_FOLDER, ORIGINALS_FOLDER, DELETED_FOLDER, fileName, oldName, deletedName, downloadName, disposition, MAX_UPLOAD, MAX_PHOTOS, isPdf, imageType, hasChinese, cleanLyrics, parseLyrics, lyricSearch, lyricForm, cleanSequence, cleanCredits } from './songs-core.js';
 
 // ---- the one place that decides who may do what (trial period, decisions Q13) ----
 // Any signed-in 會友 may look and download; 同工 and 管理員 may upload, edit and delete;
@@ -26,10 +26,10 @@ const reply = (request, data, status = 200, headers = {}) => new Response(reques
 const iso = now => new Date(now).toISOString();
 const db = env => env.ATT_DB;
 
-async function readJson(request) {
+async function readJson(request, max = 8192) {
   if (!(request.headers.get('Content-Type') || '').startsWith('application/json')) fail(415, 'content_type');
   const text = await request.text();
-  if (text.length > 8192) fail(413, 'too_large');
+  if (text.length > max) fail(413, 'too_large');
   try { const v = JSON.parse(text); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch {}
   fail(400, 'invalid_request');
 }
@@ -69,7 +69,15 @@ async function listSongs(ctx) {
   // Every tag in use with its count; the page filters by tag itself (it already has all songs).
   const tags = new Map();
   for (const s of all) for (const t of s.tags) tags.set(t, (tags.get(t) || 0) + 1);
-  return [{ can: { edit: ctx.access.edit, admin: ctx.access.admin }, total: all.length, query: q, songs: q ? searchSongs(all, q) : sortSongs(all), recent,
+  // Title matches first, then songs whose 歌詞 contain the words (two characters or more).
+  let songs = q ? searchSongs(all, q) : sortSongs(all);
+  const words = lyricForm(q);
+  if (words.length >= 2) {
+    const have = new Set(songs.map(s => s.id));
+    const hits = (await db(ctx.env).prepare("SELECT DISTINCT song_id FROM song_lyrics WHERE state = 'active' AND instr(search, ?) > 0").bind(words.slice(0, 60)).all()).results.map(r => r.song_id);
+    songs = [...songs, ...sortSongs(all.filter(s => hits.includes(s.id) && !have.has(s.id))).map(s => ({ ...s, by_lyrics: true }))];
+  }
+  return [{ can: { edit: ctx.access.edit, admin: ctx.access.admin }, total: all.length, query: q, songs, recent,
     tags: [...tags].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-HK')) }];
 }
 async function getSong(ctx) {
@@ -77,8 +85,63 @@ async function getSong(ctx) {
   if (!s) fail(404, 'song_not_found');
   const states = ctx.access.edit ? "('current', 'old')" : "('current')";
   const files = (await db(ctx.env).prepare(`SELECT * FROM song_files WHERE song_id = ? AND state IN ${states} ORDER BY state = 'old', kind = 'drum', song_key, version <> '', version, created_at DESC`).bind(s.id).all()).results;
-  return [{ can: { edit: ctx.access.edit, admin: ctx.access.admin }, song: songOut(s), files: files.filter(f => f.state === 'current').map(fileOut), old: files.filter(f => f.state === 'old').map(fileOut) }];
+  const lyrics = (await db(ctx.env).prepare("SELECT * FROM song_lyrics WHERE song_id = ? AND state = 'active' ORDER BY id").bind(s.id).all()).results;
+  return [{ can: { edit: ctx.access.edit, admin: ctx.access.admin }, song: songOut(s), lyrics: lyrics.map(l => ctx.access.edit ? lyricOut(l) : { ...lyricOut(l), note: '' }), files: files.filter(f => f.state === 'current').map(fileOut), old: files.filter(f => f.state === 'old').map(fileOut) }];
 }
+// ---- 歌詞 ----
+const lyricOut = l => ({ id: l.id, label: l.label, body: l.body, sections: parseLyrics(l.body), sequence: JSON.parse(l.sequence), credits: JSON.parse(l.credits), note: l.note, checked: !!l.checked, version: l.version, updated_at: l.updated_at, updated_role: l.updated_role });
+const lyricRow = (env, id) => Number.isSafeInteger(Number(id)) && Number(id) > 0 ? db(env).prepare("SELECT l.* FROM song_lyrics l JOIN songs s ON s.id = l.song_id WHERE l.id = ? AND l.state = 'active' AND s.state = 'active'").bind(Number(id)).first() : null;
+function lyricFields(body) {
+  const label = cleanTitle(body.label, 16), text = cleanLyrics(body.body), sequence = cleanSequence(body.sequence ?? []), credits = cleanCredits(body.credits ?? {}), note = cleanTitle(body.note, 300);
+  if (!label) fail(400, 'invalid_label');
+  if (!text) fail(400, 'invalid_lyrics');
+  if (!sequence) fail(400, 'invalid_sequence');
+  if (!credits) fail(400, 'invalid_credits');
+  if (note === null) fail(400, 'invalid_note');
+  return { label, body: text, sequence, credits, note, checked: body.checked === true };
+}
+async function labelTaken(env, songId, label, exceptId = 0) {
+  if (await db(env).prepare("SELECT 1 AS x FROM song_lyrics WHERE song_id = ? AND label = ? AND state = 'active' AND id <> ?").bind(songId, label, exceptId).first()) fail(409, 'duplicate_label');
+}
+async function createLyrics(ctx) {
+  const s = await songRow(ctx.env, ctx.body.song);
+  if (!s) fail(404, 'song_not_found');
+  const f = lyricFields(ctx.body), t = iso(ctx.now), who = ctx.access.who;
+  await labelTaken(ctx.env, s.id, f.label);
+  const r = await db(ctx.env).batch([
+    db(ctx.env).prepare('INSERT INTO song_lyrics (song_id, label, body, sequence, credits, note, checked, search, created_at, updated_at, updated_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(s.id, f.label, f.body, JSON.stringify(f.sequence), JSON.stringify(f.credits), f.note, f.checked ? 1 : 0, lyricSearch(f.body), t, t, who),
+    db(ctx.env).prepare("INSERT INTO song_lyric_versions (lyric_id, version, data, action, at, role) VALUES (last_insert_rowid(), 1, ?, 'create', ?, ?)").bind(JSON.stringify(f), t, who),
+  ]);
+  return [{ lyrics: lyricOut(await lyricRow(ctx.env, r[0].meta.last_row_id)) }, 201];
+}
+// `version` is the one the page loaded: a save over someone else's newer text is refused.
+async function editLyrics(ctx) {
+  const l = await lyricRow(ctx.env, ctx.body.id);
+  if (!l) fail(404, 'lyrics_not_found');
+  if (ctx.body.version !== l.version) fail(409, 'lyrics_changed');
+  const f = lyricFields(ctx.body), t = iso(ctx.now), who = ctx.access.who, v = l.version + 1;
+  await labelTaken(ctx.env, l.song_id, f.label, l.id);
+  const r = await db(ctx.env).batch([
+    db(ctx.env).prepare("INSERT INTO song_lyric_versions (lyric_id, version, data, action, at, role) SELECT id, ?, ?, 'edit', ?, ? FROM song_lyrics WHERE id = ? AND version = ? AND state = 'active'").bind(v, JSON.stringify(f), t, who, l.id, l.version),
+    db(ctx.env).prepare("UPDATE song_lyrics SET label = ?, body = ?, sequence = ?, credits = ?, note = ?, checked = ?, search = ?, version = ?, updated_at = ?, updated_role = ? WHERE id = ? AND version = ? AND state = 'active'")
+      .bind(f.label, f.body, JSON.stringify(f.sequence), JSON.stringify(f.credits), f.note, f.checked ? 1 : 0, lyricSearch(f.body), v, t, who, l.id, l.version),
+  ]);
+  if (!r[1].meta.changes) fail(409, 'lyrics_changed');
+  return [{ lyrics: lyricOut(await lyricRow(ctx.env, l.id)) }];
+}
+async function deleteLyrics(ctx) {
+  const l = await lyricRow(ctx.env, ctx.body.id);
+  if (!l) fail(404, 'lyrics_not_found');
+  if (ctx.body.version !== l.version) fail(409, 'lyrics_changed');
+  const t = iso(ctx.now), who = ctx.access.who, last = lyricOut(l);
+  await db(ctx.env).batch([
+    db(ctx.env).prepare("INSERT INTO song_lyric_versions (lyric_id, version, data, action, at, role) VALUES (?, ?, ?, 'delete', ?, ?)").bind(l.id, l.version + 1, JSON.stringify({ label: last.label, body: last.body, sequence: last.sequence, credits: last.credits, note: last.note, checked: last.checked }), t, who),
+    db(ctx.env).prepare("UPDATE song_lyrics SET state = 'deleted', version = version + 1, updated_at = ?, updated_role = ? WHERE id = ?").bind(t, who, l.id),
+  ]);
+  return [{ deleted: l.id }];
+}
+
 // Title rules: at least one of 中文／英文; the Chinese title (or the English one when there is
 // no Chinese title) names the Drive folder, so it must be unique.
 function songFields(body, old = {}) {
@@ -343,11 +406,12 @@ const signingReady = env => (env.PREVIEW_SESSION_SECRET || '').length >= 32;
 
 const ROUTES = {
   list: { GET: listSongs }, song: { GET: getSong, POST: createSong, PATCH: editSong, DELETE: deleteSong },
+  lyrics: { POST: createLyrics, PATCH: editLyrics, DELETE: deleteLyrics },
   upload: { POST: upload }, original: { POST: original }, file: { DELETE: deleteFile }, restore: { POST: restoreFile },
   pdf: { GET: ctx => servePdf(ctx, false) }, download: { GET: ctx => servePdf(ctx, true) },
   scan: { GET: scan, POST: scanPicked }, attach: { POST: attach }, drive: { GET: driveStatus }, picker: { GET: picker },
 };
-const EDIT = new Set(['upload', 'original', 'file', 'restore', 'scan', 'attach', 'drive', 'picker']);
+const EDIT = new Set(['lyrics', 'upload', 'original', 'file', 'restore', 'scan', 'attach', 'drive', 'picker']);
 const RAW_BODY = new Set(['upload', 'original']);
 const NEEDS_DRIVE = new Set(['upload', 'original', 'file', 'restore', 'pdf', 'download', 'scan', 'attach']);
 
@@ -368,7 +432,7 @@ export async function songsApi(request, env, { now = Date.now(), fetcher = globa
     let drive;
     const ctx = { request, env, url, now, session, access, waitUntil, fetcher, body: null, drive: () => drive || (drive = openDrive(env, fetcher)) };
     if (NEEDS_DRIVE.has(name) && !ctx.drive()) return reply(request, { error: 'drive_not_connected' }, 503);
-    if (method !== 'GET' && !RAW_BODY.has(name)) ctx.body = await readJson(request);
+    if (method !== 'GET' && !RAW_BODY.has(name)) ctx.body = await readJson(request, name === 'lyrics' ? 40000 : undefined);
     const result = await handler(ctx);
     return result instanceof Response ? result : reply(request, ...result);
   } catch (error) {

@@ -122,3 +122,41 @@ export function disposition(type, name) {
   const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
   return `${type}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
+
+// ---- 歌詞 ----
+// Plain text the 同工 can edit: 「[主歌 Verse 1]」 starts a section, an empty line starts the next slide.
+export const MAX_LYRICS = 8000, CREDITS = ['words', 'music', 'arranger', 'translator', 'hymnal', 'hymnal_no', 'year', 'copyright'];
+const HEADING = /^\[([^\[\]]{1,40})\]$/, INFERRED = /\s*[（(]推斷[）)]$/;
+export function cleanLyrics(s) {
+  if (typeof s !== 'string') return null;
+  const t = s.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').split('\n').map(l => l.replace(/[ \u3000]+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return t && t.length <= MAX_LYRICS && lyricSearch(t) ? t : null;
+}
+export function parseLyrics(body) {
+  const sections = [];
+  let now = null;
+  for (const line of String(body).split('\n')) {
+    const h = HEADING.exec(line.trim());
+    if (h) { now = { name: h[1].replace(INFERRED, '').trim(), inferred: INFERRED.test(h[1]), slides: [] }; now.open = false; sections.push(now); continue; }
+    if (!line.trim()) { if (now) now.open = false; continue; }
+    if (!now) { now = { name: '', inferred: false, slides: [], open: false }; sections.push(now); }
+    if (!now.open) { now.slides.push([]); now.open = true; }
+    now.slides.at(-1).push(line.trim());
+  }
+  return sections.map(({ name, inferred, slides }) => ({ name, inferred, slides }));
+}
+// 祢／你, 祂／他, 爲／為… count as the same character when searching.
+const SAME = { 祢: '你', 袮: '你', 妳: '你', 祂: '他', 爲: '為', 裏: '裡', 着: '著', 衆: '眾', 啓: '啟', 恒: '恆', 惟: '唯', 哪: '那' };
+export const lyricForm = s => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '').replace(/[祢袮妳祂爲裏着衆啓恒惟哪]/g, c => SAME[c]);
+export const lyricSearch = body => lyricForm(String(body).split('\n').filter(l => !HEADING.test(l.trim())).join(''));
+export function cleanSequence(list) {
+  if (!Array.isArray(list) || list.length > 40) return null;
+  const out = list.map(x => typeof x === 'string' ? x.normalize('NFC').replace(/\s+/g, ' ').trim() : null);
+  return out.every(x => x && x.length <= 40) ? out : null;
+}
+export function cleanCredits(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const out = {};
+  for (const k of CREDITS) { const v = typeof o[k] === 'string' ? o[k].normalize('NFC').replace(/\s+/g, ' ').trim() : ''; if (v.length > 400) return null; if (v) out[k] = v; }
+  return out;
+}

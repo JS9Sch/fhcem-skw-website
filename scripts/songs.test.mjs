@@ -6,13 +6,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { stripLeading, searchForm, sortSongs, searchSongs, cleanKey, cleanTitle, cleanVersion, cleanTags, fileLabel, deletedName, fileName, oldName, downloadName, disposition, isPdf, imageType, MAX_UPLOAD } from '../src/songs-core.js';
+import { stripLeading, searchForm, sortSongs, searchSongs, cleanKey, cleanTitle, cleanVersion, cleanTags, fileLabel, deletedName, fileName, oldName, downloadName, disposition, isPdf, imageType, MAX_UPLOAD, parseLyrics, cleanLyrics, lyricSearch } from '../src/songs-core.js';
 import { songsApi, googleApi, songAccess, STATE_COOKIE } from '../src/songs.js';
 import { googleDrive, sealToken, unsealToken, refreshToken } from '../src/drive.js';
 import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
 
-const MIGRATIONS = ['0001_attendance.sql', '0002_songs.sql', '0003_song_versions.sql'].map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
+const MIGRATIONS = ['0001_attendance.sql', '0002_songs.sql', '0003_song_versions.sql', '0006_song_lyrics.sql'].map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 function d1() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON'); for (const m of MIGRATIONS) db.exec(m);
@@ -22,7 +22,7 @@ function d1() {
     first: async col => { const r = plain(db.prepare(sql).get(...args)); return r && col ? r[col] : r; },
     all: async () => ({ results: db.prepare(sql).all(...args).map(plain) }),
     run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: r.changes, last_row_id: Number(r.lastInsertRowid) } }; },
-    sync: () => db.prepare(sql).run(...args),
+    sync: () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; },
   });
   return { prepare: sql => statement(sql), batch: async list => { db.exec('BEGIN'); try { const out = list.map(s => s.sync()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } }, raw: db };
 }
@@ -480,4 +480,44 @@ test('CSP: Google Picker sources only on the 肢體專區 page', async () => {
   assert.match(pub, /script-src 'self';/); assert.match(pub, /frame-src https:\/\/www\.youtube-nocookie\.com$/);
   const api = (await respond(new Request(BASE + '/api/songs/list', { headers: { Cookie: member } }), env, files)).headers.get('Content-Security-Policy');
   assert.ok(!api.includes('apis.google.com'));
+});
+
+// ---- 歌詞 (made-up test words) ----
+const WORDS = '[主歌 Verse 1]\n測試第一行\n測試第二行\n\n下一張簡報\n\n[副歌 Chorus 1（推斷）]\n祢是測試，祂也是';
+test('歌詞: sections, slides, 推斷 and search text', () => {
+  assert.deepEqual(parseLyrics(WORDS), [{ name: '主歌 Verse 1', inferred: false, slides: [['測試第一行', '測試第二行'], ['下一張簡報']] }, { name: '副歌 Chorus 1', inferred: true, slides: [['祢是測試，祂也是']] }]);
+  assert.deepEqual(parseLyrics('沒有標題\n第二行'), [{ name: '', inferred: false, slides: [['沒有標題', '第二行']] }]);
+  assert.equal(lyricSearch(WORDS), '測試第一行測試第二行下一張簡報你是測試他也是');
+  assert.equal(cleanLyrics(' \r\n'), null); assert.equal(cleanLyrics('[主歌 Verse 1]\n'), null); assert.equal(cleanLyrics('字'.repeat(8001)), null);
+  assert.equal(cleanLyrics('一\r\n二  \n\n\n\n三'), '一\n二\n\n三');
+});
+test('歌詞: 同工 add, edit and delete; 會友 only read; every wording is kept; search finds a line', async () => {
+  const env = environment(); await asStaff(env);
+  const staff = client(env, await cookieFor(env, 'staff')), member = client(env, await cookieFor(env, 'member')), nobody = client(env, null);
+  const song = (await staff('POST', 'song', { title_zh: '測試歌' })).data.song.id; await staff('POST', 'song', { title_zh: '第一行' });
+  const body = { song, label: '中文', body: WORDS, sequence: ['主歌 Verse 1', '副歌 Chorus 1'], credits: { words: '測試作者', other: 'x' }, note: '第二行請核對' };
+  assert.equal((await nobody('POST', 'lyrics', body)).status, 401); assert.equal((await member('POST', 'lyrics', body)).status, 403);
+  assert.equal((await staff('POST', 'lyrics', body, { origin: 'https://evil.example' })).status, 403);
+  const made = await staff('POST', 'lyrics', body); assert.equal(made.status, 201);
+  const l = made.data.lyrics; assert.equal(l.checked, false); assert.deepEqual(l.credits, { words: '測試作者' }); assert.equal(l.version, 1);
+  assert.equal((await staff('POST', 'lyrics', body)).data.error, 'duplicate_label');
+  for (const [k, v, e] of [['label', '', 'invalid_label'], ['body', ' ', 'invalid_lyrics'], ['sequence', [''], 'invalid_sequence'], ['credits', [], 'invalid_credits'], ['note', '字'.repeat(301), 'invalid_note']])
+    assert.equal((await staff('POST', 'lyrics', { ...body, label: '粵語', [k]: v })).data.error, e);
+  assert.equal((await staff('POST', 'lyrics', { ...body, song: 999 })).status, 404);
+  assert.equal((await staff('POST', 'lyrics', { ...body, label: '長', body: '長'.repeat(8000) })).status, 201);
+  const seen = (await member('GET', 'song?id=' + song)).data; assert.equal(seen.lyrics[0].sections.length, 2); assert.equal(seen.can.edit, false);
+  assert.equal(seen.lyrics[0].note, '', '會友 do not get the 待核對 note');
+  // search: title matches first, then lyric matches; 你 finds 祢; one character searches titles only
+  const found = (await member('GET', 'list?q=' + encodeURIComponent('第一行'))).data.songs; assert.deepEqual(found.map(s => [s.title_zh, !!s.by_lyrics]), [['第一行', false], ['測試歌', true]]);
+  assert.equal((await member('GET', 'list?q=' + encodeURIComponent('你是測試'))).data.songs.length, 1); assert.equal((await member('GET', 'list?q=' + encodeURIComponent('簡'))).data.songs.length, 0);
+  const edit = { ...body, id: l.id, version: 1, body: '[主歌 Verse 1]\n改過的字', checked: true };
+  assert.equal((await member('PATCH', 'lyrics', edit)).status, 403);
+  const saved = await staff('PATCH', 'lyrics', edit); assert.equal(saved.data.lyrics.version, 2); assert.equal(saved.data.lyrics.checked, true);
+  assert.equal((await staff('PATCH', 'lyrics', edit)).data.error, 'lyrics_changed');
+  assert.equal((await member('GET', 'list?q=' + encodeURIComponent('第一行'))).data.songs.length, 1);
+  assert.equal((await member('DELETE', 'lyrics', { id: l.id, version: 2 })).status, 403); assert.equal((await staff('DELETE', 'lyrics', { id: l.id, version: 1 })).data.error, 'lyrics_changed');
+  assert.equal((await staff('DELETE', 'lyrics', { id: l.id, version: 2 })).status, 200);
+  assert.deepEqual((await member('GET', 'song?id=' + song)).data.lyrics.map(x => x.label), ['長']);
+  assert.deepEqual(env.ATT_DB.raw.prepare('SELECT version, action FROM song_lyric_versions WHERE lyric_id = ? ORDER BY version').all(l.id).map(r => r.version + r.action), ['1create', '2edit', '3delete']);
+  assert.equal(JSON.parse(env.ATT_DB.raw.prepare('SELECT data FROM song_lyric_versions WHERE lyric_id = ? AND version = 1').get(l.id).data).body, WORDS);
 });
