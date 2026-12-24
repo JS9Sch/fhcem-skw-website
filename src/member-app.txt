@@ -954,26 +954,29 @@ function slSave(){try{localStorage.setItem(SL_KEY,JSON.stringify(sl.draft))}catc
 const slDb=()=>new Promise((ok,no)=>{const r=indexedDB.open('fhcem-slides',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function slPhotos(mode,use){const db=await slDb();try{return await new Promise((ok,no)=>{const t=db.transaction('photos',mode),r=use(t.objectStore('photos'));t.oncomplete=()=>ok(r.result);t.onerror=()=>no(t.error)})}finally{db.close()}}
 const slImage=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('image'));i.src=src});
-const slItem=(song,l,old,from=old||sl.draft.items.at(-1))=>({song:song.id,title:/^English/.test(l.label)&&song.title_en?song.title_en:sgTitle(song),lyric:l.id,label:l.label,version:l.version,checked:l.checked,credits:l.credits,sections:l.sections.filter(x=>x.slides.length).map(x=>({name:x.name,text:slidesCore.sectionText(x)})),blocks:slidesCore.blocksOf(l),bg:from?.bg||'night',shade:from?.shade??1,ink:from?.ink});
+const slItem=(song,l,old,from=old||sl.draft.items.at(-1))=>({song:song.id,title:/^English/.test(l.label)&&song.title_en?song.title_en:sgTitle(song),lyric:l.id,label:l.label,version:l.version,checked:l.checked,credits:l.credits,sections:l.sections.filter(x=>x.slides.length).map(x=>({name:x.name,text:slidesCore.sectionText(x)})),blocks:slidesCore.blocksOf(l),bg:from?.bg||'night',shade:from?.shade??1,ink:from?.ink,shadow:from?.shadow});
 function slAdd(song,l){
  const d=slLoad();if(d.items.length>=SL_MAX){toast(`一份簡報最多 ${SL_MAX} 首。`);return false}
  d.items.push(slItem(song,l));slSave();return true;
 }
-// The picture behind a song and the colour of its words: {data, ink, solid?, back, inks}. Drawn once and kept;
-// the PPTX uses the same picture. ink = chosen by the maker, or else the first suggestion.
+// The picture behind a song: {data, solid?, grid}. Drawn once and kept; the PPTX uses the same picture.
 async function slLook(item){
- const key=item.bg+(item.bg.startsWith('photo:')?':'+item.shade:'');const chosen=look=>({...look,ink:item.ink||look.ink});if(sl.looks.has(key))return chosen(sl.looks.get(key));
- const c=document.createElement('canvas');c.width=1600;c.height=900;const g=c.getContext('2d',{willReadFrequently:true});let ink,solid;
+ const key=item.bg+(item.bg.startsWith('photo:')?':'+item.shade:'');if(sl.looks.has(key))return sl.looks.get(key);
+ const c=document.createElement('canvas');c.width=1600;c.height=900;const g=c.getContext('2d');
  const built=slidesCore.BACKGROUNDS.find(b=>b.id===item.bg);
- if(built){built.draw(g,1600,900);ink=built.ink;solid=built.solid}
+ if(built)built.draw(g,1600,900);
  else{const id=item.bg.slice(6);if(!sl.pictures.has(id)){const saved=await slPhotos('readonly',s=>s.get(id)).catch(()=>null);if(!saved){item.bg='night';return slLook(item)}sl.pictures.set(id,await slImage(saved))}
   slidesCore.cover(g,1600,900,sl.pictures.get(id));g.fillStyle=`rgba(0,0,0,${slidesCore.SHADES[item.shade][1]})`;g.fillRect(0,0,1600,900)}
- const look={data:c.toDataURL('image/jpeg',.86),ink,solid,back:slidesCore.behind(g,1600)};look.inks=slidesCore.inksFor(look.back);look.ink||=look.inks[0].hex;
- if(!look.inks.some(x=>x.hex===look.ink))look.inks.unshift({name:'預設',hex:look.ink});sl.looks.set(key,look);return chosen(look);
+ const small=document.createElement('canvas');small.width=slidesCore.COLS;small.height=slidesCore.ROWS;const m=small.getContext('2d');m.imageSmoothingQuality='high';m.drawImage(c,0,0,small.width,small.height);
+ const look={data:c.toDataURL('image/jpeg',.86),solid:built?.solid,grid:m.getImageData(0,0,small.width,small.height)};sl.looks.set(key,look);return look;
 }
+// … with the colours for the words of this song: the maker's own choice, or the first suggestion.
+const slPlan=async(it,pages)=>{const look=await slLook(it);return{...look,...slidesCore.coloursFor(look.grid,pages,{align:sl.draft.align,ink:it.ink,shadow:it.shadow})}};
+const slLooks=deck=>Promise.all(sl.draft.items.map((it,i)=>slPlan(it,deck.filter(p=>p.song===i))));
+const slShadow=(hex,on,small,times=1)=>{if(!on)return'';const q=slidesCore.shadowOf(hex,small);return`;text-shadow:0 ${q.down*times/9.6}cqw ${q.blur*times/9.6}cqw #${q.colour}${Math.round(q.alpha*255).toString(16)}`};
 const slDeck=()=>slidesCore.deckOf(sl.draft.items,sl.draft.size);
 const slBox=b=>`left:${b.x/9.6}%;top:${b.y/5.4}%;width:${b.w/9.6}%;height:${b.h/5.4}%;font-size:${(b.size||0)/9.6}cqw`;
-const slPage=(p,look)=>`<div class="sl-page" style="background-image:url(${look.data});color:#${look.ink}"><p class="sl-words" style="${slBox({...slidesCore.BOX,size:p.size})};text-align:${sl.draft.align}">${p.lines.map(esc).join('<br>')}</p><p class="sl-foot" style="${slBox(slidesCore.FOOT)}"><span>${p.foot.map(esc).join('<br>')}</span></p><p class="sl-count" style="${slBox(slidesCore.COUNT)}">${slidesCore.numberOf(p,sl.draft.number)}</p></div>`;
+const slPage=(p,look)=>`<div class="sl-page" style="background-image:url(${look.data})"><p class="sl-words" style="${slBox({...slidesCore.BOX,size:p.size})};text-align:${sl.draft.align};color:#${look.ink}${slShadow(look.ink,look.shadow)}">${p.lines.map(esc).join('<br>')}</p><p class="sl-foot" style="${slBox(slidesCore.FOOT)};color:#${look.foot}${slShadow(look.foot,look.footShadow,true)}"><span>${p.foot.map(esc).join('<br>')}</span></p><p class="sl-count" style="${slBox(slidesCore.COUNT)};color:#${look.foot}${slShadow(look.foot,look.footShadow,true)}">${slidesCore.numberOf(p,sl.draft.number)}</p></div>`;
 function slidesScreen(){return workShell('ppt',title('詩歌簡報','選幾首詩歌，按唱的次序製成可修改的 PowerPoint，再貼入崇拜簡報。')+'<div id="sl-root">'+attLoading()+'</div>')}
 async function loadSlides(sequence){
  const root=$('#sl-root');if(!root)return;const d=slLoad();sl.index=0;
@@ -1030,19 +1033,23 @@ function slSongs(focus){
    return `<li><div class="sl-block"><b>${esc(x.name||'歌詞')}</b><small>${n} 頁</small><span class="att-actions">${a('up','移前','↑',!k)}${a('down','移後','↓',k===it.blocks.length-1)}${a('copy','重複','重複')}${a('drop','刪除','刪除')}</span></div><details data-open="b${it.song}-${k}"${open.has(`b${it.song}-${k}`)?' open':''}><summary>看歌詞／改字</summary><textarea rows="${Math.min(12,x.text.split('\n').length+1)}" maxlength="2000" data-i="${i}" data-k="${k}" aria-label="「${esc(x.name||'歌詞')}」的歌詞">${esc(x.text)}</textarea><small>空一行代表下一頁；每頁最多 4 行，多出的會自動分頁。${it.blocks.some((y,j)=>j!==k&&y.name===x.name&&y.text===x.text)?'重複的相同段落會一併修改。':''}</small></details></li>`}).join('')}</ol>
   <label class="att-pick" for="sl-more-${i}">加入段落<select id="sl-more-${i}" data-sl-more="${i}"><option value="">選擇段落…</option>${it.sections.map((x,k)=>`<option value="${k}">${esc(x.name||'歌詞')}</option>`).join('')}</select></label></div></details></li>`}).join('')||'<li class="panel att-empty">未選詩歌。請在上面搜尋歌名或一句歌詞，再按「加入」。</li>';
  box.querySelectorAll('.sl-bg').forEach(async b=>{const it=d.items[b.dataset.i];try{const look=await slLook({bg:b.dataset.bg,shade:it.shade});b.firstChild.style.backgroundImage=`url(${look.data})`}catch{}});
- box.querySelectorAll('[data-sl-inks]').forEach(slInks);
+ box.querySelectorAll('[data-sl-inks]').forEach(x=>{x.closest('details').addEventListener('toggle',()=>slInks(x));slInks(x)});
  box.querySelectorAll('details[data-open^="ly"]').forEach(x=>{const fill=()=>x.open&&slVersions(x.querySelector('[data-sl-versions]'));x.addEventListener('toggle',fill);fill()});
  if(focus)(box.querySelector(focus+':not(:disabled)')||box.querySelector('button'))?.focus();
 }
-// 文字顏色: a few readable colours taken from this background, or any other with a warning when it is hard to read.
+// 文字顏色: readable colours for the place where this song's words stand, or any other with a warning when it is hard to read.
 async function slInks(box){
- const i=Number(box.dataset.slInks),it=sl.draft.items[i],look=await slLook(it).catch(()=>null);if(!look||!box.isConnected||sl.draft.items[i]!==it)return;
- const own=!look.inks.some(x=>x.hex===look.ink),ratio=slidesCore.contrastOn(look.back,look.ink);
- if(!box.firstChild){box.innerHTML=`<div class="att-pick"><span id="sl-ink-${i}">文字顏色（按背景建議）</span><div class="sl-bgs" role="group" aria-labelledby="sl-ink-${i}">${look.inks.map(x=>`<button type="button" class="sl-bg sl-ink" data-sl="ink" data-i="${i}" data-ink="${x.hex}"><span style="background-image:url(${look.data});color:#${x.hex}">歌詞</span>${x.name}</button>`).join('')}<label class="sl-bg sl-ink"><input type="color" data-sl-ink="${i}" value="#${look.ink}">自選顏色</label></div></div><p class="ly-note" role="status" hidden></p>`}
- box.querySelectorAll('[data-ink]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ink===look.ink));box.querySelector('label').classList.toggle('on',own);box.querySelector('input').value='#'+look.ink;
- const note=box.querySelector('.ly-note');note.hidden=ratio>=slidesCore.GOOD;note.textContent=note.hidden?'':`這個顏色與背景不夠分明，後排可能看不清楚。請改用建議顏色${it.bg.startsWith('photo:')?'，或把相片調暗':''}。`;
+ if(!box.closest('details').open)return;
+ const i=Number(box.dataset.slInks),it=sl.draft.items[i],look=await slPlan(it,slDeck().filter(p=>p.song===i)).catch(()=>null);if(!look||!box.isConnected||sl.draft.items[i]!==it)return;
+ const list=[it.bg,it.shade,sl.draft.align,...look.inks.map(x=>x.hex+x.shadow)].join();
+ if(box.dataset.list!==list){box.dataset.list=list;box.innerHTML=`<div class="att-pick"><span id="sl-ink-${i}">文字顏色（按背景建議）</span><div class="sl-bgs" role="group" aria-labelledby="sl-ink-${i}">${look.inks.map(x=>`<button type="button" class="sl-bg sl-ink" data-sl="ink" data-i="${i}" data-ink="${x.hex}"><span style="background-image:url(${look.data});background-position:${sl.draft.align==='center'?'50%':'0'} 0;color:#${x.hex}${slShadow(x.hex,x.shadow,false,3.5)}">歌詞</span>${x.name}</button>`).join('')}<label class="sl-bg sl-ink"><input type="color" data-sl-ink="${i}">自選顏色</label></div></div>
+  <div class="att-pick"><span id="sl-shadow-${i}">文字陰影</span><div class="status-select" role="group" aria-labelledby="sl-shadow-${i}">${[['auto','自動'],['on','加上'],['off','不加']].map(([k,n])=>`<button type="button" data-sl="shadow" data-i="${i}" data-shadow="${k}">${n}</button>`).join('')}</div><small data-shadow-note></small></div><p class="ly-note" role="status" hidden></p>`}
+ box.querySelectorAll('[data-ink]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ink===look.ink));box.querySelector('label').classList.toggle('on',!look.inks.some(x=>x.hex===look.ink));box.querySelector('input').value='#'+look.ink;
+ box.querySelectorAll('[data-shadow]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.shadow===(it.shadow||'auto')));box.querySelector('[data-shadow-note]').textContent=(it.shadow||'auto')==='auto'?(look.shadow?'這款顏色需要陰影，已自動加上。':'這款顏色已夠分明，不需要陰影。'):'';
+ const note=box.querySelector('.ly-note');note.hidden=look.clear;note.textContent=look.clear?'':`這個顏色在歌詞的位置不夠分明，後排可能看不清楚。請試試其他建議顏色${it.shadow==='off'?'、加上陰影':''}${it.bg.startsWith('photo:')?'，或把相片調暗':''}。`;
 }
-const slInk=(i,hex)=>{sl.draft.items[i].ink=hex;const deck=slDeck();if(deck[sl.index]?.song!==i)sl.index=Math.max(0,deck.findIndex(p=>p.song===i));slSave();slInks($(`[data-sl-inks="${i}"]`));slView()};
+// A colour or a shadow was chosen: show that song, without drawing the list again.
+const slDress=(i,change)=>{Object.assign(sl.draft.items[i],change);const deck=slDeck();if(deck[sl.index]?.song!==i)sl.index=Math.max(0,deck.findIndex(p=>p.song===i));slSave();slView()};
 // 中文／國語／粵語／English: asked for only when the section is opened.
 async function slVersions(box){
  if(!box||box.dataset.done)return;box.dataset.done='1';const i=Number(box.dataset.slVersions),it=sl.draft.items[i],r=await sgFetch('song?id='+it.song).catch(()=>null);
@@ -1064,9 +1071,10 @@ async function slClick(e){
   case 'song-up':slSwap(d.items,i,i-1);focus=at('song-up',i-1);break;
   case 'song-down':slSwap(d.items,i,i+1);focus=at('song-down',i+1);break;
   case 'song-drop':if(slEdited(it)&&!confirm(`移除《${it.title}》？你在這裏的修改會一併清除。`))return;d.items.splice(i,1);focus=at('song-drop',Math.max(0,i-1));break;
-  case 'ink':slInk(i,b.dataset.ink);return;
-  case 'bg':it.bg=b.dataset.bg;delete it.ink;focus=`[data-bg="${it.bg}"][data-i="${i}"]`;break;
-  case 'bg-all':d.items.forEach(x=>{x.bg=it.bg;x.shade=it.shade;x.ink=it.ink});toast('已用於全部詩歌');break;
+  case 'ink':slDress(i,{ink:b.dataset.ink});return;
+  case 'shadow':slDress(i,{shadow:b.dataset.shadow});return;
+  case 'bg':it.bg=b.dataset.bg;delete it.ink;delete it.shadow;focus=`[data-bg="${it.bg}"][data-i="${i}"]`;break;
+  case 'bg-all':d.items.forEach(x=>{x.bg=it.bg;x.shade=it.shade;x.ink=it.ink;x.shadow=it.shadow});toast('已用於全部詩歌');break;
   case 'shade':it.shade=Number(b.dataset.shade);focus=`[data-shade="${it.shade}"][data-i="${i}"]`;break;
   case 'photo':$('#sl-photo').dataset.i=i;$('#sl-photo').click();return;
   case 'up':slSwap(it.blocks,k,k-1);focus=at('up',i,k-1);break;
@@ -1085,21 +1093,21 @@ function slInput(e){
 }
 function slChange(e){
  const s=e.target;if(s.tagName==='TEXTAREA'){slSongs();return}
- if(s.dataset.slInk){slInk(Number(s.dataset.slInk),s.value.slice(1).toUpperCase());return}
+ if(s.dataset.slInk){slDress(Number(s.dataset.slInk),{ink:s.value.slice(1).toUpperCase()});return}
  if(!s.dataset.slMore||s.value==='')return;const i=Number(s.dataset.slMore),it=sl.draft.items[i];it.blocks.push({...it.sections[s.value]});slSave();slSongs(`[data-sl-more="${i}"]`);slView();toast('已加到這首歌的最後');
 }
 async function slPhotoIn(e){
  const file=e.target.files[0],i=Number(e.target.dataset.i);e.target.value='';if(!file)return;const url=URL.createObjectURL(file);
  try{const c=document.createElement('canvas');c.width=1600;c.height=900;slidesCore.cover(c.getContext('2d'),1600,900,await slImage(url));
   const data=c.toDataURL('image/jpeg',.9),id=crypto.randomUUID();sl.pictures.set(id,await slImage(data));await slPhotos('readwrite',s=>s.put(data,id)).catch(()=>toast('相片只可在今次使用，重新開啟頁面後要再選。'));
-  sl.draft.photos.push(id);sl.draft.items[i].bg='photo:'+id;delete sl.draft.items[i].ink;slSave();slSongs(`[data-bg="photo:${id}"][data-i="${i}"]`);sl.index=Math.max(0,slDeck().findIndex(p=>p.song===i));slView();
+  sl.draft.photos.push(id);sl.draft.items[i].bg='photo:'+id;delete sl.draft.items[i].ink;delete sl.draft.items[i].shadow;slSave();slSongs(`[data-bg="photo:${id}"][data-i="${i}"]`);sl.index=Math.max(0,slDeck().findIndex(p=>p.song===i));slView();
  }catch{toast('未能開啟這張相片，請改用 JPG 或 PNG。')}finally{URL.revokeObjectURL(url)}
 }
 let slDrawing=0;
 async function slView(){
  const box=$('#sl-view');if(!box)return;const turn=++slDrawing,deck=slDeck();$('#sl-save').disabled=!deck.length;
  const more=$('#sl-pages');if(!deck.length){box.innerHTML='<p class="att-empty">加入詩歌後，這裏會顯示每一頁。</p>';more.innerHTML='';return}
- sl.index=Math.max(0,Math.min(sl.index,deck.length-1));const looks=await Promise.all(sl.draft.items.map(slLook));if(turn!==slDrawing||!box.isConnected)return;
+ sl.index=Math.max(0,Math.min(sl.index,deck.length-1));const looks=await slLooks(deck);if(turn!==slDrawing||!box.isConnected)return;document.querySelectorAll('[data-sl-inks]').forEach(slInks);
  const p=deck[sl.index],it=sl.draft.items[p.song],all=more.querySelector('.sl-all')?.open,had=document.activeElement?.dataset?.slGo;
  box.innerHTML=`${slPage(p,looks[p.song])}<div class="sl-nav"><button type="button" class="att-btn" data-sl-go="-1"${sl.index?'':' disabled'}>← 上一頁</button><p role="status">第 ${sl.index+1}／${deck.length} 頁<small>${esc(it.title)}・${esc(p.name||'歌詞')}</small></p><button type="button" class="att-btn" data-sl-go="1"${sl.index<deck.length-1?'':' disabled'}>下一頁 →</button></div>`;
  more.innerHTML=`<details class="sl-all"${all?' open':''}><summary>看全部 ${deck.length} 頁</summary><div class="sl-thumbs"></div></details>`;
@@ -1124,7 +1132,7 @@ async function slRenumber(e){
 }
 async function slDownload(){
  const b=$('#sl-save');b.disabled=true;b.textContent='正在製作…';
- try{const d=sl.draft,name=(d.name.trim()||slName()).replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').trim()||slName(),file=await slidesCore.pptx(PptxGenJS,JSZip,{slides:slDeck(),looks:await Promise.all(d.items.map(slLook)),title:name,align:d.align,number:d.number});
+ try{const d=sl.draft,name=(d.name.trim()||slName()).replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').trim()||slName(),file=await slidesCore.pptx(PptxGenJS,JSZip,{slides:slDeck(),looks:await slLooks(slDeck()),title:name,align:d.align,number:d.number});
   slGive(file,name);toast('已製成簡報');
  }catch(err){console.error(err);toast('未能製作簡報，請重新整理後再試。')}finally{b.disabled=false;b.textContent='下載 PPTX'}
 }

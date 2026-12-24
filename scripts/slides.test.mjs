@@ -44,16 +44,33 @@ test('PPTX: editable text, right font and sizes, one copy of each picture, every
   assert.match(first, /<\/p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id="9001" name="背景">/, 'the background that stays when pasted lies behind everything'); assert.equal(new Set([...first.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(m => m[1])).size, 1); assert.equal([...first.matchAll(/<a:blipFill/g)].length, 2);
   const made = async o => { const z = await box.Z.loadAsync(await C.pptx(box.P, box.Z, { slides, looks, title: '測試', type: 'uint8array', ...o })); return [await z.file('ppt/slides/slide1.xml').async('string'), Object.keys(z.files)]; };
   const [song] = await made({ number: 'song' }), [none] = await made({ number: 'none' }); assert.ok(song.includes('1 / 6') && !song.includes('slidenum')); assert.ok(!none.includes('1 / 6') && !none.includes('slidenum'));
+  const [shaded] = await made({ number: 'auto', looks: looks.map(l => ({ ...l, shadow: true, foot: '1A1918', footShadow: false })) }), shapes = shaded.match(/<p:sp>[\s\S]*?<\/p:sp>/g), by = name => shapes.find(x => x.includes(`name="${name}"`));
+  assert.equal([...by('歌詞').matchAll(/<\/a:solidFill><a:effectLst><a:outerShdw blurRad="101600" dist="19050" [^>]*><a:srgbClr val="000000"><a:alpha val="85000"\/><\/a:srgbClr><\/a:outerShdw><\/a:effectLst><a:latin /g)].length, 2, 'every line of the words'); assert.ok(!by('詩歌資料').includes('outerShdw') && !by('頁數').includes('outerShdw') && by('頁數').includes('slidenum')); assert.ok(by('詩歌資料').includes('1A1918') && by('頁數').includes('1A1918') && !first.includes('outerShdw'));
   const [black, parts] = await made({ looks: looks.map(l => ({ ...l, solid: '000000' })) }); assert.match(black, /<p:bg><p:bgPr><a:solidFill><a:srgbClr val="000000"/); assert.equal(parts.filter(n => /^ppt\/media\/./.test(n)).length, 0);
 });
-test('colours for the words: readable on the background, the plainest first', () => {
-  const flat = (...colours) => ({ getImageData: () => ({ data: Uint8Array.from({ length: 4 * 97 * 40 }, (_, i) => [...colours[Math.floor(i / 4 / 97) % colours.length], 255][i % 4]) }) });
-  for (const [colour, first] of [[[11, 21, 48], 'FFFFFF'], [[247, 243, 234], '1A1918'], [[0, 0, 0], 'FFFFFF'], [[255, 255, 255], '1A1918'], [[120, 200, 90], '1A1918']]) {
-    const back = C.behind(flat(colour), 960), inks = C.inksFor(back); assert.equal(inks[0].hex, first); assert.ok(inks.length >= 3 && inks.length <= 5, String(inks.length)); assert.equal(new Set(inks.map(x => x.hex)).size, inks.length);
-    for (const x of inks) { assert.match(x.hex, /^[0-9A-F]{6}$/); assert.ok(C.contrastOn(back, x.hex) >= C.GOOD, x.hex); }
+// A background as the grid the page makes: paint(x, y) → [r, g, b], x and y in points on the slide.
+const grid = paint => { const data = new Uint8ClampedArray(C.COLS * C.ROWS * 4); for (let y = 0; y < C.ROWS; y++) for (let x = 0; x < C.COLS; x++) data.set([...paint(x * 10 + 5, y * 10 + 5), 255], (y * C.COLS + x) * 4); return { data, width: C.COLS, height: C.ROWS }; };
+const wcag = (a, b) => { const l = c => { const [r, g, u] = c.map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * u + 0.05; }, [p, q] = [l(a), l(b)]; return Math.max(p, q) / Math.min(p, q); }, rgb = hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+const dark = hex => rgb(hex)[1] < 110;
+test('colours for the words: several, readable, with the plainest first, on any plain background', () => {
+  for (const [colour, first] of [[[11, 21, 48], 'FFFFFF'], [[0, 0, 0], 'FFFFFF'], [[74, 14, 22], 'FFFFFF'], [[42, 105, 154], 'FFFFFF'], [[128, 128, 128], 'FFFFFF'], [[247, 243, 234], '1A1918'], [[255, 255, 255], '1A1918'], [[250, 215, 120], '1A1918']]) {
+    const { inks, ...plan } = C.coloursFor(grid(() => colour), C.deckOf([item()], 54)); assert.equal(plan.ink, first, colour + ''); assert.equal(inks[0].hex, first); assert.ok(plan.clear && inks.length >= 4 && inks.length <= 6, `${colour}: ${inks.length}`);
+    assert.equal(new Set(inks.map(x => x.hex)).size, inks.length); assert.equal(new Set(inks.map(x => x.name)).size, inks.length); for (const x of inks) { assert.match(x.hex, /^[0-9A-F]{6}$/); if (!x.shadow) assert.ok(wcag(rgb(x.hex), colour) >= 3, `${colour} ${x.name}`); }
   }
-  const mixed = C.behind(flat([0, 0, 0], [255, 255, 255]), 960); assert.equal(C.inksFor(mixed).length, 1, 'nothing reads well on black and white together'); assert.ok(C.contrastOn(mixed, 'FFFFFF') < C.GOOD); assert.equal(C.contrastOn(mixed, '808080'), 1);
-  assert.equal(Math.round(C.contrastOn(C.behind(flat([0, 0, 0]), 960), 'FFFFFF')), 21); assert.equal(C.behind(flat([90, 90, 90]), 960).hue, null); assert.equal(Math.round(C.behind(flat([0, 0, 200]), 960).hue), 240);
+});
+test('colours follow the place of the words: a blue sky over white clouds', () => {
+  // the photo that went wrong: only black was offered, because the white at the foot was counted in
+  const sky = k => grid((x, y) => (y > 400 ? [235, 243, 250] : (x + y) % 170 < 25 ? [175, 215, 245] : [58, 150, 220]).map(v => v * k)), pages = C.deckOf([item({ blocks: [{ name: '', text: '山邊無花果樹不發旺了\n殘留葉絮隨風輕飄' }] })], 60);
+  for (const k of [1, 0.7, 0.5]) { const plan = C.coloursFor(sky(k), pages); assert.equal(plan.ink, 'FFFFFF', 'white words on blue'); assert.ok(plan.clear && plan.inks.length >= (k === 1 ? 4 : 6), k + ''); assert.ok(k === 1 || plan.inks.some(x => x.name === '淺藍'), 'a colour of the photo itself'); }
+  const bright = C.coloursFor(sky(1), pages); assert.ok(bright.shadow, 'clouds behind the words: a shadow helps'); assert.ok(dark(bright.foot) && !bright.footShadow, 'the credits stand on white, so they are dark'); assert.equal(C.coloursFor(sky(0.35), pages).shadow, false);
+  // the same picture with the words on the other half
+  const half = grid(x => x < 480 ? [20, 20, 30] : [245, 245, 245]), short = C.deckOf([item({ blocks: [{ name: '', text: '短句' }] })], 54); assert.equal(C.coloursFor(half, short).ink, 'FFFFFF'); assert.equal(C.coloursFor(grid(x => x > 480 ? [20, 20, 30] : [245, 245, 245]), short).ink, '1A1918');
+});
+test('a colour or a shadow of the maker’s own choice is kept, with a warning when it is hard to read', () => {
+  const blue = grid(() => [30, 80, 140]), pages = C.deckOf([item()], 54), own = o => C.coloursFor(blue, pages, o);
+  assert.equal(own({ ink: '205090' }).clear, false); assert.equal(own({ ink: '205090' }).ink, '205090'); assert.equal(own({ ink: 'FFE0E0' }).clear, true); assert.deepEqual(own({ ink: '205090' }).inks, own().inks, 'the suggestions do not depend on it');
+  assert.equal(own({ shadow: 'on' }).shadow, true); assert.equal(own({ shadow: 'on' }).footShadow, true); assert.equal(own().shadow, false); const stripes = grid(x => x % 100 < 50 ? [0, 0, 0] : [255, 255, 255]); assert.equal(C.coloursFor(stripes, pages).clear, false); assert.equal(C.coloursFor(stripes, pages, { shadow: 'off' }).shadow, false); assert.ok(C.coloursFor(stripes, pages).inks.length >= 4);
+  assert.equal(C.shadowOf('FFFFFF').colour, '000000'); assert.equal(C.shadowOf('1A1918').colour, 'FFFFFF'); assert.ok(C.coloursFor(blue, []).inks.length, 'a song without words yet');
 });
 test('1 / 7 is written again after slides were moved, added or hidden in PowerPoint', async () => {
   const box = { console, setTimeout, clearTimeout, Promise, Blob, TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, navigator: {}, setImmediate }; box.window = box.self = box; vm.createContext(box);

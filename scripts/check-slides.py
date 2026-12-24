@@ -30,8 +30,9 @@ ok = lambda t: (checks.append(t), print('ok', t))
 SMALL = '''[...document.querySelectorAll('#sl-root button,#sl-root summary,#sl-root input:not([hidden]),#sl-root select,#sl-root a')].filter(e=>e.getClientRects().length&&!e.classList.contains('ui-search-clear')&&!e.classList.contains('link-button'))
  .map(e=>{const r=e.getBoundingClientRect();return [e.textContent.trim().slice(0,12)||e.id,Math.round(r.width),Math.round(r.height)]}).filter(([,w,h])=>w<44||h<44)'''
 CONTRAST = '''()=>{const lum=(r,g,b)=>{const f=v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4};return .2126*f(r)+.7152*f(g)+.0722*f(b)},C=slidesCore,out={};
- for(const b of C.BACKGROUNDS){const c=document.createElement('canvas');c.width=960;c.height=540;const g=c.getContext('2d');b.draw(g,960,540);const ink=b.ink==='FFFFFF'?1:lum(0x1a,0x19,0x18);let worst=99;
-  for(const z of [C.BOX,C.FOOT,C.COUNT]){const d=g.getImageData(z.x,z.y,z.w,z.h).data;for(let i=0;i<d.length;i+=4*37){const l=lum(d[i],d[i+1],d[i+2]);worst=Math.min(worst,(Math.max(l,ink)+.05)/(Math.min(l,ink)+.05))}}out[b.id]=Math.round(worst*10)/10}return out}'''
+ for(const b of C.BACKGROUNDS){const c=document.createElement('canvas');c.width=960;c.height=540;const g=c.getContext('2d');b.draw(g,960,540);const m=document.createElement('canvas');m.width=C.COLS;m.height=C.ROWS;const s=m.getContext('2d');s.drawImage(c,0,0,C.COLS,C.ROWS);
+  const plan=C.coloursFor(s.getImageData(0,0,C.COLS,C.ROWS),[]),of=h=>lum(...[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)));let worst=99;
+  for(const [z,ink] of [[C.BOX,of(plan.ink)],[C.FOOT,of(plan.foot)],[C.COUNT,of(plan.foot)]]){const d=g.getImageData(z.x,z.y,z.w,z.h).data;for(let i=0;i<d.length;i+=4*37){const l=lum(d[i],d[i+1],d[i+2]);worst=Math.min(worst,(Math.max(l,ink)+.05)/(Math.min(l,ink)+.05))}}out[b.id]=Math.round(worst*10)/10;if(plan.shadow||plan.footShadow||plan.inks.length<4)out[b.id]=0}return out}'''
 
 
 def login(ctx, pw):
@@ -89,10 +90,11 @@ with sync_playwright() as p:
         page.locator('.sl-song').nth(0).locator('[data-sl="photo"]').click()
     fc.value.set_files({'name': 'photo.png', 'mimeType': 'image/png', 'buffer': base64.b64decode(photo)}); expect(one.locator('[data-bg^="photo:"]')).to_have_attribute('aria-pressed', 'true')
     one.locator('[data-shade="2"]').click(); expect(one.locator('[data-shade="2"]')).to_have_attribute('aria-pressed', 'true'); assert not sent, sent
-    page.wait_for_selector('[data-sl-inks="0"] [data-ink]'); inks = one.locator('[data-ink]'); assert 1 <= inks.count() <= 6 and inks.nth(0).get_attribute('aria-pressed') == 'true', inks.count()
-    one.locator('[data-shade="3"]').click(); expect(one.locator('[data-shade="3"]')).to_have_attribute('aria-pressed', 'true'); expect(one.locator('[data-ink="1A1918"]')).to_have_attribute('aria-pressed', 'true')  # a light photo, not darkened: dark words
+    page.wait_for_selector('[data-sl-inks="0"] [data-ink]'); inks = one.locator('[data-ink]'); assert 4 <= inks.count() <= 6 and inks.nth(0).get_attribute('aria-pressed') == 'true', inks.count()
+    one.locator('[data-shade="3"]').click(); expect(one.locator('[data-shade="3"]')).to_have_attribute('aria-pressed', 'true'); expect(one.locator('[data-ink="1A1918"]')).to_have_attribute('aria-pressed', 'true')  # words on the light part of a photo that is not darkened: dark
     one.locator('input[type=color]').evaluate("e=>{e.value='#e0c870';e.dispatchEvent(new Event('change',{bubbles:true}))}"); expect(one.locator('[data-sl-inks] .ly-note')).to_contain_text('不夠分明'); expect(one.locator('label.sl-ink')).to_have_class(re.compile(r'\bon\b'))
-    one.locator('[data-shade="2"]').click(); expect(one.locator('[data-sl-inks] .ly-note')).to_be_hidden(); page.wait_for_function("getComputedStyle(document.querySelector('#sl-view .sl-page')).color==='rgb(224, 200, 112)'")
+    one.locator('[data-shade="2"]').click(); expect(one.locator('[data-sl-inks] .ly-note')).to_be_hidden(); page.wait_for_function("getComputedStyle(document.querySelector('#sl-view .sl-words')).color==='rgb(224, 200, 112)'")
+    shade = lambda: page.evaluate("getComputedStyle(document.querySelector('#sl-view .sl-words')).textShadow"); assert shade() == 'none', shade(); one.locator('[data-shadow="on"]').click(); expect(one.locator('[data-shadow="on"]')).to_have_attribute('aria-pressed', 'true'); page.wait_for_function("getComputedStyle(document.querySelector('#sl-view .sl-words')).textShadow!=='none'")
     pick = one.locator('[data-ink]').nth(1); chosen = pick.get_attribute('data-ink'); pick.click(); expect(pick).to_have_attribute('aria-pressed', 'true'); expect(pick).to_be_focused(); assert not sent, sent
     con = page.evaluate(CONTRAST); print('  contrast', con); assert min(con.values()) >= 4.5, con
     ok('backgrounds: built-in and an own photo; nothing uploaded; words readable on all of them; colours suggested, own colour with a warning')
@@ -107,7 +109,7 @@ with sync_playwright() as p:
     page.click('#sl-save'); name, z, raw = pptx(page); w = words(z); (SHOTS / 'deck.pptx').write_bytes(raw)
     assert name == '主日 詩歌 測試.pptx', name; assert len(w) == 7 and w[0][:2] == ['晨早的光照遍山崗', '我們同心歡喜歌唱'] and w[0][-1] == '1 / 6', w[0]  # 頁碼 set to 每首歌 above
     assert '每天都有改過的盼望' in w[2] and '《測試歌晨光》［國語］' in w[0] and '詩集：測試集，7' in w[0] and w[6][-1] == '1 / 1'; assert not any('未核對' in t for s in w for t in s)
-    x = z.read('ppt/slides/slide1.xml').decode(); assert f'srgbClr val="{chosen}"' in x and 'name="背景"' in x; assert 'sz="6000"' in x and 'sz="3600"' in z.read('ppt/slides/slide7.xml').decode(), re.findall(r'sz="\d+"', z.read('ppt/slides/slide7.xml').decode())
+    x = z.read('ppt/slides/slide1.xml').decode(); assert f'srgbClr val="{chosen}"' in x and 'name="背景"' in x and 'outerShdw' in x and 'outerShdw' not in z.read('ppt/slides/slide7.xml').decode(); assert 'sz="6000"' in x and 'sz="3600"' in z.read('ppt/slides/slide7.xml').decode(), re.findall(r'sz="\d+"', z.read('ppt/slides/slide7.xml').decode())
     assert len([n for n in z.namelist() if re.match(r'ppt/media/.', n)]) == 2; assert not sent, sent
     ok(f'未核對 reminder, then a PPTX of 7 slides ({len(raw) // 1024} KB): order, changed words, credits, sizes, one copy of each picture')
 
