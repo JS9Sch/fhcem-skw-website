@@ -8,7 +8,7 @@
 #lib-root .lib-search{margin-bottom:26px}
 #lib-root .lib-search label{display:block;font-weight:700;font-size:15px;margin-bottom:6px}
 #lib-root .lib-search div{display:flex;gap:8px;max-width:560px}
-#lib-root .lib-search input{flex:1;min-width:0}
+#lib-root .lib-search .ui-find{flex:1;min-width:0;margin:0}#lib-root .lib-search .ui-find input[type=search]{width:100%;padding:9px 48px 9px 44px}
 #lib-root :is(input:not([type=checkbox]):not([type=file]),select,textarea){font:inherit;font-size:16px;min-height:46px;padding:9px 12px;border:1.5px solid var(--ink-soft);border-radius:3px;background:#fff;color:var(--ink);max-width:100%}
 #lib-root :is(input,select,textarea,summary,a,button):focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 #lib-root .lib-list{list-style:none;padding:0;margin:14px 0 0;border-top:2px solid var(--ink)}
@@ -39,8 +39,8 @@
 #lib-root h2:focus{outline:none}
 /* form */
 #lib-root .lib-form{display:grid;gap:22px;max-width:720px;margin-top:20px}
-#lib-root .lib-f{min-width:0;display:grid;gap:6px;align-content:start;justify-items:start}
-#lib-root .lib-f>label:not(.lib-choose),#lib-root .lib-f>b,#lib-root .lib-rec legend{font-size:16px;font-weight:700}
+#lib-root .lib-f{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start;justify-items:start}
+#lib-root .lib-f>label:not(.ui-drop),#lib-root .lib-f>b,#lib-root .lib-rec legend{font-size:16px;font-weight:700}
 #lib-root .lib-f i{font-style:normal;font-weight:500;font-size:13px;color:var(--red);margin-left:4px}
 #lib-root .lib-f :is(input:not([type=date]):not([type=file]),textarea){width:100%}
 #lib-root .lib-f small{font-size:14px;line-height:1.6;color:var(--ink-soft)}
@@ -51,19 +51,14 @@
 #lib-root .lib-rec .lib-notice{margin:0}
 #lib-root .lib-month{display:flex;gap:8px}
 #lib-root .lib-month select{width:auto;min-width:6.9em}
-#lib-root .lib-choose{position:relative;cursor:pointer}
-#lib-root .lib-choose input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-#lib-root .lib-choose:focus-within{outline:3px solid var(--ink);outline-offset:3px}
-#lib-root .lib-choose:has(input:disabled){opacity:.5}
 #lib-root .lib-up ul{list-style:none;padding:0;width:100%}
 #lib-root .lib-up ul:empty{display:none}
 #lib-root .lib-up li:not(.lib-olds),#lib-root .lib-olds p{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0}
 #lib-root .lib-up li span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 #lib-root .lib-up li small{margin-left:8px;white-space:nowrap}
 #lib-root .lib-olds summary{min-height:44px;display:flex;align-items:center;text-decoration:underline;text-underline-offset:4px;font-size:15px}
-#lib-root .lib-progress{width:100%;font-size:15px}
+#lib-root :is(.lib-progress,.ui-drop){width:100%;max-width:560px}
 #lib-root .lib-progress[hidden]{display:none}
-#lib-root progress{display:block;width:100%;height:10px;margin-bottom:6px;accent-color:var(--red)}
 #lib-root .lib-save .att-btn.primary{min-width:110px}
 /* 加入舊週刊／月訊 */
 #lib-root .lib-steps{padding-left:1.4em;display:grid;gap:8px;margin:14px 0 20px;max-width:44em;line-height:1.7}

@@ -6,7 +6,9 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
-import { cmsNightly, liveHtml, normalEmail } from '../src/cms.js';
+import { cmsNightly, liveHtml } from '../src/cms.js';
+import { normalEmail } from '../src/people.js';
+import { PERMS, TEMPLATES, CONTENT, LIBRARY, TOOLS, tidyPerms, can, roleFor } from '../src/access.js';
 import { clean, sniff } from '../src/cms-core.js';
 import { openDrive } from '../src/drive.js';
 import { builtCopy } from './cms-refresh.mjs';
@@ -35,7 +37,8 @@ function environment() {
 const TEXT = { memberScript: '', memberHTML: PAGES['../src/member-index.txt'], editScript: 'edit', editHTML: PAGES['../src/edit-index.txt'], newsHTML: PAGES['../src/news-index.txt'] };
 async function client(env, role, person) {
   let cookie = '';
-  if (person) { env.ATT_DB.raw.prepare("INSERT INTO cms_editors (email_key, email, name, role, created_at) VALUES (?, ?, ?, ?, '')").run(person.name, person.name, person.name, person.role); person.id = env.ATT_DB.raw.prepare('SELECT MAX(id) AS n FROM cms_editors').get().n; }
+  // role alone = a row from before permissions; perms = a row of now.
+  if (person) { env.ATT_DB.raw.prepare("INSERT INTO cms_editors (email_key, email, name, role, perms, created_at) VALUES (?, ?, ?, ?, ?, '')").run(person.name, person.name, person.name, person.role || 'staff', person.perms ? JSON.stringify(person.perms) : null); person.id = env.ATT_DB.raw.prepare('SELECT MAX(id) AS n FROM cms_editors').get().n; }
   if (role === 'staff') env.ATT_DB.raw.prepare("UPDATE settings SET value = ? WHERE key = 'staff_password'").run(JSON.stringify({ salt: 'c'.repeat(32), hash: 'd'.repeat(64), version: 1 }));
   if (role) cookie = (await sessionCookie(env, Date.now(), { role, version: person?.id ?? (role === 'staff' ? 1 : 0) })).split(';')[0];
   return async (method, path, body, headers = {}) => {
@@ -89,7 +92,7 @@ test('who may edit: 管理員 and listed editors; not 會友, 同工 password, o
     assert.equal((await c('GET', '/members/edit/app.js')).status, 403);
   }
   assert.deepEqual((await only('GET', '/api/session')).json, { authenticated: true, role: 'staff', edit: false });
-  assert.deepEqual((await editor('GET', '/api/session')).json, { authenticated: true, role: 'staff', edit: true });
+  assert.deepEqual((await editor('GET', '/api/session')).json, { authenticated: true, role: 'staff', edit: true, types: ['notice', 'event', 'spare', 'outside', 'resource', 'meeting', 'staff', 'weather'] });
   assert.equal((await none('GET', '/members/edit/')).headers.get('Location'), '/login/?next=%2Fmembers%2Fedit%2F');
   assert.equal((await editor('GET', '/members/edit/')).status, 200);
   assert.equal((await editor('GET', '/api/cms/editors')).status, 403);
@@ -98,12 +101,13 @@ test('who may edit: 管理員 and listed editors; not 會友, 同工 password, o
   assert.equal((await editor('POST', '/api/cms/items', { type: 'notice', data: { title: 'x' }, key: randomUUID() }, { Origin: 'https://evil.example' })).status, 403);
   assert.equal((await add(editor, 'notice', { title: 'x' })).json.item.updated_by, '幹事');
   assert.equal((await admin('GET', '/api/session')).json.changes, 1);
-  await admin('PUT', '/api/cms/settings', { seen: true });
+  assert.equal((await editor('PUT', '/api/cms/settings', { admin_seen: 1 })).status, 403);
+  await admin('PUT', '/api/cms/settings', { admin_seen: (await admin('GET', '/api/cms/history')).json.versions[0].id });
   assert.equal((await admin('GET', '/api/session')).json.changes, 0);
   assert.equal((await admin('DELETE', '/api/cms/editors', { id: person.id })).status, 200);
   assert.equal((await editor('GET', '/api/cms')).status, 401);
   assert.equal((await editor('GET', '/members/')).status, 302);
-  await admin('POST', '/api/cms/editors', { email: 'x@gmail.com', name: '幹事', role: 'editor' });
+  await admin('POST', '/api/cms/editors', { email: 'x@gmail.com', name: '幹事', perms: ['notice'] });
   assert.equal((await editor('GET', '/api/cms')).status, 401); // added again: the old login stays dead
 });
 
@@ -193,7 +197,7 @@ test('Google login: listed people only, tied to one Google account', async () =>
   const start = () => googleLogin(new Request(BASE + '/api/auth/google/start'), env);
   assert.equal((await start()).status, 503); assert.doesNotMatch((await admin('GET', '/login/')).text, /用 Google 帳戶登入/);
   Object.assign(env, { GOOGLE_LOGIN: 'on', GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'cs' }); assert.match((await admin('GET', '/login/')).text, /用 Google 帳戶登入/);
-  await admin('POST', '/api/cms/editors', { email: 'Clerk.One@gmail.com', name: '幹事', role: 'editor' });
+  await admin('POST', '/api/cms/editors', { email: 'Clerk.One@gmail.com', name: '幹事', perms: ['event'] });
   const attempt = async (over = {}, state) => {
     const s = await start(), to = new URL(s.headers.get('Location')), cookie = s.headers.get('Set-Cookie').split(';')[0];
     const claims = { aud: 'cid', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, nonce: to.searchParams.get('nonce'), email: 'clerkone@gmail.com', email_verified: true, sub: 's1', ...over };
@@ -205,6 +209,133 @@ test('Google login: listed people only, tied to one Google account', async () =>
   const ok = await attempt(), session = ok.headers.getSetCookie().find(c => c.startsWith('__Host-fhcem_preview=')); assert.equal(ok.status, 200);
   assert.equal((await respond(new Request(BASE + '/api/cms', { headers: { Cookie: session.split(';')[0] } }), env, TEXT)).status, 200);
   assert.equal((await attempt({ sub: 's2' })).status, 403);
+});
+
+test('the permission list: known keys, templates, shared passwords and old rows', () => {
+  assert.equal(PERMS.length, 13); assert.deepEqual([...CONTENT, ...LIBRARY, ...TOOLS, 'people'], PERMS.map(p => p.key));
+  assert.deepEqual(tidyPerms(['songs', 'x', 'urgent', 'songs']), ['notice', 'urgent', 'songs']); assert.deepEqual(tidyPerms(['admin', 'songs']), ['admin']); assert.deepEqual(tidyPerms('admin'), []);
+  assert.deepEqual(TEMPLATES.map(t => t.name), ['網站管理員', '幹事', '傳道同工', '執事', '週刊及錄音', '詩歌', '點名']);
+  for (const t of TEMPLATES) { assert.deepEqual(tidyPerms(t.perms), t.perms, t.name); assert.ok(!t.perms.includes('people')); }
+  for (const p of PERMS) { assert.equal(can({ role: 'member' }, p.key), false); assert.equal(can({ role: 'staff' }, p.key), TOOLS.includes(p.key)); assert.equal(can({ role: 'admin' }, p.key), true); assert.equal(can(false, p.key), false); }
+  assert.deepEqual([['admin'], TOOLS, ['songs'], CONTENT].map(roleFor), ['admin', 'staff', 'member', 'member']);
+});
+
+test('each permission opens its own part only', async () => {
+  const env = environment(), admin = await client(env, 'admin'), as = (name, perms) => client(env, 'google', { name, perms });
+  const [events, banner, songs, book, media, chief] = [await as('活動員', ['event']), await as('執事', ['notice', 'urgent', 'event', 'extra']), await as('領詩', ['songs']), await as('點名員', ['attendance']), await as('週刊員', ['weekly']), await as('主管', ['admin'])];
+  assert.deepEqual((await events('GET', '/api/session')).json, { authenticated: true, role: 'member', edit: true, types: ['event'] });
+  assert.deepEqual((await songs('GET', '/api/session')).json, { authenticated: true, role: 'member', edit: false });
+  assert.equal((await chief('GET', '/api/session')).json.role, 'admin');
+  const n = (await add(admin, 'notice', { title: '普通通告' })).json.item, seen = (await events('GET', '/api/cms')).json;
+  assert.deepEqual(Object.keys(seen.types), ['event']); assert.doesNotMatch(JSON.stringify(seen), /普通通告/); assert.equal(seen.backup, undefined); assert.equal(seen.unseen, undefined);
+  assert.equal((await add(events, 'event', { title: '活動甲', start_date: day(3) })).status, 201);
+  assert.equal((await add(events, 'notice', { title: 'x' })).status, 403);
+  for (const [m, p, b] of [['PUT', 'items', { id: n.id, version: 1, data: { title: 'x' } }], ['DELETE', 'items', { id: n.id, version: 1 }], ['POST', 'restore', { id: n.id, version: 1, to: 1 }], ['POST', 'preview', { type: 'notice', data: { title: 'x' } }], ['GET', 'history?id=' + n.id], ['POST', 'order', { type: 'staff', ids: [] }], ['GET', 'editors'], ['POST', 'editors', {}], ['POST', 'templates', {}]]) assert.equal((await events(m, '/api/cms/' + p, b)).status, 403, m + ' ' + p);
+  assert.doesNotMatch((await events('GET', '/api/cms/history')).text, /普通通告/);
+  for (const c of [songs, book, media]) { assert.equal((await c('GET', '/api/cms')).status, 403); assert.equal((await c('POST', '/api/cms/files', JPG)).status, 403); assert.equal((await c('GET', '/members/edit/')).status, 302); }
+  assert.equal((await songs('GET', '/api/songs/list')).json.can.edit, true); assert.equal((await book('GET', '/api/songs/list')).json.can.edit, false);
+  assert.equal((await book('GET', '/api/attendance/me')).json.role.role, 'staff'); assert.deepEqual([(await songs('GET', '/api/attendance/me')).json.role, (await songs('GET', '/api/attendance/me')).json.member], [null, true]);
+  assert.equal((await media('GET', '/api/library/list?type=weekly')).json.can.edit, true); assert.equal((await media('GET', '/api/library/list?type=sermon')).json.can.edit, false);
+  // 奉獻明細表 is stored as a 月訊: its month is not 「最新月訊」, and whoever uploads 月訊 uploads it.
+  for (const [day, label] of [['2026-10-01', ''], ['2026-11-01', '奉獻明細表']]) env.ATT_DB.raw.prepare("INSERT INTO library_items (type, day, label, state, version, created_at, updated_at, updated_by) VALUES ('monthly', ?, ?, 'active', 1, '', '', 'x')").run(day, label);
+  const issues = await as('月訊員', ['notice', 'monthly']); assert.deepEqual((await issues('GET', '/api/cms')).json.library, [{ type: 'monthly', day: '2026-10-01' }]);
+  assert.equal((await issues('GET', '/api/library/list?type=offering')).json.can.edit, true); assert.equal((await media('GET', '/api/library/list?type=offering')).json.can.edit, false);
+  assert.equal((await chief('PUT', '/api/cms/settings', { home_max: 4 })).status, 200); assert.equal((await chief('GET', '/api/attendance/me')).json.role.role, 'admin'); assert.equal((await chief('GET', '/api/updates')).json.can.edit, true);
+  assert.equal((await add(banner, 'notice', { title: '停止聚會', urgent: true, urgent_until: hkNow(Date.now() + 3600e3) })).status, 201);
+});
+
+test('the 緊急橫額 is started, changed and ended only with its own permission', async () => {
+  const env = environment(), admin = await client(env, 'admin'), c = await client(env, 'google', { name: '通告員', perms: ['notice'] }), soon = hkNow(Date.now() + 3600e3), later = hkNow(Date.now() + 7200e3);
+  assert.equal((await add(c, 'notice', { title: 'x', urgent: true, urgent_until: soon })).json.error, 'urgent_only');
+  const n = (await add(c, 'notice', { title: '甲' })).json.item, u = (await add(admin, 'notice', { title: '橫額', urgent: true, urgent_until: soon })).json.item;
+  assert.deepEqual([u.banner, u.locked, u.phase, u.link], [true, false, 'live', `/notices/#item-${u.id}`]);
+  assert.equal((await c('PUT', '/api/cms/items', { id: n.id, version: 1, data: { title: '甲', urgent: true, urgent_until: later } })).json.error, 'urgent_only');
+  for (const [m, p, b] of [['PUT', 'items', { data: { title: '改' } }], ['PUT', 'items', { data: { title: '橫額', urgent: true, urgent_until: later } }], ['DELETE', 'items', {}], ['POST', 'restore', { to: 1 }]]) assert.equal((await c(m, '/api/cms/' + p, { id: u.id, version: 1, ...b })).json.error, 'urgent_only', m);
+  assert.equal((await c('GET', '/api/cms')).json.items.find(i => i.id === u.id).locked, true);
+  assert.equal((await admin('PUT', '/api/cms/items', { id: u.id, version: 1, data: { title: '橫額' } })).status, 200); // ended: now an ordinary notice
+  assert.equal((await c('POST', '/api/cms/restore', { id: u.id, version: 2, to: 1 })).json.error, 'urgent_only');
+  assert.equal((await c('PUT', '/api/cms/items', { id: u.id, version: 2, data: { title: '改了' } })).status, 200);
+});
+
+test('准許名單: who may add whom, and every change is recorded without addresses', async () => {
+  const env = environment(), admin = await client(env, 'admin'), helper = await client(env, 'google', { name: '小組長', perms: ['notice', 'people'] }), other = { name: '另一位', perms: ['songs', 'people'] }, chief = { name: '主管', perms: ['admin'] };
+  await client(env, 'google', other); await client(env, 'google', chief);
+  const post = (c, b) => c('POST', '/api/cms/editors', b), list = async c => (await c('GET', '/api/cms/editors')).json, find = (l, name) => l.editors.find(e => e.name === name);
+  const made = await post(helper, { email: 'New.Person@gmail.com', name: '新同工', perms: ['songs', 'attendance'], templates: ['songs', 'rollcall'] }); assert.equal(made.status, 200);
+  const p = find(made.json, '新同工'); assert.deepEqual([p.label, p.added_by, p.perms, p.may], ['詩歌＋點名', '小組長', ['attendance', 'songs'], true]);
+  assert.equal(env.ATT_DB.raw.prepare('SELECT role FROM cms_editors WHERE id = ?').get(p.id).role, 'staff'); // for an older version of the site
+  assert.deepEqual(made.json.templates.map(t => t.id).includes('admin'), false); assert.equal((await list(admin)).templates[0].id, 'admin');
+  // more than their own permissions, but never 網站管理員 or the permission to add people
+  assert.equal((await post(helper, { id: p.id, name: '新同工', perms: ['songs', 'attendance', 'event'], templates: ['songs', 'rollcall'] })).json.editors.find(e => e.id === p.id).label, '詩歌＋點名（已調整）');
+  for (const perms of [['admin'], ['songs', 'people']]) { assert.equal((await post(helper, { id: p.id, name: '新同工', perms })).json.error, 'admin_only'); assert.equal((await post(helper, { email: 'z@gmail.com', name: 'z', perms })).status, 403); }
+  const me = find(await list(helper), '小組長'), o = find(await list(helper), '另一位'), a = find(await list(helper), '主管'); assert.deepEqual([me.me, me.may, o.may, a.may], [true, false, true, false]);
+  assert.equal((await post(helper, { id: me.id, name: '小組長', perms: ['notice', 'people', 'event'] })).json.error, 'own_account'); assert.equal((await helper('DELETE', '/api/cms/editors', { id: me.id })).status, 403);
+  assert.equal((await post(helper, { id: o.id, name: '另一位', perms: ['songs'] })).json.error, 'admin_only'); assert.equal((await post(helper, { id: o.id, name: '另一位', perms: ['songs', 'weekly', 'people'] })).status, 200);
+  assert.equal((await post(helper, { id: a.id, name: '主管', perms: ['songs'] })).status, 403); assert.equal((await helper('DELETE', '/api/cms/editors', { id: a.id })).json.error, 'admin_only');
+  // what is wrong is listed together; an address already there is not changed silently
+  assert.deepEqual((await post(admin, { email: 'x', name: '新同工', perms: [] })).json.all.map(x => x.field), ['name', 'email', 'perms']);
+  assert.match((await post(admin, { email: 'newperson@googlemail.com', name: '別名', perms: ['songs'] })).json.message, /已在名單上（新同工）/);
+  assert.equal((await post(admin, { id: 999, name: 'x', perms: ['songs'] })).status, 404);
+  assert.equal((await post(admin, { id: o.id, name: '另一位', perms: ['songs'] })).status, 200); assert.equal((await helper('DELETE', '/api/cms/editors', { id: p.id })).status, 200);
+  const { log } = await list(admin); assert.deepEqual(log.map(l => [l.by, l.action, l.what]), [['小組長', 'remove', '新同工'], ['網站管理員', 'edit', '另一位'], ['小組長', 'edit', '另一位'], ['小組長', 'edit', '新同工'], ['小組長', 'add', '新同工']]);
+  assert.equal(log.at(-1).after.id, p.id); assert.deepEqual(log[0].before.perms, ['event', 'attendance', 'songs']); assert.doesNotMatch(JSON.stringify(log), /@/);
+  assert.equal((await admin('GET', '/api/session')).json.changes, 4); await admin('PUT', '/api/cms/settings', { people_seen: log[0].id }); assert.equal((await admin('GET', '/api/session')).json.changes, 0);
+});
+
+test('自訂範本: 管理員 only; deleting one changes nobody', async () => {
+  const env = environment(), admin = await client(env, 'admin'), helper = await client(env, 'google', { name: '小組長', perms: ['people'] });
+  assert.equal((await helper('POST', '/api/cms/templates', { name: '主日學', perms: ['meeting'] })).status, 403);
+  const t = (await admin('POST', '/api/cms/templates', { name: '主日學', perms: ['meeting', 'people'] })).json.templates.at(-1); assert.deepEqual([t.name, t.own, t.perms], ['主日學', true, ['meeting']]);
+  assert.equal((await admin('POST', '/api/cms/templates', { name: '幹事', perms: ['meeting'] })).json.field, 'template'); assert.equal((await admin('POST', '/api/cms/templates', { name: '空', perms: [] })).status, 400);
+  await admin('POST', '/api/cms/editors', { email: 'a@gmail.com', name: '甲', perms: ['meeting', 'songs'], templates: [t.id, 'songs'] });
+  assert.equal((await admin('GET', '/api/cms/editors')).json.editors.at(-1).label, '詩歌＋主日學');
+  const left = (await admin('DELETE', '/api/cms/templates', { id: t.id })).json; assert.equal(left.templates.length, 7); assert.deepEqual(left.editors.at(-1).perms, ['meeting', 'songs']);
+});
+
+test('an order is one line in 修改紀錄, and an open form can still be saved', async () => {
+  const env = environment(), c = await client(env, 'admin'), items = async type => (await c('GET', '/api/cms')).json.items.filter(i => i.type === type), staff = await items('staff'), ids = staff.map(s => s.id);
+  await c('POST', '/api/cms/order', { type: 'staff', ids: [...ids].reverse() }); await c('POST', '/api/cms/order', { type: 'staff', ids: [...ids].reverse() });
+  const h = (await c('GET', '/api/cms/history')).json; assert.equal(h.versions.length, 27); assert.equal(h.orders.length, 1); assert.deepEqual([h.orders[0].what, h.orders[0].before[0].id, h.orders[0].after[0].id], ['staff', ids[0], ids.at(-1)]);
+  assert.equal((await c('PUT', '/api/cms/items', { id: ids[0], version: 1, data: { ...staff[0].data, role: '主任' } })).status, 200); assert.equal((await items('staff')).at(-1).data.role, '主任');
+  assert.equal((await c('POST', '/api/cms/order', { type: 'staff', ids: ids.slice(1) })).json.error, 'list_changed');
+  const [a, b] = [(await add(c, 'notice', { title: '甲', home: true, home_to: day(2) })).json.item.id, (await add(c, 'event', { title: '乙', start_date: day(1), home: true })).json.item.id];
+  assert.deepEqual((await c('GET', '/api/cms')).json.home.map(x => [x.id, x.type, x.name]), [[b, 'event', '乙'], [a, 'notice', '甲']]);
+  await c('PUT', '/api/cms/settings', { home_order: [a, b] }); await c('PUT', '/api/cms/settings', { home_order: [a, b] }); assert.deepEqual((await c('GET', '/api/cms/history')).json.orders.map(o => o.what), ['home', 'staff']);
+  const only = await client(env, 'google', { name: '同工員', perms: ['meeting'] }); assert.equal((await only('PUT', '/api/cms/settings', { home_order: [b, a] })).status, 403); assert.deepEqual((await only('GET', '/api/cms/history')).json.orders, []);
+  // a night with only a new order still makes a copy
+  const up = [], drive = { ...openDrive(env), upload: async (p, n) => { up.push(n); } }; await cmsNightly(env, { drive }); assert.equal((await cmsNightly(env, { drive })).exported, false);
+  await c('POST', '/api/cms/order', { type: 'staff', ids }); assert.equal((await cmsNightly(env, { drive })).exported, true); assert.equal(up.length, 2);
+});
+
+test('修改紀錄 comes in parts, each with the orders of its own time', async () => {
+  const env = environment(), c = await client(env, 'admin'), raw = env.ATT_DB.raw, n = (await add(c, 'notice', { title: 'v1' })).json.item, at = i => new Date(Date.now() + i * 1000).toISOString();
+  for (let i = 2; i <= 61; i++) raw.prepare("INSERT INTO cms_versions (item_id, version, type, data, state, action, at, by) VALUES (?, ?, 'notice', ?, 'active', 'edit', ?, 'x')").run(n.id, i, JSON.stringify({ title: 'v' + i }), at(i));
+  for (const [i, what] of [[5.5, 'staff'], [40.5, 'meeting'], [70, 'home']]) raw.prepare("INSERT INTO cms_log (at, by, kind, action, what, before, after) VALUES (?, 'x', 'order', 'order', ?, '[]', '[]')").run(at(i), what);
+  const one = (await c('GET', '/api/cms/history')).json, two = (await c('GET', `/api/cms/history?before=${one.next.before}&until=${encodeURIComponent(one.next.until)}`)).json;
+  assert.deepEqual([one.versions.length, one.more, one.orders.map(o => o.what)], [50, true, ['home', 'meeting']]); assert.deepEqual([two.versions.length, two.next, two.orders.map(o => o.what)], [38, null, ['staff']]);
+});
+
+test('every problem in a form is returned together, in the order of the form', async () => {
+  const env = environment(), c = await client(env, 'admin');
+  const r = await add(c, 'event', { title: '', start_date: day(3), end_date: day(1), url: 'x', signup: 'abc', images: 'x' }); assert.equal(r.status, 400);
+  assert.deepEqual(r.json.all.map(x => x.field), ['title', 'end_date', 'images', 'signup']); assert.equal(r.json.field, 'title'); assert.equal(r.json.message, r.json.all[0].message);
+});
+
+test('where an item can be seen now', async () => {
+  const env = environment(), c = await client(env, 'admin'), link = async (type, d) => { const i = (await add(c, type, d)).json.item; return [i.phase, i.link.replace(String(i.id), 'N')]; };
+  assert.deepEqual(await link('notice', { title: 'a' }), ['live', '/notices/#item-N']); assert.deepEqual(await link('notice', { title: 'a', visibility: 'members' }), ['live', '/members/news/#item-N']);
+  assert.deepEqual(await link('notice', { title: 'a', starts: day(2) }), ['soon', '']); assert.deepEqual(await link('event', { title: 'a', start_date: day(-2) }), ['past', '']);
+  assert.deepEqual(await link('spare', { title: 'a' }), ['live', '/#item-N']); assert.deepEqual(await link('meeting', { name: 'a' }), ['live', '/meetings/#week-grid']); assert.deepEqual(await link('staff', { role: 'a', name: 'b' }), ['live', '/contact/']);
+});
+
+test('Google login opens the part a person works in', async () => {
+  const env = Object.assign(environment(), { GOOGLE_LOGIN: 'on', GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'cs' }), admin = await client(env, 'admin');
+  for (const [perms, to] of [[['admin'], '/members/edit/'], [['event'], '/members/edit/'], [['songs', 'people'], '/members/edit/'], [['weekly', 'songs'], '/members/resources/'], [['songs', 'attendance'], '/members/']]) {
+    const email = perms.join('') + '@example.org'; assert.equal((await admin('POST', '/api/cms/editors', { email, name: perms.join(''), perms })).status, 200);
+    const s = await googleLogin(new Request(BASE + '/api/auth/google/start'), env), q = new URL(s.headers.get('Location')).searchParams, claims = { aud: 'cid', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, nonce: q.get('nonce'), email, email_verified: true, sub: email };
+    const done = await googleLogin(new Request(`${BASE}/api/auth/google/callback?code=c&state=${q.get('state')}`, { headers: { Cookie: s.headers.get('Set-Cookie').split(';')[0] } }), env, { fetcher: async () => Response.json({ id_token: 'h.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.s' }) });
+    assert.match(await done.text(), new RegExp(`url=${to}"`), perms.join());
+  }
 });
 
 const stored = env => env.ATT_DB.raw.prepare("SELECT * FROM fake_drive_files WHERE mime <> 'application/vnd.google-apps.folder'").all();

@@ -58,6 +58,7 @@ def new_page(ctx):
     page = ctx.new_page(); page.set_default_timeout(15000)
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('dialog', lambda d: d.accept())
+    page.add_locator_handler(page.locator('.ui-ask'), lambda q: q.locator('.primary').click())  # the site's own question (ui.js)
     return page
 
 

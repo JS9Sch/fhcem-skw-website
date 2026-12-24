@@ -93,7 +93,10 @@ def main(base, shots, members):
                     if shots:
                         slug = path.strip('/').replace('/', '-')
                         page.screenshot(path=str(out / f'{slug}-{name}.png'), full_page=True)
-                page.click('#member-logout'); page.wait_for_url(base + '/')
+                narrow = page.locator('.side-open').is_visible()  # a phone has 登出 in its menu
+                if narrow: page.click('.side-open')
+                page.locator('.ui-menu').get_by_role('button', name='登出').click() if narrow else page.click('#member-logout')
+                page.wait_for_url(base + '/')
                 if errors: failures.append(f'members {name}: JS errors {errors[:3]}')
                 page.close()
             ctx.close()

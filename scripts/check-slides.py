@@ -221,7 +221,7 @@ with sync_playwright() as p:
         page.screenshot(path=str(SHOTS / f'slides-{width}.png'), full_page=True)
     ok('320, 390 and 1440: no overflow, every control ≥ 44px')
 
-    page.click('#member-logout'); page.wait_for_url(BASE + '/'); assert page.evaluate("localStorage.getItem('fhcem-slides-v1')") is None
+    page.set_viewport_size({'width': 1440, 'height': 1000}); page.click('#member-logout'); page.wait_for_url(BASE + '/'); assert page.evaluate("localStorage.getItem('fhcem-slides-v1')") is None
     login(ctx, password); page.goto(BASE + '/members/ppt/'); expect(page.locator('#sl-songs')).to_contain_text('未選詩歌'); assert page.evaluate("indexedDB.databases().then(l=>l.length)") == 0
     ok('登出 clears the draft and photos')
     assert not errors, errors; b.close()

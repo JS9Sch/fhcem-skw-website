@@ -40,7 +40,7 @@ try:
    page.goto(BASE+'/members/rooms/');expect(page.locator('.unit-label')).to_have_text('示範單位：網站管理員');page.locator('[data-enter]').click();expect(page.locator('#unit option[value="本人"]')).to_have_count(0);assert '本人' not in page.locator('#unit').inner_text();expect(page.locator('#unit')).to_have_value('網站管理員');page.locator('#enter-demo').click();expect(page.locator('.booking-item')).to_contain_text('示範')
    page.screenshot(path=str(OUT/f'workspace-{width}.png'),full_page=True)
    copied_cookie=cookie['name']+'='+cookie['value']
-   page.locator('#member-logout').click();expect(page).to_have_url(BASE+'/');assert page.request.get(BASE+'/members/app.js').status==401
+   narrow=page.locator('.side-open').is_visible();page.locator('.side-open' if narrow else '#member-logout').click();narrow and page.locator('.ui-menu').get_by_role('button',name='登出').click();expect(page).to_have_url(BASE+'/');assert page.request.get(BASE+'/members/app.js').status==401
    assert anon.request.get(BASE+'/members/app.js',headers={'Cookie':copied_cookie},max_redirects=0).status==401
    assert not anon.request.get(BASE+'/api/session',headers={'Cookie':copied_cookie},max_redirects=0).json()['authenticated']
    del copied_cookie,cookie,cookies

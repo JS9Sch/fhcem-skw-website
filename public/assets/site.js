@@ -16,8 +16,8 @@
 
   // Editors (browsers that have opened 內容管理) see 「編輯」 links beside what they can change.
   // The links hold no data; 內容管理 itself checks the login.
-  let editor = false; try { editor = localStorage.getItem('fhcem-editor') === '1'; } catch {}
-  if (editor) $$('.edit-link').forEach(e => { e.hidden = false; });
+  let may = []; try { may = (localStorage.getItem('fhcem-editor') || '').split(','); } catch {}
+  $$('.edit-link').forEach(e => { const type = $('a', e).hash.split('/')[1]; e.hidden = !(may[0] === '1' || may.includes(type) || (type === 'home' && (may.includes('notice') || may.includes('event')))); });
 
   // Mobile menu: close with Escape or when tapping elsewhere.
   const menu = $('.menu');

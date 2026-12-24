@@ -1,7 +1,8 @@
 // 用 Google 帳戶登入, for people on the allow-list (cms_editors). Off until the Worker
 // variable GOOGLE_LOGIN is "on" and the callback address is registered in Google Cloud.
 import { sessionCookie } from './auth.js';
-import { normalEmail } from './cms.js';
+import { normalEmail } from './people.js';
+import { rowPerms, CONTENT, LIBRARY } from './access.js';
 
 const STATE = '__Host-fhcem_glogin';
 export const googleLoginOn = env => env.GOOGLE_LOGIN === 'on' && !!env.GOOGLE_CLIENT_ID && !!env.GOOGLE_CLIENT_SECRET && !!env.ATT_DB;
@@ -44,5 +45,7 @@ export async function googleLogin(request, env, { now = Date.now(), fetcher = gl
   // The first login ties the entry to that Google account, so a reused address cannot get in.
   if (!person || (person.google_sub && person.google_sub !== claims.sub)) return fail(`「${claims.email}」不在准許名單上。請向網站管理員查詢。`, 403);
   await env.ATT_DB.prepare('UPDATE cms_editors SET google_sub = ?, last_login = ? WHERE id = ?').bind(claims.sub, new Date(now).toISOString(), person.id).run();
-  return page('登入成功，正在開啟…', person.role === 'editor' ? '/members/edit/' : '/members/', 200, [await sessionCookie(env, now, { role: 'google', version: person.id })]);
+  // Straight to where this person works.
+  const perms = rowPerms(person), some = keys => perms.includes('admin') || keys.some(k => perms.includes(k));
+  return page('登入成功，正在開啟…', some([...CONTENT, 'people']) ? '/members/edit/' : some(LIBRARY) ? '/members/resources/' : '/members/', 200, [await sessionCookie(env, now, { role: 'google', version: person.id })]);
 }

@@ -5,6 +5,7 @@
 // fields are updated one by one (PUT meeting), so people marking together do not
 // overwrite each other.
 import { authenticated } from './auth.js';
+import { can } from './access.js';
 import { hkToday, validDate, validMonth, addDays, daysBetween, onRule, lastScheduled, currentScheduled, altDates, isMoved, nearbyDates, total, membersPresent, monthTable, monthTitle, tableCsv, cleanName, validCount, validStatus, normalizeCode, generateCode, newLinkToken, validLinkToken, linkHash, sealLink, unsealLink } from './attendance-core.js';
 import { attendanceBackup, attendanceBackupStatus } from './attendance-backup.js';
 import { linkCookie, clearLinkCookie, readLink, newCodeHash, adminHash, staffPassword, staffSalt, signingReady, covers, isStaff, roleName } from './unit-access.js';
@@ -42,7 +43,7 @@ async function activeGroups(env) { return (await db(env).prepare('SELECT * FROM 
 // 同工 / admin session first; otherwise the link cookie, whose version must equal the
 // group's current link_version (a reset stops old phones at once).
 async function currentRole(request, env, now, session) {
-  if (session && (session.role === 'staff' || session.role === 'admin')) return { role: session.role };
+  if (can(session, 'attendance')) return { role: session.role === 'admin' ? 'admin' : 'staff' };
   const link = await readLink(request, env, now);
   if (!link) return null;
   const g = await groupRow(env, link.group);
@@ -74,7 +75,7 @@ async function openLink(ctx) {
 async function forgetLink() { return [{ link: false }, 200, { 'Set-Cookie': clearLinkCookie() }]; }
 
 async function me(ctx) {
-  const role = ctx.role, base = { today: hkToday(ctx.now), member: ctx.session?.role === 'member' };
+  const role = ctx.role, base = { today: hkToday(ctx.now), member: !!ctx.session && !can(ctx.session, 'attendance') };
   if (!role) return [{ ...base, role: null }];
   const groups = await activeGroups(ctx.env), staff = isStaff(role), visible = groups.filter(g => covers(role, g.id)).map(g => publicGroup(g, staff));
   const out = { ...base, role: { role: role.role, group: role.group || null, name: role.role === 'group' ? role.groupName : role.role === 'staff' ? '傳道同工' : '網站管理員' }, groups: visible };

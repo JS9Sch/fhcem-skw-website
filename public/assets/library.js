@@ -1,9 +1,11 @@
-// 講道及資源 in 肢體專區 (/members/resources/): 講道, 週刊, 月訊 and 相片集. Everyone signed in reads
+// 講道及資源 in 肢體專區 (/members/resources/): 講道, 週刊, 月訊, 奉獻明細表 and 相片集. Everyone signed in reads
 // and listens; editors also upload. Drawn inside the member app (src/member-app.txt), which gives
-// $, title, workShell, toast, go, routeSequence and sgLoadPicker. No church data is in this file.
+// $, title, workShell, toast, go, routeSequence and sgLoadPicker; the boxes, bars and questions are
+// in ui.js. No church data is in this file.
 window.library = (() => {
-const API = '/api/library/', NAMES = { sermon: '講道', weekly: '週刊', monthly: '月訊', photos: '相片集' }, ONE = { sermon: '講道', weekly: '週刊', monthly: '月訊' };
-const PRIVACY = '請尊重個別講員的要求，勿轉寄講道錄音或連結。', INSIDE = '內有會友資料，只供本堂會友閱讀，請勿外傳。';
+const API = '/api/library/', NAMES = { sermon: '講道', weekly: '週刊', monthly: '月訊', offering: '奉獻明細表', photos: '相片集' }, ONE = { sermon: '講道', weekly: '週刊', monthly: '月訊', offering: '奉獻明細表' };
+const byMonth = t => t === 'monthly' || t === 'offering', OLD = ['weekly', 'monthly']; // OLD: has an older Google folder
+const PRIVACY = '請尊重個別講員的要求，勿轉寄講道錄音或連結。', INSIDE = '內有會友資料，只供本堂會友閱讀，請勿外傳。', GIVING = '內有奉獻紀錄，只供本堂會友閱讀，請勿外傳。';
 const ERR = { offline: '網絡未連接。恢復網絡後再試。', forbidden: '你的帳戶沒有這個權限。', not_found: '找不到這一項，可能已被刪除。', changed: '另一人剛剛修改了這一項。請重新開啟後再改。', drive_not_connected: '網站未連接教會 Google Drive，暫時不能上載。請通知網站管理員。', drive_unavailable: '教會 Google Drive 暫時未能回應，請稍後再試。', drive_file_missing: '在教會 Google Drive 找不到這個檔案。', not_pdf: '這不是 PDF 檔案。Word 檔請先另存為 PDF。', not_audio: '只接受 MP3 或 M4A 錄音檔。', empty_file: '這個檔案沒有內容。', invalid_files: '檔案資料不正確，請移除後重新上載。', too_many_files: '檔案數目太多。', upload_expired: '這次上載已過期，請重新選擇檔案。' };
 const FINAL = ['not_pdf', 'not_audio', 'empty_file', 'too_large', 'forbidden', 'login', 'drive_not_connected', 'invalid_slot'];
 const WEEK = '日一二三四五六', esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -11,19 +13,20 @@ const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, 
 const weekday = d => WEEK[new Date(d + 'T00:00:00Z').getUTCDay()];
 const dayText = (d, year) => `${year ? Number(d.slice(0, 4)) + ' 年 ' : ''}${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日（${weekday(d)}）`;
 const monthText = d => `${Number(d.slice(0, 4))} 年 ${Number(d.slice(5, 7))} 月`;
-const issueName = i => i.type === 'monthly' ? monthText(i.day) : dayText(i.day, true);
+const issueName = i => byMonth(i.type) ? monthText(i.day) : dayText(i.day, true);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const url = p => { const q = new URLSearchParams(Object.entries(p).filter(([, v]) => v)); return '/members/resources/' + (String(q) ? '?' + q : ''); };
 const params = () => Object.fromEntries(new URLSearchParams(location.search));
 let S = null; // the last list answer, with .type
 
-async function api(method, path, body) {
-  const raw = body instanceof Blob;
-  let r; try { r = await fetch(API + path, { method, cache: 'no-store', headers: raw ? { 'Content-Type': 'application/octet-stream' } : body ? { 'Content-Type': 'application/json' } : {}, body: raw ? body : body && JSON.stringify(body) }); }
-  catch { throw Object.assign(new Error(ERR.offline), { code: 'offline' }); }
-  const d = await r.json().catch(() => ({}));
+async function api(method, path, body, progress) {
+  let r, d;
+  try {
+    if (body instanceof Blob) { r = await ui.send(API + path, { 'Content-Type': 'application/octet-stream' }, body, progress, method); d = r.json; }
+    else { r = await fetch(API + path, { method, cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) }); d = await r.json().catch(() => ({})); }
+  } catch { throw Object.assign(new Error(ERR.offline), { code: 'offline' }); }
   if (r.status === 401) throw Object.assign(new Error('登入已過期。請在另一個分頁重新登入，再回到這一頁繼續。'), { code: 'login' });
-  if (!r.ok) throw Object.assign(new Error(d.message || (d.error === 'too_large' ? `檔案太大${d.max ? `，上限是 ${d.max / 1048576} MB` : ''}。` : ERR[d.error]) || '未能完成，請稍後再試。'), { code: d.error, field: d.field, item: d.item, day: d.day });
+  if (r.status < 200 || r.status > 299) throw Object.assign(new Error(d.message || (d.error === 'too_large' ? `檔案太大${d.max ? `，上限是 ${d.max / 1048576} MB` : ''}。` : ERR[d.error]) || '未能完成，請稍後再試。'), { code: d.error, field: d.field, item: d.item, day: d.day });
   return d;
 }
 
@@ -32,8 +35,8 @@ async function api(method, path, body) {
 function guessDay(name, type, year) {
   let s = name.normalize('NFKC').replace(/\.[a-z0-9]+$/i, '').replace(/十([一二])?(?=\s*月)/g, (_, x) => x === '一' ? '11' : x === '二' ? '12' : '10').replace(/([一二三四五六七八九])(?=\s*月)/g, x => '一二三四五六七八九'.indexOf(x) + 1);
   const make = (y, m, d) => { const t = `${String(y).length === 2 ? '20' + y : y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, v = new Date(t + 'T00:00:00Z'); return !Number.isNaN(+v) && v.toISOString().slice(0, 10) === t ? t : ''; };
-  const tries = type === 'monthly'
-    ? [[/((?:19|20)?\d\d)\s*年\s*(\d{1,2})\s*月/, m => make(m[1], m[2], 1)], [/((?:19|20)\d\d)[-_. ]?(\d{1,2})(?!\d)/, m => make(m[1], m[2], 1)], [/(?<!\d)(\d{1,2})[-_. /]((?:19|20)\d\d)/, m => make(m[2], m[1], 1)], [/(?<!\d)(\d{1,2})\s*月/, m => make(year, m[1], 1)]]
+  const tries = byMonth(type)
+    ? [[/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-_. ]*((?:19|20)?\d\d)(?!\d)/i, m => make(m[2], 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].toLowerCase()) / 3 + 1, 1)], [/((?:19|20)?\d\d)\s*年\s*(\d{1,2})\s*月/, m => make(m[1], m[2], 1)], [/((?:19|20)\d\d)[-_. ]?(\d{1,2})(?!\d)/, m => make(m[1], m[2], 1)], [/(?<!\d)(\d{1,2})[-_. /]((?:19|20)\d\d)/, m => make(m[2], m[1], 1)], [/(?<!\d)(\d{1,2})\s*月/, m => make(year, m[1], 1)]]
     : [[/((?:19|20)\d\d)\s*[-_./年 ]?\s*(\d{1,2})\s*[-_./月 ]?\s*(\d{1,2})(?!\d)/, m => make(m[1], m[2], m[3])], [/(?<!\d)(\d\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})/, m => make(m[1], m[2], m[3])], [/(?<!\d)(\d{1,2})[-_./](\d{1,2})[-_./]((?:19|20)\d\d)/, m => make(m[3], m[2], m[1])], [/(?<!\d)(\d\d)(\d\d)(\d\d)(?!\d)/, m => make(m[1], m[2], m[3])], [/(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})/, m => make(year, m[1], m[2])]];
   for (const [re, f] of tries) { const m = re.exec(s), d = m && f(m); if (d) return d; }
   return '';
@@ -49,7 +52,7 @@ async function send(slot, file, progress, alive) {
     while (!r.done) {
       if (!alive()) throw Object.assign(new Error('已停止上載。'), { code: 'stopped' });
       progress(r.sent / r.size, tries);
-      try { r = await api('PUT', `upload?id=${r.id}&at=${r.sent}`, file.slice(r.sent, r.sent + r.part)); tries = 0; }
+      try { const at = r.sent, part = file.slice(at, at + r.part); r = await api('PUT', `upload?id=${r.id}&at=${at}`, part, p => progress((at + p * part.size) / file.size, 0)); tries = 0; }
       catch (e) {
         if (FINAL.includes(e.code) || ++tries > 5) throw e;
         progress(r.sent / r.size, tries);
@@ -75,7 +78,7 @@ async function load(sequence) {
     if (p.edit) { const d = await api('GET', 'item?id=' + Number(p.edit)); if (!here()) return; if (d.can.edit) return form(root, d.item.type, d.item); }
     S = { type: tab, ...await api('GET', 'list?' + new URLSearchParams({ type: tab, year: p.year || '', q: p.q || '', deleted: p.deleted || '' })) };
     if (!here()) return;
-    if (wants && S.can.edit) return p.new ? form(root, tab) : p.import && tab !== 'sermon' ? importer(root, tab) : deleted(root, tab);
+    if (wants && S.can.edit) return p.new ? form(root, tab) : p.import && OLD.includes(tab) ? importer(root, tab) : deleted(root, tab);
     list(root, tab, p);
   } catch (e) {
     if (!here()) return;
@@ -85,27 +88,28 @@ async function load(sequence) {
   }
 }
 const yearPick = (tab, y) => S.years.length > 1 && !S.query ? `<label class="att-pick lib-year">年份<select id="lib-year">${S.years.map(x => `<option value="${x.year}"${x.year === y ? ' selected' : ''}>${x.year} 年（${x.n}）</option>`).join('')}</select></label>` : '';
-const editBar = tab => S.can.edit ? `<div class="att-actions lib-tools"><a class="att-btn primary" href="${url({ tab, new: 1 })}">${tab === 'sermon' ? '新增講道' : '上載' + ONE[tab]}</a>${tab === 'sermon' ? '' : `<a class="att-btn" href="${url({ tab, import: 1 })}">加入舊${ONE[tab]}</a>`}<a class="att-btn" href="${url({ tab, deleted: 1 })}">已刪除</a></div>${S.files_ready ? '' : `<p class="lib-warn">${ERR.drive_not_connected}</p>`}${S.backup && (S.backup.error || (S.backup.late && S.backup.ok)) ? `<p class="lib-warn"><b>每晚備份需要處理。</b>${esc(S.backup.error || '超過兩日沒有成功備份。')}</p>` : ''}` : '';
+const editBar = tab => S.can.edit ? `<div class="att-actions lib-tools"><a class="att-btn primary" href="${url({ tab, new: 1 })}">${tab === 'sermon' ? '新增講道' : '上載' + ONE[tab]}</a>${!OLD.includes(tab) ? '' : `<a class="att-btn" href="${url({ tab, import: 1 })}">加入舊${ONE[tab]}</a>`}<a class="att-btn" href="${url({ tab, deleted: 1 })}">已刪除</a></div>${S.files_ready ? '' : `<p class="lib-warn">${ERR.drive_not_connected}</p>`}${S.backup && (S.backup.error || (S.backup.late && S.backup.ok)) ? `<p class="lib-warn"><b>每晚備份需要處理。</b>${esc(S.backup.error || '超過兩日沒有成功備份。')}</p>` : ''}` : '';
 
 function list(root, tab, p) {
   S.query = p.q || '';
   const items = S.items, newest = tab !== 'sermon' && S.year === S.years[0]?.year ? items[0] : null, rest = newest ? items.slice(1) : items;
-  const search = tab === 'sermon' ? `<form class="lib-search" role="search"><label for="lib-q">搜尋所有年份的講道</label><div><input type="search" id="lib-q" value="${esc(S.query)}" placeholder="講題、講員或經文" maxlength="80" autocomplete="off" enterkeyhint="search"><button class="att-btn">搜尋</button></div></form>` : '';
+  const search = tab === 'sermon' ? `<form class="lib-search" role="search"><label for="lib-q">搜尋所有年份的講道</label><div>${ui.find({ id: 'lib-q', placeholder: '講題、講員或經文', value: S.query, max: 80 })}<button class="att-btn">搜尋</button></div></form>` : '';
   const heading = S.query ? `「${esc(S.query)}」：${S.more ? '多於 200' : items.length} 篇` : `${S.year} 年${tab === 'sermon' ? '講道' : ONE[tab]}`;
-  root.innerHTML = `${tabs(tab)}${editBar(tab)}<p class="lib-notice">${tab === 'sermon' ? PRIVACY : INSIDE}</p>
+  root.innerHTML = `${tabs(tab)}${editBar(tab)}<p class="lib-notice">${tab === 'sermon' ? PRIVACY : tab === 'offering' ? GIVING : INSIDE}</p>
     ${newest ? `<section class="panel lib-newest" aria-labelledby="lib-new"><p>最新一期</p><h2 class="att-h2" id="lib-new">${issueName(newest)}</h2>${newest.label ? `<p>${esc(newest.label)}</p>` : ''}${issueButtons(newest, true)}</section>` : ''}
     <section class="panel" aria-labelledby="lib-h">${search}<div class="att-panel-head"><h2 class="att-h2" id="lib-h">${heading}</h2>${S.query ? `<a class="att-btn" href="${url({ tab: tab === 'sermon' ? '' : tab })}">清除搜尋</a>` : yearPick(tab, S.year)}</div>
     ${rest.length ? `<ul class="lib-list">${rest.map(tab === 'sermon' ? sermonRow : issueRow).join('')}</ul>` : `<p class="att-empty">${S.query ? '找不到符合的講道。可以試試較短的字詞。' : newest ? '這一年沒有其他期數。' : `未有${ONE[tab]}。`}</p>`}</section>
     ${tab === 'sermon' ? '' : '<div id="lib-old"></div>'}`;
   $('#lib-year')?.addEventListener('change', e => go(url({ tab: tab === 'sermon' ? '' : tab, year: e.target.value })));
   $('.lib-search')?.addEventListener('submit', e => { e.preventDefault(); go(url({ q: $('#lib-q').value.trim() })); });
+  if (tab === 'sermon') ui.bindFind('lib-q', v => { if (!v && S.query) go(url({})); }); // cleared: the whole list again
   root.querySelectorAll('.lib-sermon').forEach(d => d.addEventListener('toggle', () => {
     const box = $('.lib-body', d), i = items.find(x => x.id === Number(d.dataset.id));
     if (!d.open) { box.innerHTML = ''; return; } // closing stops the sound
     root.querySelectorAll('.lib-sermon[open]').forEach(o => { if (o !== d) o.open = false; });
     box.innerHTML = sermonBody(i); bindAudio(box, i);
   }));
-  if (tab !== 'sermon') oldFolder(tab);
+  if (OLD.includes(tab)) oldFolder(tab);
 }
 const audioOf = i => i.files.find(f => f.slot === 'audio'), handouts = i => i.files.filter(f => f.slot === 'handout');
 const tag = t => `<span class="lib-tag">${t}</span>`;
@@ -130,7 +134,7 @@ function bindAudio(box, i) {
   a.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: i.title, artist: i.speaker, album: '信望愛福音會筲箕灣堂' }); });
 }
 const issueButtons = (i, main) => `<div class="att-actions">${i.files.map(f => `<a class="att-btn${main ? ' primary' : ''}" href="${esc(f.url)}" target="_blank" rel="noopener" aria-label="開啟 ${issueName(i)}${ONE[i.type]}">開啟</a><a class="att-btn" href="${esc(f.url)}?download" aria-label="下載 ${issueName(i)}${ONE[i.type]}，${size(f.size)}">下載</a>`).join('')}${S.can.edit ? `<a class="att-btn" href="${url({ tab: i.type, edit: i.id })}" aria-label="修改 ${issueName(i)}${ONE[i.type]}">修改</a>` : ''}</div>`;
-const issueRow = i => `<li class="lib-issue"><span class="lib-main"><b>${i.type === 'monthly' ? monthText(i.day) : dayText(i.day)}</b>${i.label ? `<small>${esc(i.label)}</small>` : ''}</span>${issueButtons(i)}</li>`;
+const issueRow = i => `<li class="lib-issue"><span class="lib-main"><b>${byMonth(i.type) ? monthText(i.day) : dayText(i.day)}</b>${i.label ? `<small>${esc(i.label)}</small>` : ''}</span>${issueButtons(i)}</li>`;
 
 // The church's own Google folders: older issues not yet on the website, and 相片集.
 let sources = null;
@@ -144,14 +148,15 @@ const row = (id, label, control, help = '') => `<div class="lib-f" data-f="${id}
 const text = (id, v, max, extra = '') => `<input id="lib-${id}" value="${esc(v)}" maxlength="${max}" autocomplete="off" aria-describedby="lib-${id}-e" ${extra}>`;
 const monthPick = (id, day, today, unknown) => { const y = Number(day.slice(0, 4)), last = Number(today.slice(0, 4)) + 1; return `<span class="lib-month"><select id="lib-${id}" aria-label="年份">${Array.from({ length: Math.max(last - 2000, last - y) + 1 }, (_, n) => last - n).map(n => `<option value="${n}"${n === y ? ' selected' : ''}>${n} 年</option>`).join('')}</select><select id="lib-${id}-m" aria-label="月份">${unknown ? '<option value="">月份</option>' : ''}${Array.from({ length: 12 }, (_, n) => `<option value="${String(n + 1).padStart(2, '0')}"${!unknown && n + 1 === Number(day.slice(5, 7)) ? ' selected' : ''}>${n + 1} 月</option>`).join('')}</select></span>`; };
 const readMonth = id => $(`#lib-${id}-m`).value && `${$('#lib-' + id).value}-${$(`#lib-${id}-m`).value}-01`;
+const PICK = { pdf: '選擇 PDF 檔案', audio: '選擇錄音檔', handout: '選擇講義' };
 function form(root, type, item) {
   const today = S?.today || new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10), i = item || {}, dow = new Date(today + 'T00:00:00Z').getUTCDay();
   // A new 週刊 is for the coming Sunday, a new 講道 for the last one.
-  const day = i.day || (type === 'monthly' ? today.slice(0, 8) + '01' : addDays(today, type === 'weekly' ? (7 - dow) % 7 : -dow));
+  const day = i.day || (byMonth(type) ? today.slice(0, 8) + '01' : addDays(today, type === 'weekly' ? (7 - dow) % 7 : -dow));
   const files = { pdf: [], audio: [], handout: [] }, state = { busy: 0, dirty: false, dayTouched: !!item, key: crypto.randomUUID() };
   for (const f of i.files || []) files[f.slot].push(f);
   const back = url({ tab: type === 'sermon' ? '' : type, year: i.day?.slice(0, 4) });
-  const upload = (slot, label, accept, help) => `<div class="lib-f lib-up" data-slot="${slot}"><b id="lib-${slot}-l">${label}</b><ul></ul><label class="att-btn lib-choose"><input type="file" id="lib-${slot}" accept="${accept}" aria-labelledby="lib-${slot}-l"><span>選擇檔案</span></label><div class="lib-progress" hidden><progress max="1" value="0" aria-label="${label}上載進度"></progress><span></span></div><small>${help}</small><p class="error" id="lib-${slot}-e" role="alert"></p></div>`;
+  const upload = (slot, label, accept, help) => `<div class="lib-f lib-up" data-slot="${slot}" role="group" aria-labelledby="lib-${slot}-l"><b id="lib-${slot}-l">${label}</b><ul></ul>${ui.drop({ attrs: `id="lib-${slot}" accept="${accept}" aria-describedby="lib-${slot}-e"`, title: PICK[slot], hint: help, far: '可以把檔案拖到這裏。' })}<div class="lib-progress" hidden></div><p class="error" id="lib-${slot}-e" role="alert"></p></div>`;
   const s = type === 'sermon' ? `${row('title', '講題 <i>必填</i>', text('title', i.title, 80, 'required'))}
       <div class="lib-two">${row('speaker', '講員', text('speaker', i.speaker, 40))}${row('passage', '經文', text('passage', i.passage, 120, 'placeholder="例如：約 3:16-21"'))}</div>
       ${row('points', '內容重點', `<textarea id="lib-points" rows="4" maxlength="1500">${esc(i.points)}</textarea>`)}
@@ -163,8 +168,8 @@ function form(root, type, item) {
       ${upload('handout', '講義或簡報（可留空）', '.pdf,application/pdf', 'PDF，每份最大 20 MB，最多 3 份。')}
       ${row('category', '類別', text('category', item ? i.category : '崇拜講道', 20, 'list="lib-cats"') + '<datalist id="lib-cats"><option>崇拜講道<option>差傳年會<option>聖經講座<option>見證分享</datalist>')}`
     : `${upload('pdf', `${ONE[type]} PDF <i>必填</i>`, '.pdf,application/pdf', 'PDF，最大 20 MB。Word 檔請先另存為 PDF。')}`;
-  const dayRow = type === 'monthly' ? row('day', '月份 <i>必填</i>', monthPick('day', day, today)) : row('day', '日期 <i>必填</i>', `<input type="date" id="lib-day" value="${day}" required aria-describedby="lib-day-e">`, type === 'weekly' ? '週刊所屬的主日。' : '');
-  const label = type === 'sermon' ? '' : row('label', '附加名稱（通常留空）', text('label', i.label, 30), '同一期有多於一份檔案時才填，例如「附件」。');
+  const dayRow = byMonth(type) ? row('day', '月份 <i>必填</i>', monthPick('day', day, today)) : row('day', '日期 <i>必填</i>', `<input type="date" id="lib-day" value="${day}" required aria-describedby="lib-day-e">`, type === 'weekly' ? '週刊所屬的主日。' : '');
+  const label = type === 'sermon' || type === 'offering' ? '' : row('label', '附加名稱（通常留空）', text('label', i.label, 30), '同一期有多於一份檔案時才填，例如「附件」。');
   root.innerHTML = `${backLink(back, type)}<section class="panel"><h2 class="att-h2">${item ? `修改${ONE[type]}` : type === 'sermon' ? '新增講道' : '上載' + ONE[type]}</h2><form class="lib-form" novalidate>${type === 'sermon' ? dayRow + s : s + dayRow + label}
     <p class="error" id="lib-form-e" role="alert"></p><div class="att-actions lib-save"><button class="att-btn primary" type="submit">${item ? '儲存' : '發佈'}</button><a class="att-btn" href="${back}">取消</a>${item ? '<button type="button" class="att-btn sg-danger" id="lib-delete">刪除</button>' : ''}</div><p class="att-help">${item ? `上次修改：${esc(i.updated_by)}，${new Date(i.updated_at).toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false, dateStyle: 'medium', timeStyle: 'short' })}` : '發佈後，會友即時可以看到。'}</p></form></section>`;
   const f = $('.lib-form', root), submit = $('[type=submit]', f), err = (k, m) => { const e = $(`#lib-${k}-e`) || $('#lib-form-e'); e.textContent = m; };
@@ -173,62 +178,65 @@ function form(root, type, item) {
     const box = $(`[data-slot=${slot}]`, f), all = files[slot], old = (i.old || []).filter(o => o.slot === slot && !all.some(x => x.id === o.id));
     $('ul', box).innerHTML = all.map((x, n) => `<li><span>${esc(x.name)}<small>${size(x.size)}</small></span>${slot === 'audio' ? '' : `<a class="att-btn" href="${esc(x.url)}" target="_blank" rel="noopener">開啟</a>`}<button type="button" class="att-btn" data-drop="${n}" aria-label="移除 ${esc(x.name)}">移除</button></li>${slot === 'audio' ? `<li><audio controls preload="metadata" controlslist="nodownload" src="${esc(x.url)}"></audio></li>` : ''}`).join('')
       + (old.length ? `<li class="lib-olds"><details><summary>舊檔（${old.length}）</summary>${old.map(x => `<p><span>${esc(x.name)}<small>${size(x.size)}</small></span><button type="button" class="att-btn" data-use="${x.id}">用回這個</button></p>`).join('')}</details></li>` : '');
-    $('.lib-choose span', box).textContent = all.length && slot !== 'handout' ? '更換檔案' : '選擇檔案';
+    $('.ui-drop b', box).textContent = !all.length ? PICK[slot] : slot === 'handout' ? '加入另一份講義' : '更換檔案'; $('.ui-drop', box).hidden = slot === 'handout' && all.length >= 3;
     box.querySelectorAll('[data-drop]').forEach(b => b.addEventListener('click', () => { all.splice(Number(b.dataset.drop), 1); state.dirty = true; paint(slot); }));
     box.querySelectorAll('[data-use]').forEach(b => b.addEventListener('click', () => { const x = old.find(o => o.id === b.dataset.use); if (slot === 'handout') all.push(x); else files[slot] = [x]; state.dirty = true; paint(slot); }));
   };
   const setBusy = n => { state.busy += n; submit.disabled = state.busy > 0; submit.textContent = state.busy ? '上載中，請稍候' : item ? '儲存' : '發佈'; };
   f.querySelectorAll('.lib-up').forEach(box => {
-    const slot = box.dataset.slot, bar = $('.lib-progress', box), input = $('input', box); paint(slot);
+    const slot = box.dataset.slot, bar = $('.lib-progress', box), input = $('input', box), zone = $('.ui-drop', box); paint(slot);
     input.addEventListener('change', async () => {
       const file = input.files[0]; input.value = ''; if (!file) return;
       err(slot, ''); if (slot === 'handout' && files.handout.length >= 3) return err(slot, '最多 3 份講義。');
       if (type !== 'sermon' && !state.dayTouched) { const d = guessDay(file.name, type, today.slice(0, 4)); if (d) setDay(d); }
-      state.dirty = true; setBusy(1); input.disabled = true; bar.hidden = false;
-      const show = (part, tries) => { $('progress', bar).value = part; $('span', bar).textContent = tries ? `連線中斷，正在重試（${Math.floor(part * 100)}%）` : `已上載 ${Math.floor(part * 100)}%・${size(file.size)}`; };
-      show(0, 0);
+      state.dirty = true; setBusy(1); zone.hidden = true; bar.hidden = false; bar.innerHTML = ui.bar(`${file.name}（${size(file.size)}）`);
+      const show = (part, tries) => ui.setBar(bar, part, tries ? `連線中斷，正在重試（${Math.floor(part * 100)}%）` : part < 1 ? '' : '正在存到 Drive…');
       try { const x = await send(slot, file, show, alive); if (slot === 'handout') files.handout.push(x); else files[slot] = [x]; }
       catch (e) { err(slot, FINAL.includes(e.code) ? e.message : `${e.message}再選擇同一個檔案，會由中斷的位置繼續。`); }
       if (!alive()) return;
-      bar.hidden = true; input.disabled = false; setBusy(-1); paint(slot);
+      bar.hidden = true; zone.hidden = false; setBusy(-1); paint(slot); if (document.activeElement === document.body) input.focus({ preventScroll: true });
     });
   });
-  const setDay = d => { if (type === 'monthly') { const y = $('#lib-day'); if ([...y.options].some(o => o.value === d.slice(0, 4))) y.value = d.slice(0, 4); $('#lib-day-m').value = d.slice(5, 7); } else $('#lib-day').value = d; };
+  const setDay = d => { if (byMonth(type)) { const y = $('#lib-day'); if ([...y.options].some(o => o.value === d.slice(0, 4))) y.value = d.slice(0, 4); $('#lib-day-m').value = d.slice(5, 7); } else $('#lib-day').value = d; };
   f.addEventListener('input', e => {
     state.dirty = true; if (e.target.id?.startsWith('lib-day')) state.dayTouched = true;
     const box = e.target.closest('[data-f]'); if (box) $('.error', box).textContent = '';
   });
-  const values = () => ({ day: type === 'monthly' ? readMonth('day') : $('#lib-day').value, ...Object.fromEntries((type === 'sermon' ? ['title', 'speaker', 'passage', 'points', 'youtube', 'link', 'until', 'note', 'category'] : ['label']).map(k => [k, $('#lib-' + k)?.value ?? ''])), files: Object.values(files).flat().map(x => x.id) });
+  const values = () => ({ day: byMonth(type) ? readMonth('day') : $('#lib-day').value, ...Object.fromEntries((type === 'sermon' ? ['title', 'speaker', 'passage', 'points', 'youtube', 'link', 'until', 'note', 'category'] : ['label']).map(k => [k, $('#lib-' + k)?.value ?? ''])), files: Object.values(files).flat().map(x => x.id) });
   f.addEventListener('submit', async e => {
     e.preventDefault(); if (state.busy) return;
     f.querySelectorAll('.error').forEach(x => { x.textContent = ''; });
+    const miss = [type === 'sermon' ? !$('#lib-title').value.trim() && ['title', '請填寫講題。'] : !files.pdf.length && ['pdf', '請選擇 PDF 檔案。'], !values().day && ['day', byMonth(type) ? '請選擇月份。' : '請選擇日期。']].filter(Boolean);
+    for (const [k, m] of miss) err(k, m);
+    if (miss.length) { const x = $('#lib-' + miss[0][0]); x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); return; }
     submit.disabled = true;
     try {
       let r;
       try { r = item ? await api('PATCH', 'item', { ...values(), id: item.id, version: item.version }) : await api('POST', 'item', { ...values(), type, key: state.key }); }
       catch (x) {
         if (x.code !== 'exists' || item) throw x;
-        if (!confirm(`${issueName(x.item)}已有${ONE[type]}。要用新檔案更換嗎？舊檔會保留。`)) { submit.disabled = false; return; }
+        if (!await ui.ask({ title: `${issueName(x.item)}已有${ONE[type]}`, text: '要用新檔案更換嗎？舊檔會保留。', ok: '用新檔案更換' })) { submit.disabled = false; return; }
         r = await api('PATCH', 'item', { ...values(), id: x.item.id, version: x.item.version });
       }
-      state.dirty = false; toast(item ? '已儲存' : '已發佈，會友現在可以看到'); go(url({ tab: type === 'sermon' ? '' : type, year: r.item.day.slice(0, 4) }));
+      state.dirty = false; toast(item ? '已儲存' : `已發佈${type === 'sermon' ? `「${r.item.title}」` : ` ${issueName(r.item)}${ONE[type]}`}，會友現在可以看到。`, 'good'); go(url({ tab: type === 'sermon' ? '' : type, year: r.item.day.slice(0, 4) }));
     } catch (x) {
       submit.disabled = false; err(x.field || 'form', x.code === 'exists' ? `${issueName(x.item)}已有${ONE[type]}，請改日期或附加名稱。` : x.message);
       (x.field && $('#lib-' + x.field) || $('#lib-form-e')).scrollIntoView({ block: 'center' }); if (x.field) $('#lib-' + x.field)?.focus({ preventScroll: true });
     }
   });
   $('#lib-delete')?.addEventListener('click', async e => {
-    if (!confirm(`刪除${type === 'sermon' ? `「${i.title || dayText(i.day, true)}」` : issueName(i) + ONE[type]}？會友將看不到，但可以在「已刪除」還原。`)) return;
+    if (!await ui.ask({ title: `刪除${type === 'sermon' ? `「${i.title || dayText(i.day, true)}」` : issueName(i) + ONE[type]}？`, text: '會友將看不到，但可以在「已刪除」還原。', ok: '刪除' })) return;
     e.target.disabled = true;
-    try { await api('DELETE', 'item', { id: i.id, version: i.version }); state.dirty = false; toast('已刪除，可在「已刪除」還原'); go(back); } catch (x) { e.target.disabled = false; err('form', x.message); }
+    try { await api('DELETE', 'item', { id: i.id, version: i.version }); state.dirty = false; toast('已刪除，可在「已刪除」還原。', 'good'); go(back); } catch (x) { e.target.disabled = false; err('form', x.message); }
   });
   // Leaving with something not saved: ask, both inside the website and when closing the page.
   const leave = e => {
     if (!alive()) { removeEventListener('beforeunload', leave); removeEventListener('click', leave, true); return; }
     const a = e.type === 'click' && e.target.closest?.('a[href]');
-    if (!state.dirty || (e.type === 'click' && (!a || a.target === '_blank'))) return;
-    if (!a) return e.preventDefault();
-    if (confirm('有未儲存的內容，確定離開？')) state.dirty = false; else { e.preventDefault(); e.stopPropagation(); }
+    if (!state.dirty || (e.type === 'click' && (!a || a.target === '_blank' || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey))) return;
+    e.preventDefault(); if (!a) return;
+    e.stopPropagation(); const to = a.getAttribute('href'); a.closest('dialog')?.close(); // the phone menu
+    ui.ask({ title: '有未儲存的內容', text: '離開這一頁，未儲存的內容便會失去。', ok: '離開', cancel: '留在這裏' }).then(yes => { if (!yes) return; state.dirty = false; if (a.isConnected) a.click(); else location.assign(to); });
   };
   addEventListener('beforeunload', leave); addEventListener('click', leave, true);
   $('h2', root).tabIndex = -1; $('h2', root).focus({ preventScroll: true });
@@ -239,8 +247,8 @@ function deleted(root, tab) {
   root.innerHTML = `${backLink(url({ tab: tab === 'sermon' ? '' : tab }), tab)}<section class="panel"><h2 class="att-h2">已刪除的${ONE[tab]}</h2><p class="att-help">檔案仍在教會 Google Drive 的「已刪除」資料夾。</p>${S.items.length ? `<ul class="lib-list">${S.items.map(i => `<li class="lib-issue"><span class="lib-main"><b>${i.type === 'sermon' ? esc(i.title) : issueName(i)}</b><small>${i.type === 'sermon' ? dayText(i.day, true) + '・' : ''}${esc(i.updated_by)}刪除</small></span><button type="button" class="att-btn" data-back="${i.id}">還原</button></li>`).join('')}</ul>` : '<p class="att-empty">沒有已刪除的項目。</p>'}</section>`;
   root.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', async () => {
     const i = S.items.find(x => x.id === Number(b.dataset.back)); b.disabled = true;
-    try { await api('POST', 'restore', { id: i.id, version: i.version }); toast('已還原'); go(url({ tab: tab === 'sermon' ? '' : tab, year: i.day.slice(0, 4) })); }
-    catch (e) { b.disabled = false; toast(e.code === 'exists' ? '這一期已有另一份檔案，未能還原。' : e.message); }
+    try { await api('POST', 'restore', { id: i.id, version: i.version }); toast('已還原', 'good'); go(url({ tab: tab === 'sermon' ? '' : tab, year: i.day.slice(0, 4) })); }
+    catch (e) { b.disabled = false; toast(e.code === 'exists' ? '這一期已有另一份檔案，未能還原。' : e.message, 'bad'); }
   }));
 }
 
@@ -292,7 +300,7 @@ async function pick(tab) {
   const r = await fetch('/api/songs/picker', { cache: 'no-store' }), g = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(g.error === 'picker_not_configured' ? '未設定 Google 選取視窗，請通知網站管理員。' : ERR.drive_not_connected);
   try { await sgLoadPicker(); } catch { throw new Error('未能載入 Google 視窗。請檢查網絡，或稍後再試。'); }
-  const P = google.picker, folder = /\/folders\/([\w-]+)/.exec((await getSources().catch(() => null))?.[tab]?.url || '')?.[1];
+  const P = google.picker, folder = /\/folders?\/(?:d\/)?([\w-]+)/.exec((await getSources().catch(() => null))?.[tab]?.url || '')?.[1];
   const view = () => new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST);
   const builder = new P.PickerBuilder(); if (folder) builder.addView(view().setParent(folder));
   return new Promise((ok, no) => builder.addView(view()).enableFeature(P.Feature.MULTISELECT_ENABLED).setMaxItems(50).setOAuthToken(g.token).setDeveloperKey(g.apiKey).setAppId(g.appId).setOrigin(location.origin).setLocale('zh-HK').setTitle(`選取舊${ONE[tab]}（最多 50 份）`)

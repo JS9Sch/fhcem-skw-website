@@ -4,7 +4,7 @@ import { page } from '../lib/layout.mjs';
 // after checking the session; /members/app.js renders the views.
 export function memberIndex() {
   const body = `<div id="app"><div class="workspace member-loading"><p role="status">正在確認登入…</p></div></div>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" class="ui-toasts" role="status" aria-live="polite"></div>
 <dialog id="entry" aria-labelledby="unit-title"><form method="dialog" class="entry-form">
   <button class="close icon-button" aria-label="關閉">×</button>
   <h2 id="unit-title">選擇示範單位</h2>
@@ -14,6 +14,6 @@ export function memberIndex() {
 </form></dialog>`;
   return page({
     path: '/members/', title: '肢體專區', description: '信望愛福音會筲箕灣堂肢體專區。', body, bodyClass: 'members-page',
-    head: '<link rel="stylesheet" href="/assets/members.css">\n<link rel="stylesheet" href="/assets/library.css">\n<script src="/assets/pptxgen.bundle.js" defer></script>\n<script src="/assets/slides-core.js" defer></script>\n<script src="/assets/member-nav.js" defer></script>\n<script src="/assets/library.js" defer></script>\n<script src="/members/app.js" defer></script>\n',
+    head: '<link rel="stylesheet" href="/assets/members.css">\n<link rel="stylesheet" href="/assets/ui.css">\n<link rel="stylesheet" href="/assets/library.css">\n<script src="/assets/pptxgen.bundle.js" defer></script>\n<script src="/assets/slides-core.js" defer></script>\n<script src="/assets/ui.js" defer></script>\n<script src="/assets/member-nav.js" defer></script>\n<script src="/assets/library.js" defer></script>\n<script src="/members/app.js" defer></script>\n',
   });
 }

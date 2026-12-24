@@ -8,14 +8,24 @@ const DEV=['rooms'];
 const icon=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[n]}</svg>`;
 const links=(view,{edit=false,changes=0}={})=>(edit?[...navItems,EDIT]:navItems).map(([i,t,u])=>`<a class="${i===view?'active':''}" href="${u}" ${i===view?'aria-current="page"':''}>${icon(i)}<span>${t}${i==='edit'&&changes?` <b class="cms-dot">${changes} 項新修改</b>`:''}</span>${DEV.includes(i)?'<span class="wip" title="這項功能仍在開發中">WIP・開發中</span>':''}</a>`).join('');
 async function logout(button,failed){button.disabled=true;try{const r=await fetch('/api/logout',{method:'POST'});if(!r.ok)throw new Error();try{for(const k of Object.keys(localStorage))if(k==='fhcem-editor'||k.startsWith('fhcem-cms-draft:'))localStorage.removeItem(k);localStorage.removeItem('fhcem-slides-v1');indexedDB.deleteDatabase('fhcem-slides')}catch{}location.replace('/')}catch{button.disabled=false;failed()}}
+// On a phone each page but 總覽 starts with one line instead of the site header, path and menu
+// (members.css, up to 900px); its button opens the same menu (ui.js). `#member-logout` stays in the page.
+const line=d=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const bar=view=>view==='home'?'':`<div class="side-bar"><a href="/members/" aria-label="返回肢體專區">${line('m15 5-7 7 7 7')}肢體專區</a><button type="button" class="side-open" aria-haspopup="dialog" aria-expanded="false">${line('M4 7h16M4 12h16M4 17h16')}功能</button></div>`;
+document.addEventListener('click',e=>{
+  const b=e.target.closest?.('.side-open');if(!b)return;
+  const pages=[...document.querySelectorAll('.side-nav a')].map(a=>({svg:a.querySelector('svg').outerHTML,label:a.querySelector('span').firstChild.textContent.trim(),note:a.querySelector('.cms-dot')?.textContent||(a.querySelector('.wip')?'開發中':''),href:a.getAttribute('href'),current:a.classList.contains('active')}));
+  ui.menu(b,'肢體專區',[...pages,{icon:'back',label:'教會網站主頁',href:'/'},{icon:'exit',label:'登出',run:()=>document.getElementById('member-logout')?.click()}]);
+});
 // 會友消息 and 內容管理 leave an empty menu in the page; this script stands right after it, so the
 // menu is there before the page is painted. The login answer then adds what only editors see.
 const side=document.querySelector('.side-nav[data-view]');
 if(side){
-  let edit=side.dataset.view==='edit';try{edit=edit||localStorage.getItem('fhcem-editor')==='1'}catch{}
+  let edit=side.dataset.view==='edit';try{edit=edit||!!localStorage.getItem('fhcem-editor')}catch{}
   side.innerHTML=links(side.dataset.view,{edit});
   fetch('/api/session',{cache:'no-store'}).then(r=>r.json()).then(s=>{if(s.authenticated)side.innerHTML=links(side.dataset.view,{edit:!!s.edit,changes:s.changes||0})}).catch(()=>{});
-  document.getElementById('member-logout')?.addEventListener('click',e=>{const b=e.currentTarget;logout(b,()=>{b.textContent='登出未完成，請再試'})});
+  document.getElementById('member-logout')?.addEventListener('click',e=>{const b=e.currentTarget;logout(b,()=>{b.textContent='登出未完成，請再試';window.ui?.toast(null,'登出未完成，請檢查網絡後再試。','bad')})});
+  if(side.dataset.view==='news')side.closest('.member-shell').insertAdjacentHTML('afterbegin',bar('news'));
 }
-return {icons,icon,navItems,DEV,links,logout};
+return {icons,icon,navItems,DEV,links,bar,logout};
 })();

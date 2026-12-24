@@ -114,7 +114,7 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 
 ## 介面元件
 
-十三個元件改編自 Uiverse Galaxy（MIT）：箭嘴按鈕、搜尋欄、點名分段選擇、勾選框、聚會分類選項、浮動標籤輸入欄及載入動畫；詩歌簡報另有滑動選擇、選項方格、開關、加減按鈕、拖放檔案及下載按鈕。作者和原始連結列於 `/credits/`，完整授權位於 `/assets/UIVERSE-LICENSE.txt`。使用原生 HTML/CSS/JavaScript，沒有新增 UI 套件。動態只在系統沒有開啟「減少動態」時播放；正式版不設動態開關。
+十九個元件改編自 Uiverse Galaxy（MIT）：箭嘴按鈕、搜尋欄、點名分段選擇、勾選框、聚會分類選項、浮動標籤輸入欄及載入動畫；詩歌簡報另有滑動選擇、選項方格、開關、加減按鈕、拖放檔案及下載按鈕；內容管理另有工作清單、完成／更正／提醒訊息、確認方格及上載進度。內容管理和其他肢體專區工具共用的部分在 `public/assets/ui.js` 及 `ui.css`（`ui.ask` 確認、`ui.menu` 選單、`ui.toast` 短訊息、`ui.send` 有百分比的上載等）；要問使用者時用 `ui.ask`，不用瀏覽器的 `confirm()`（詩歌簡報仍有三處）。手機和平板上，總覽以外的肢體專區頁面頂部只有一行，按「功能」轉到其他工具（`public/assets/member-nav.js`）。作者和原始連結列於 `/credits/`，完整授權位於 `/assets/UIVERSE-LICENSE.txt`。使用原生 HTML/CSS/JavaScript，沒有新增 UI 套件。動態只在系統沒有開啟「減少動態」時播放；正式版不設動態開關。
 
 `check-pages.py` 檢查所有公開頁面（加 `--members` 亦檢查六個肢體專區畫面）在 1440、390、320 寬的 JS 錯誤、橫向溢出、壞圖、短連結換行及減少動態；`check-ui-controls.py` 驗證搜尋、點名、分類選項、提示框、聯絡表格及主要按鈕的鍵盤操作。`check-walks.py` 驗證「怎樣來」地圖的六條步行路線（按站名或地圖標記顯示、一次一條、再按收起、說明文字、手機上自動捲到路線、減少動態、未載入程式時保持純文字）。截圖保存在忽略版本控制的 `evidence/`。
 
@@ -127,20 +127,25 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 ## 內容管理（CMS）
 
 - 編輯頁 `/members/edit/`，API `/api/cms`，會友消息 `/members/news/`，檔案 `/files/<id>/<name>`。
-- 可以編輯：准許名單（`cms_editors`，用 Google 登入）內的「編輯＋同工」，以及網站管理員。共用同工密碼不能編輯。
+- 誰可以做甚麼：准許名單（`cms_editors`，用 Google 登入）內每個帳戶各有自己的權限，共 13 項（內容 7、講道及資源 3、同工工具 2、可以加入 Google 帳戶 1），網站管理員有全部。權限和範本只在 `src/access.js` 定義，各部分用 `can(session, key)` 查問；每次請求都讀一次名單，更改即時生效。共用同工密碼只有點名和詩歌庫。
+- 有「可以加入 Google 帳戶」的人可以加入、修改和移除名單上的人，但不能更改網站管理員和自己的帳戶，也不能給予或收回「網站管理員」和「可以加入 Google 帳戶」。每次更改記在 `cms_log`，在「准許名單」的「名單紀錄」可以看到和改回，紀錄沒有電郵。
+- `migrations/0008_permissions.sql` 要先套用到正式資料庫，才可以發佈這個版本的程式。舊帳戶不用改：「編輯＋同工」等於「幹事」範本，「只同工」等於點名加詩歌庫。退回 0008 之前的版本時留意：舊程式不認得細分權限，沒有全部權限的帳戶會變成「只同工」（點名及詩歌庫）。
 - 內容在 D1（`migrations/0005_cms.sql`），每次儲存都在 `cms_versions` 留下一個版本；圖片和 PDF 在教會 Drive「網站／圖片及文件」（用詩歌庫的 Drive 連接），前面有 Cloudflare 快取。未連接 Drive 時其他功能照常，只是不能上載。Drive 內的檔案是唯一一份：可以移到其他資料夾，但不要刪除。
 - 每日 03:00（香港時間）把內容備份到教會 Drive「網站／內容備份」，把一年沒有使用的檔案放進 Drive 垃圾桶，並檢查使用中的檔案有沒有被刪除。
 - Google 登入：在 Google Cloud 的 OAuth client 加入 `https://www.fhcem-skw.org/api/auth/google/callback`，同意畫面設為 In production，再設 Worker 變數 `GOOGLE_LOGIN=on`。
 - 資料庫中斷時，公開網頁改用最後一份已發佈內容（存在 Durable Object，不經 D1），通告和橫額照常顯示；圖片只限 Cloudflare 仍有快取的。
 - 內建內容（時間表、同工、颱風安排）可用備份檔更新：`node scripts/cms-refresh.mjs <內容備份.json> && npm run build`。上線後不要退回 CMS 之前的版本；要退回時，選有 CMS 的上一個版本。
-- 測試：`scripts/cms.test.mjs`（`npm test`）及 `scripts/check-cms.py`（只限本機）。
+- 草稿存在編輯者的瀏覽器（每個表格一份），發佈後刪除，不會送到伺服器。
+- 圖解使用指南在 `/members/edit/#/guide`，各人只見到自己有權限的題目。畫面有改動時，在本機用示範內容重拍圖片：`python3 scripts/make-guide.py https://localhost:8787 [題目…]`（全新的本機資料庫；`GUIDE_CHROME=<完整版 Chrome 路徑>` 會令日期欄顯示中文），圖片在 `public/assets/guide/`。
+- 測試：`scripts/cms.test.mjs`（`npm test`）及 `scripts/check-cms.py`（只限本機；`--part write|lists|people` 可以分開執行，`--shots <資料夾>` 保存截圖）。
 
 ## 講道、週刊及月訊
 
-- 頁面 `/members/resources/`（`?tab=weekly`、`monthly`、`photos`），程式 `public/assets/library.js`；API `/api/library/*`，程式 `src/library.js`，欄位及檔案規則在 `src/library-core.js`。所有已登入的會友可以閱讀和收聽；內容管理的編輯者和網站管理員可以上載、修改和刪除，只由 `libraryAccess()` 決定。只有同工密碼不可以上載。
+- 頁面 `/members/resources/`（`?tab=weekly`、`monthly`、`offering`、`photos`），程式 `public/assets/library.js`；API `/api/library/*`，程式 `src/library.js`，欄位及檔案規則在 `src/library-core.js`。所有已登入的會友可以閱讀和收聽；上載、修改和刪除按准許名單的「講道及錄音」、「週刊」和「月訊」三項權限（奉獻明細表跟隨「月訊」），由 `libraryAccess()` 決定。只有同工密碼不可以上載。
 - 資料在 D1（`migrations/0007_library.sql`：`library_items`、`library_versions`、`library_files`），檔案在教會 Drive「網站／週刊、月訊、講道錄音、講道講義／<年份>」，用詩歌庫的 Drive 連接。更換後舊檔移到「舊版」，刪除移到「已刪除」，都可以還原。網站按 Drive 檔案編號讀取，改名或移動不影響網站。
 - 上載分段進行，每段 2 MB（Workers 免費方案每次只有 10 毫秒運算時間），由 Google 的可續傳上載接收；中斷後再選同一個檔案會繼續。未儲存的上載在「網站／上載中」，兩日後清理。上限：PDF 20 MB，錄音（MP3、M4A）300 MB。
 - 錄音支援 `Range`，手機可以拖動。沒有下載按鈕，單獨開啟錄音網址會被拒絕，但不能完全防止別人錄下。「錄音只開放至」過後，會友看不到錄音和影片。講員不想外傳的，請用錄音檔，不要用 YouTube 連結。
+- 奉獻明細表：獨立分頁（`?tab=offering`），API 的類別是 `offering`；資料庫存為附加名稱是「奉獻明細表」的月訊，檔案同在「網站／月訊／<年份>」（`src/library-core.js` 的 `OFFERING`）。
 - 舊週刊和月訊：編輯者按「加入舊週刊」，在 Google 視窗選取 PDF，核對日期後加入；網站另存一份，原檔不變。
 - 每晚備份：與點名同一個排程，點名完成後把三個表分段備份到「網站／講道及資源備份／<日期時間>」，最後一分鐘整理檔案（`src/early-morning.js`）。Drive 內的 PDF 和錄音是唯一一份，備份只有資料，沒有檔案。還原（會取代目標資料庫的全部講道、週刊及月訊資料）：`node scripts/library-restore.mjs <資料夾> > /tmp/library-restore.sql`，先用 `--local` 試，再用 `--remote`。
 

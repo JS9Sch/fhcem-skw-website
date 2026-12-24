@@ -72,7 +72,8 @@ test('dates in old file names', () => {
   const box = { window: {} }; vm.runInNewContext(readFileSync(new URL('../public/assets/library.js', import.meta.url), 'utf8'), box);
   const g = box.window.library.guessDay;
   for (const [name, type, want] of [['10月25日 主日報告與程序.pdf', 'weekly', '2024-10-25'], ['2025年3月2日週刊.pdf', 'weekly', '2025-03-02'], ['20230108.pdf', 'weekly', '2023-01-08'], ['2023-01-08 程序.pdf', 'weekly', '2023-01-08'], ['8-1-2023.pdf', 'weekly', '2023-01-08'], ['230108.pdf', 'weekly', '2023-01-08'], ['２５年１月５日.pdf', 'weekly', '2025-01-05'], ['程序.pdf', 'weekly', ''], ['2月30日.pdf', 'weekly', ''],
-    ['月訊(26年10月份).pdf', 'monthly', '2026-10-01'], ['月訊 2019-07.pdf', 'monthly', '2019-07-01'], ['十二月月訊.pdf', 'monthly', '2024-12-01'], ['十月號.pdf', 'monthly', '2024-10-01'], ['五月.pdf', 'monthly', '2024-05-01'], ['月訊.pdf', 'monthly', '']]) assert.equal(g(name, type, '2024'), want, name);
+    ['月訊(26年10月份).pdf', 'monthly', '2026-10-01'], ['月訊 2019-07.pdf', 'monthly', '2019-07-01'], ['十二月月訊.pdf', 'monthly', '2024-12-01'], ['十月號.pdf', 'monthly', '2024-10-01'], ['五月.pdf', 'monthly', '2024-05-01'], ['月訊.pdf', 'monthly', ''],
+    ['奉獻明細表-SEP2026.pdf', 'offering', '2026-09-01'], ['奉獻明細表 - June25.pdf', 'offering', '2025-06-01'], ['2024年8月奉獻明細表.pdf', 'offering', '2024-08-01'], ['2024 5月奉獻.pdf', 'offering', '2024-05-01']]) assert.equal(g(name, type, '2024'), want, name);
 });
 test('who may do what', async () => {
   const { as, member, editor, env } = await setup(), none = await as(null), staff = await as('staff'), googleStaff = await as('google', 2);
@@ -84,8 +85,16 @@ test('who may do what', async () => {
   }
   assert.equal((await editor('GET', 'list?type=weekly')).data.can.edit, true);
   assert.equal((await editor('POST', 'upload', { slot: 'pdf', name: 'a.pdf', size: 9 }, { origin: 'https://evil.example' })).status, 403);
-  assert.deepEqual(libraryAccess(false), { view: false, edit: false, admin: false, who: '' });
+  assert.deepEqual(libraryAccess(false), { view: false, types: [], edit: false, admin: false, who: '' });
   const page = await respond(new Request(BASE + '/api/library/list?type=weekly'), env, {}); assert.equal(page.status, 401);
+});
+test('週刊 only: 講道 and 月訊 stay read-only for that person', async () => {
+  const { env, editor, as } = await setup(); env.ATT_DB.raw.exec(`INSERT INTO cms_editors (id, email_key, email, name, role, perms, created_at) VALUES (3, 'c@example.org', 'c@example.org', '週刊員', 'staff', '["weekly"]', '2026-12-01')`);
+  const c = await as('google', 3), a = await send(editor, 'pdf', 'a.pdf', pdf('a')), month = (await editor('POST', 'item', issue('monthly', '2026-10', [a]))).data.item, draft = await send(editor, 'pdf', 'b.pdf', pdf('b'));
+  assert.equal((await c('GET', 'list?type=weekly')).data.can.edit, true); const seen = (await c('GET', 'list?type=monthly')).data; assert.equal(seen.can.edit, false); assert.equal(seen.items[0].updated_by, undefined);
+  for (const [m, p, b] of [['PATCH', 'item', { id: month.id, version: 1, day: '2026-10', files: [a] }], ['DELETE', 'item', { id: month.id, version: 1 }], ['POST', 'item', issue('monthly', '2026-11', [a])], ['POST', 'item', issue('sermon', '2026-12-20', [], { title: 'x' })], ['POST', 'upload', { slot: 'audio', name: 'a.mp3', size: 9 }], ['POST', 'import', { type: 'monthly', drive_id: 'x'.repeat(20), day: '2025-10', key: randomUUID() }], ['GET', 'list?type=monthly&deleted=1']]) assert.equal((await c(m, p, b)).status, 403, m + ' ' + p);
+  assert.equal((await c('GET', `file/${draft}/x.pdf`)).status, 404, 'an unsaved upload is seen only by the person who sent it');
+  const mine = await send(c, 'pdf', 'c.pdf', pdf('c')); assert.equal((await c('GET', `file/${mine}/x.pdf`)).status, 200); const made = await c('POST', 'item', issue('weekly', '2026-12-20', [mine])); assert.equal(made.status, 201); assert.equal(made.data.item.updated_by, '週刊員');
 });
 test('週刊: upload, show, replace with the old file kept, delete and restore', async () => {
   const { env, member, editor } = await setup(), a = await send(editor, 'pdf', '示範.pdf', pdf('one'));
@@ -108,6 +117,18 @@ test('週刊: upload, show, replace with the old file kept, delete and restore',
   assert.equal((await editor('GET', 'list?type=weekly&deleted=1')).data.items.length, 1);
   assert.equal((await editor('POST', 'restore', { id: item.id, version: 4 })).status, 200); assert.ok(paths(env).includes('網站/週刊/2026/2026-12-13 週刊.pdf'));
   assert.equal((await editor('POST', 'item', issue('weekly', '2026-12-06', []))).data.field, 'pdf');
+});
+test('奉獻明細表: its own list, stored as a 月訊 with that name', async () => {
+  const { env, member, editor } = await setup(), n = async s => send(editor, 'pdf', s + '.pdf', pdf(s)), kinds = async type => (await member('GET', 'list?type=' + type)).data;
+  const made = await editor('POST', 'item', issue('offering', '2026-09', [await n('a')])); assert.equal(made.status, 201); assert.equal(made.data.item.type, 'offering'); assert.equal(made.data.item.label, '');
+  assert.equal((await editor('POST', 'item', issue('monthly', '2026-09', [await n('b')]))).status, 201, '月訊 of the same month');
+  assert.equal((await editor('POST', 'item', issue('monthly', '2025-08', [await n('c')], { label: '奉獻明細表' }))).data.item.type, 'offering', 'added before the tab existed');
+  assert.deepEqual(env.ATT_DB.raw.prepare("SELECT type, day, label FROM library_items ORDER BY id").all().map(r => ({ ...r })), [['2026-09-01', '奉獻明細表'], ['2026-09-01', ''], ['2025-08-01', '奉獻明細表']].map(([day, label]) => ({ type: 'monthly', day, label })));
+  const o = await kinds('offering'), m = await kinds('monthly'); assert.deepEqual([o.items.length, o.years.map(y => y.year), m.items.length, m.items[0].type, m.years.map(y => y.n)], [1, ['2026', '2025'], 1, 'monthly', [1]]);
+  assert.equal((await editor('POST', 'item', issue('offering', '2026-09', [await n('d')]))).data.error, 'exists');
+  const i = made.data.item, next = await editor('PATCH', 'item', { id: i.id, version: 1, day: '2026-08', files: i.files.map(f => f.id) }); assert.equal(next.data.item.type, 'offering', 'a change keeps it in its list'); assert.equal((await kinds('monthly')).items.length, 1);
+  assert.equal((await editor('DELETE', 'item', { id: i.id, version: 2 })).status, 200); assert.equal((await editor('GET', 'list?type=offering&deleted=1')).data.items.length, 1); assert.equal((await editor('GET', 'list?type=monthly&deleted=1')).data.items.length, 0);
+  assert.equal((await member('POST', 'item', issue('offering', '2026-07', []))).status, 403); assert.equal((await member('GET', 'list?type=other')).status, 400);
 });
 test('錄音: parts, continuing after a break, Range playback, no opening by itself', async () => {
   const { env, member, editor, admin } = await setup(), bytes = mp3(PART * 2 + 12345), info = { slot: 'audio', name: '示範.mp3', size: bytes.length, modified: 5 };

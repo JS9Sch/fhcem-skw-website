@@ -3,8 +3,9 @@
 // 管理員, kept on that phone for 90 days. Every session also has a server record
 // (Durable Object), so logout revokes a copied cookie.
 // A person on the 內容管理 allow-list signs in with Google instead (src/google-login.js):
-// token role 'google', version = their row in cms_editors, seen by the rest of the site as 同工.
+// token role 'google', version = their row in cms_editors, whose permissions come with the session.
 import { staffPassword } from './unit-access.js';
+import { rowPerms, roleFor } from './access.js';
 
 const encoder = new TextEncoder();
 export const COOKIE = '__Host-fhcem_preview';
@@ -79,8 +80,10 @@ export async function authenticated(request, env, now = Date.now()) {
   if (token.role === 'google') {
     // Read on every request, so taking someone off the list signs them out at once.
     let person = null;
-    try { person = await env.ATT_DB.prepare("SELECT id, name, role FROM cms_editors WHERE id = ?").bind(token.version).first(); } catch { return false; }
-    return person ? { ...token, role: 'staff', editor: { id: person.id, name: person.name, role: person.role } } : false;
+    try { person = await env.ATT_DB.prepare('SELECT * FROM cms_editors WHERE id = ?').bind(token.version).first(); } catch { return false; }
+    if (!person) return false;
+    const perms = rowPerms(person);
+    return { ...token, role: roleFor(perms), perms, editor: { id: person.id, name: person.name } };
   }
   return token;
 }

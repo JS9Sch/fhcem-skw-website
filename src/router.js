@@ -77,7 +77,9 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
  if(request.method!=='GET'&&request.method!=='HEAD')return json({error:'method_not_allowed'},405);
  if(path==='/api/session'){
   const session=await authenticated(request,env);
-  if(session)return json({authenticated:true,role:session.role,edit:cmsAccess(session).edit,...(session.role==='admin'?{changes:await unseenChanges(env)}:{})});
+  // `types`: the kinds of content this person edits, for the 「編輯」 links on the public pages.
+  const can=session&&cmsAccess(session),n=can?.admin?await unseenChanges(env,session.editor?.name):null;
+  if(session)return json({authenticated:true,role:session.role,edit:can.edit,...(can.edit?{types:can.types}:{}),...(n?{changes:n.content+n.people}:{})});
   return json(await readLink(request,env)?{authenticated:false,link:true}:{authenticated:false});
  }
  if(path==='/api/member-resources')return memberResources(request,env);

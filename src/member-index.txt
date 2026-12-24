@@ -13,9 +13,11 @@
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/site.js" defer></script>
 <link rel="stylesheet" href="/assets/members.css">
+<link rel="stylesheet" href="/assets/ui.css">
 <link rel="stylesheet" href="/assets/library.css">
 <script src="/assets/pptxgen.bundle.js" defer></script>
 <script src="/assets/slides-core.js" defer></script>
+<script src="/assets/ui.js" defer></script>
 <script src="/assets/member-nav.js" defer></script>
 <script src="/assets/library.js" defer></script>
 <script src="/members/app.js" defer></script>
@@ -32,7 +34,7 @@
 </header>
 <main id="main">
 <div id="app"><div class="workspace member-loading"><p role="status">正在確認登入…</p></div></div>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" class="ui-toasts" role="status" aria-live="polite"></div>
 <dialog id="entry" aria-labelledby="unit-title"><form method="dialog" class="entry-form">
   <button class="close icon-button" aria-label="關閉">×</button>
   <h2 id="unit-title">選擇示範單位</h2>

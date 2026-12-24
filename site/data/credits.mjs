@@ -2,18 +2,24 @@
 // public/assets/UIVERSE-LICENSE.txt.
 export const UIVERSE = [
   { name: '箭嘴按鈕', use: '主要按鈕的箭嘴動態', author: 'nathAd17', url: 'https://uiverse.io/nathAd17/heavy-warthog-57' },
-  { name: '搜尋欄', use: '肢體專區團友及詩歌搜尋', author: 'satyamchaudharydev', url: 'https://uiverse.io/satyamchaudharydev/slippery-parrot-22' },
+  { name: '搜尋欄', use: '肢體專區的搜尋：團友、詩歌、講道及內容管理', author: 'satyamchaudharydev', url: 'https://uiverse.io/satyamchaudharydev/slippery-parrot-22' },
   { name: '分段選擇', use: '肢體專區點名狀態', author: 'WhiteNervosa', url: 'https://uiverse.io/WhiteNervosa/wicked-deer-90' },
   { name: '勾選框', use: '肢體專區選擇詩歌', author: 'Alaner-xs', url: 'https://uiverse.io/Alaner-xs/white-parrot-57' },
   { name: '分類選項', use: '聚會時間頁按類別篩選', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/rude-mouse-79' },
   { name: '浮動標籤輸入欄', use: '聯絡表格及登入', author: 'alexruix', url: 'https://uiverse.io/alexruix/slippery-snail-18' },
-  { name: '載入動畫', use: '讀取講道資源時顯示', author: 'AqFox', url: 'https://uiverse.io/AqFox/silent-quail-21' },
-  { name: '滑動選擇', use: '詩歌簡報的分頁、對齊及頁碼', author: 'Pradeepsaranbishnoi', url: 'https://uiverse.io/Pradeepsaranbishnoi/heavy-dragonfly-92' },
-  { name: '選項方格', use: '詩歌簡報選擇字型、背景及文字顏色', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/silent-liger-85' },
-  { name: '開關', use: '詩歌簡報「只改這一段」', author: 'Galahhad', url: 'https://uiverse.io/Galahhad/modern-quail-75' },
+  { name: '載入動畫', use: '讀取講道資源及內容管理時顯示', author: 'AqFox', url: 'https://uiverse.io/AqFox/silent-quail-21' },
+  { name: '滑動選擇', use: '詩歌簡報的分頁、對齊及頁碼；內容管理清單的「顯示中／已結束」', author: 'Pradeepsaranbishnoi', url: 'https://uiverse.io/Pradeepsaranbishnoi/heavy-dragonfly-92' },
+  { name: '選項方格', use: '詩歌簡報選擇字型、背景及文字顏色；內容管理的權限範本', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/silent-liger-85' },
+  { name: '開關', use: '詩歌簡報「只改這一段」；內容管理的各項開關', author: 'Galahhad', url: 'https://uiverse.io/Galahhad/modern-quail-75' },
   { name: '加減按鈕', use: '詩歌簡報調校字型大小', author: 'zanina-yassine', url: 'https://uiverse.io/zanina-yassine/warm-bulldog-97' },
-  { name: '拖放檔案', use: '詩歌簡報加入相片', author: 'escannord', url: 'https://uiverse.io/escannord/good-insect-28' },
+  { name: '拖放檔案', use: '詩歌簡報加入相片；內容管理、講道資源及詩歌庫上載檔案', author: 'escannord', url: 'https://uiverse.io/escannord/good-insect-28' },
   { name: '下載按鈕', use: '詩歌簡報下載 PPTX', author: 'andrew-demchenk0', url: 'https://uiverse.io/andrew-demchenk0/tasty-yak-79' },
+  { name: '工作清單', use: '內容管理的主頁及各類清單', author: 'zanina-yassine', url: 'https://uiverse.io/zanina-yassine/serious-lizard-22' },
+  { name: '完成訊息', use: '內容管理發佈後的訊息，可以看網頁或復原', author: 'kennyotsu', url: 'https://uiverse.io/kennyotsu/short-ape-5' },
+  { name: '更正訊息', use: '內容管理一次過列出要改好的欄位', author: 'kennyotsu', url: 'https://uiverse.io/kennyotsu/wise-rattlesnake-92' },
+  { name: '提醒訊息', use: '內容管理未發佈的草稿', author: 'kennyotsu', url: 'https://uiverse.io/kennyotsu/fast-emu-70' },
+  { name: '確認方格', use: '肢體專區移除、刪除或發出緊急通告前的確認', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/grumpy-fox-39' },
+  { name: '上載進度', use: '肢體專區上載檔案的百分比', author: 'dylanharriscameron', url: 'https://uiverse.io/dylanharriscameron/ancient-falcon-18' },
 ];
 
 // The photos offered as 背景 in 詩歌簡報 (public/assets/slides/<id>.jpg; names and groups: PHOTOS in public/assets/slides-core.js).

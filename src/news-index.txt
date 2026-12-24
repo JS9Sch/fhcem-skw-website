@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/site.js" defer></script>
 <link rel="stylesheet" href="/assets/members.css">
+<link rel="stylesheet" href="/assets/ui.css">
+<script src="/assets/ui.js" defer></script>
 </head>
 <body class="news-page">
 <a class="skip" href="#main">跳到主要內容</a>

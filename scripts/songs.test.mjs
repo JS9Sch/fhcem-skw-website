@@ -196,6 +196,9 @@ test('permissions live in one function: 會友 view, 同工／管理員 edit, on
   assert.deepEqual(songAccess({ role: 'member' }), { view: true, edit: false, admin: false, who: '會友' });
   assert.deepEqual(songAccess({ role: 'staff' }), { view: true, edit: true, admin: false, who: '傳道同工' });
   assert.deepEqual(songAccess({ role: 'admin' }), { view: true, edit: true, admin: true, who: '網站管理員' });
+  // Google accounts: by their own permissions, whatever the role is called.
+  assert.deepEqual(songAccess({ role: 'member', perms: ['songs'] }), { view: true, edit: true, admin: false, who: '傳道同工' });
+  assert.deepEqual(songAccess({ role: 'member', perms: ['attendance', 'weekly'] }), { view: true, edit: false, admin: false, who: '會友' });
 });
 
 test('API: login needed, 會友 read-only, writes need Origin, 同工 make a song', async () => {

@@ -2,19 +2,21 @@
 // Google Drive (src/drive.js). Large files pass through in parts, so a recording never has to
 // fit in one request, and are played back with Range requests.
 import { authenticated } from './auth.js';
-import { cmsAccess } from './cms.js';
+import { can as may } from './access.js';
 import { hkNow } from '../site/lib/live.mjs';
 import { openDrive, driveMode, refreshToken, sealToken, unsealToken, DriveError } from './drive.js';
 import { disposition } from './songs-core.js';
 import { libraryBackupStatus } from './library-backup.js';
-import { TYPES, SLOTS, MIME, PART, FIELDS, Invalid, extOf, sniffKind, cleanItem, fileTitle, drivePlace } from './library-core.js';
+import { TYPES, OFFERING, SLOTS, MIME, PART, FIELDS, Invalid, extOf, sniffKind, cleanItem, fileTitle, drivePlace, kindOf, stored } from './library-core.js';
 
-// The one place that decides who may do what: every signed-in 會友 reads and listens; the
-// editors of 內容管理 and the 管理員 upload and change. The shared 同工 password alone does not.
+// The one place that decides who may do what: every signed-in 會友 reads and listens; 講道, 週刊
+// and 月訊 each have their own permission to upload and change (src/access.js). The shared 同工
+// password alone has none of them.
 export function libraryAccess(session) {
-  const { edit, admin } = cmsAccess(session);
-  return { view: !!session, edit, admin, who: admin ? '網站管理員' : session?.editor?.name || '' };
+  const types = Object.keys(TYPES).filter(t => may(session, t));
+  return { view: !!session, types, edit: types.length > 0, admin: session?.role === 'admin', who: types.length ? session.editor?.name || '網站管理員' : '' };
 }
+const mustEdit = (ctx, type) => ctx.can.types.includes(type) || stop(403, 'forbidden');
 const stop = (status, error, extra = {}) => { throw Object.assign(new Error(error), { status, body: { error, ...extra } }); };
 const reply = (request, data, status = 200, headers = {}) => new Response(request.method === 'HEAD' ? null : JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/, UNFILED = '上載中';
@@ -25,8 +27,9 @@ const FILES = state => `(SELECT json_group_array(json_object('id', f.id, 'slot',
 const COLUMNS = `i.*, ${FILES('current')} AS files, ${FILES('old')} AS old`;
 function out(ctx, r) {
   const files = JSON.parse(r.files), named = f => ({ ...f, url: `/api/library/file/${f.id}/${encodeURIComponent(fileTitle(r, f))}` });
-  const item = { id: r.id, type: r.type, version: r.version, ...Object.fromEntries(FIELDS.map(k => [k, r[k]])), files: files.map(named) };
-  if (ctx.can.edit) return { ...item, state: r.state, old: JSON.parse(r.old).map(named), updated_at: r.updated_at, updated_by: r.updated_by };
+  const item = { id: r.id, type: kindOf(r), version: r.version, ...Object.fromEntries(FIELDS.map(k => [k, r[k]])), files: files.map(named) };
+  if (item.type === 'offering') item.label = '';
+  if (ctx.can.types.includes(r.type)) return { ...item, state: r.state, old: JSON.parse(r.old).map(named), updated_at: r.updated_at, updated_by: r.updated_by };
   // Past its last day a recording is not sent to 會友 at all.
   if (r.until && r.until < today(ctx)) Object.assign(item, { youtube: '', link: '', files: item.files.filter(f => f.slot !== 'audio'), ended: true });
   return item;
@@ -35,21 +38,22 @@ const get = async (ctx, id, state = 'active') => (Number.isSafeInteger(id) && id
 const issueAt = (ctx, type, f) => type === 'sermon' ? null : ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE i.type = ? AND i.day = ? AND i.label = ? AND i.state = 'active'`).bind(type, f.day, f.label).first();
 
 async function list(ctx) {
-  const p = ctx.url.searchParams, type = p.get('type');
+  const p = ctx.url.searchParams, kind = p.get('type'), type = stored(kind);
   if (!Object.hasOwn(TYPES, type || '')) stop(400, 'invalid_type');
-  const deleted = p.get('deleted') === '1';
-  if (deleted && !ctx.can.edit) stop(403, 'forbidden');
-  const state = deleted ? 'deleted' : 'active', where = ['i.type = ?', 'i.state = ?'], args = [type, state];
-  const years = (await ctx.db.prepare('SELECT substr(day, 1, 4) AS year, COUNT(*) AS n FROM library_items WHERE type = ? AND state = ? GROUP BY 1 ORDER BY 1 DESC').bind(type, state).all()).results;
+  const part = type === 'monthly' ? `label ${kind === 'offering' ? '=' : '<>'} '${OFFERING}'` : '1';
+  const deleted = p.get('deleted') === '1', mine = ctx.can.types.includes(type);
+  if (deleted) mustEdit(ctx, type);
+  const state = deleted ? 'deleted' : 'active', where = ['i.type = ?', 'i.state = ?', part], args = [type, state];
+  const years = (await ctx.db.prepare(`SELECT substr(day, 1, 4) AS year, COUNT(*) AS n FROM library_items WHERE type = ? AND state = ? AND ${part} GROUP BY 1 ORDER BY 1 DESC`).bind(type, state).all()).results;
   const words = (p.get('q') || '').normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5).map(w => w.slice(0, 40));
   let year = null;
   if (words.length) for (const w of words) { where.push("instr(lower(i.day || ' ' || i.title || ' ' || i.speaker || ' ' || i.passage || ' ' || i.points || ' ' || i.category || ' ' || i.label), ?) > 0"); args.push(w); }
   else if (!deleted) { year = years.some(y => y.year === p.get('year')) ? p.get('year') : years[0]?.year || today(ctx).slice(0, 4); where.push('i.day BETWEEN ? AND ?'); args.push(year + '-01-01', year + '-12-31'); }
   const rows = (await ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE ${where.join(' AND ')} ORDER BY i.day DESC, i.id DESC LIMIT 201`).bind(...args).all()).results;
-  return [{ can: { edit: ctx.can.edit, admin: ctx.can.admin }, today: today(ctx), years, year, more: rows.length > 200, items: rows.slice(0, 200).map(r => out(ctx, r)),
-    ...(ctx.can.edit ? { files_ready: await driveReady(ctx.env) } : {}), ...(ctx.can.admin ? { backup: await libraryBackupStatus(ctx.env, ctx.now) } : {}) }];
+  return [{ can: { edit: mine, admin: ctx.can.admin }, today: today(ctx), years, year, more: rows.length > 200, items: rows.slice(0, 200).map(r => out(ctx, r)),
+    ...(mine ? { files_ready: await driveReady(ctx.env) } : {}), ...(ctx.can.admin ? { backup: await libraryBackupStatus(ctx.env, ctx.now) } : {}) }];
 }
-const one = async ctx => [{ can: { edit: ctx.can.edit }, item: out(ctx, await get(ctx, Number(ctx.url.searchParams.get('id')))) }];
+const one = async ctx => { const item = await get(ctx, Number(ctx.url.searchParams.get('id'))); return [{ can: { edit: ctx.can.types.includes(item.type) }, item: out(ctx, item) }]; };
 
 // GET /api/library/file/<id>/<name>. Recordings play inside the website only: no download
 // button there, and opening the address by itself is refused. no-store, because 週刊 and 月訊
@@ -58,7 +62,8 @@ async function file(ctx) {
   const id = ctx.url.pathname.split('/')[4] || '', f = UUID.test(id) && await ctx.db.prepare('SELECT * FROM library_files WHERE id = ? AND drive_id IS NOT NULL').bind(id).first();
   if (!f) stop(404, 'file_not_found');
   const item = f.item_id && await ctx.db.prepare('SELECT * FROM library_items WHERE id = ?').bind(f.item_id).first(), audio = f.slot === 'audio';
-  if (!ctx.can.edit && (!item || item.state !== 'active' || f.state !== 'current' || (audio && item.until && item.until < today(ctx)))) stop(404, 'file_not_found');
+  const mine = item ? ctx.can.types.includes(item.type) : ctx.can.edit && f.created_by === ctx.can.who;
+  if (!mine && (!item || item.state !== 'active' || f.state !== 'current' || (audio && item.until && item.until < today(ctx)))) stop(404, 'file_not_found');
   if (audio && ['document', 'iframe'].includes(ctx.request.headers.get('Sec-Fetch-Dest'))) stop(403, 'listen_on_site');
   const name = item ? fileTitle(item, f) : f.name;
   const headers = { 'Content-Type': f.mime, 'Content-Disposition': disposition(!audio && ctx.url.searchParams.has('download') ? 'attachment' : 'inline', name), 'Cache-Control': 'private, no-store', 'Content-Length': String(f.size) };
@@ -128,6 +133,7 @@ const ownUpload = async (ctx, id) => (UUID.test(id || '') && await ctx.db.prepar
 // POST {slot, name, size, modified}: begins, or continues the same file after a break.
 async function startUpload(ctx) {
   const { slot, name, size, modified } = ctx.body, rule = Object.hasOwn(SLOTS, slot || '') ? SLOTS[slot] : stop(400, 'invalid_slot');
+  if (!rule.types.some(t => ctx.can.types.includes(t))) stop(403, 'forbidden');
   if (typeof name !== 'string' || !name.trim() || name.length > 255 || !Number.isSafeInteger(size)) stop(400, 'invalid_request');
   const kind = extOf(name);
   if (!rule.kinds.includes(kind)) stop(415, slot === 'audio' ? 'not_audio' : 'not_pdf');
@@ -192,18 +198,20 @@ async function insertItem(ctx, type, f, key, ids, before = []) {
   return [{ item: out(ctx, made) }, 201];
 }
 async function create(ctx) {
-  const { type, key } = ctx.body;
+  const { type: kind, key } = ctx.body, type = stored(kind);
   if (!Object.hasOwn(TYPES, type || '')) stop(400, 'invalid_type');
+  mustEdit(ctx, type);
   if (!UUID.test(key || '')) stop(400, 'invalid_request');
   const again = await madeBy(ctx, key);
   if (again) return [{ item: out(ctx, again) }]; // the same press sent twice
-  const f = cleanItem(type, ctx.body, today(ctx)), ids = await chosen(ctx, type, ctx.body.files || []), taken = await issueAt(ctx, type, f);
+  const f = cleanItem(kind, ctx.body, today(ctx)), ids = await chosen(ctx, type, ctx.body.files || []), taken = await issueAt(ctx, type, f);
   if (taken) stop(409, 'exists', { item: out(ctx, taken) });
   return insertItem(ctx, type, f, key, ids);
 }
 // `version` is the one the form loaded: a save over someone else's newer text is refused.
 async function edit(ctx) {
-  const item = await get(ctx, ctx.body.id), f = cleanItem(item.type, ctx.body, today(ctx)), ids = await chosen(ctx, item.type, ctx.body.files || [], item.id);
+  const item = await get(ctx, ctx.body.id); mustEdit(ctx, item.type);
+  const f = cleanItem(kindOf(item), ctx.body, today(ctx)), ids = await chosen(ctx, item.type, ctx.body.files || [], item.id);
   if (ctx.body.version !== item.version) stop(409, 'changed', { item: out(ctx, item) });
   const taken = await issueAt(ctx, item.type, f);
   if (taken && taken.id !== item.id) stop(409, 'exists', { item: out(ctx, taken) });
@@ -219,7 +227,7 @@ async function edit(ctx) {
 }
 // Nothing is erased: the item is hidden and its files go to 已刪除 on Drive.
 async function setState(ctx, from, to) {
-  const item = await get(ctx, ctx.body.id, from);
+  const item = await get(ctx, ctx.body.id, from); mustEdit(ctx, item.type);
   if (ctx.body.version !== item.version) stop(409, 'changed', { item: out(ctx, item) });
   const taken = to === 'active' && await issueAt(ctx, item.type, item);
   if (taken) stop(409, 'exists', { item: out(ctx, taken) });
@@ -235,6 +243,7 @@ async function setState(ctx, from, to) {
 async function importOld(ctx) {
   const { type, drive_id: source, key } = ctx.body;
   if (!['weekly', 'monthly'].includes(type)) stop(400, 'invalid_type');
+  mustEdit(ctx, type);
   if (typeof source !== 'string' || !/^[\w-]{10,80}$/.test(source) || !UUID.test(key || '')) stop(400, 'invalid_request');
   const f = cleanItem(type, ctx.body, today(ctx)), again = await madeBy(ctx, key);
   if (again) return [{ item: out(ctx, again) }];

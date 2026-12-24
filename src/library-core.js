@@ -3,6 +3,11 @@ import { youtubeId } from '../site/lib/live.mjs';
 import { isPdf } from './songs-core.js';
 
 export const TYPES = { sermon: '講道', weekly: '週刊', monthly: '月訊' };
+// 奉獻明細表 has its own tab but is stored as a 月訊 with this 附加名稱: the type column of
+// migrations/0007 allows only the three kinds above. Outside this server it is type 'offering'.
+export const OFFERING = '奉獻明細表';
+export const kindOf = r => r.type === 'monthly' && r.label === OFFERING ? 'offering' : r.type;
+export const stored = kind => kind === 'offering' ? 'monthly' : kind;
 // Parts must be multiples of 256 KB (Drive API). 2 MB: Workers Free allows 10 ms of CPU per request,
 // and in workerd a 4 MB part took 6–9 ms in all, a 2 MB part about half (2026-12-24).
 export const MB = 1024 * 1024, PART = 2 * MB;
@@ -31,7 +36,8 @@ const tidy = (v, lines) => {
 const TEXT = { label: ['附加名稱', 30], category: ['類別', 20], title: ['講題', 80], speaker: ['講員', 40], passage: ['經文', 120], points: ['內容重點', 1500, true], note: ['錄音備註', 80] };
 export const FIELDS = ['day', 'label', 'category', 'title', 'speaker', 'passage', 'points', 'youtube', 'link', 'note', 'until'];
 // The form → the columns of library_items. today: YYYY-MM-DD in Hong Kong.
-export function cleanItem(type, input, today) {
+export function cleanItem(kind, input, today) {
+  const type = stored(kind);
   const out = Object.fromEntries(FIELDS.map(k => [k, '']));
   let day = input.day;
   if (type === 'monthly' && typeof day === 'string' && /^\d{4}-\d{2}$/.test(day)) day += '-01';
@@ -45,6 +51,7 @@ export function cleanItem(type, input, today) {
     out[k] = tidy(v, lines);
     if (out[k].length > max) throw new Invalid(k, `「${name}」最多 ${max} 字。`);
   }
+  if (kind === 'offering') out.label = OFFERING;
   if (type !== 'sermon') return out;
   if (!out.title) throw new Invalid('title', '請填寫講題。');
   const video = typeof input.youtube === 'string' ? input.youtube.trim() : '';

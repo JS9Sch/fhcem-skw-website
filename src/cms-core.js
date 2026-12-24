@@ -22,26 +22,30 @@ const home = [
   { key: 'home_from', label: '首頁開始日期', type: 'date', half: true, when: 'home', help: '留空＝即時顯示。' }, { key: 'home_to', label: '首頁最後日期', type: 'date', half: true, when: 'home' },
 ];
 
+// `sections`: the parts of the form. The first is open; each of the others says in one line what
+// will happen and opens with a tap. The page lists what is wrong in this order.
 export const TYPES = {
-  notice: { name: '最新消息及通告', one: '通告', page: '/notices/', fields: [title, body(), VISIBILITY, ...shownDates, ...home,
-    { key: 'urgent', label: '緊急通告', type: 'bool', help: '全站每一頁頂部會出現紅色橫額，時間到會自動消失。' },
-    { key: 'urgent_until', label: '橫額消失時間', type: 'datetime', when: 'urgent' }, imgs(), pdfs, { key: 'url', label: '相關連結', type: 'url' }] },
-  event: { name: '活動', one: '活動', page: '/activities/', fields: [title, ...dates, body('簡介'), imgs('海報'), youtube, pdfs, { key: 'signup', label: '報名連結', type: 'url' }, VISIBILITY, ...home] },
-  spare: { name: '其他消息（備用區域）', one: '消息', page: '/', ordered: true, fields: [title, body(), imgs(), youtube, pdfs, VISIBILITY, ...shownDates] },
-  outside: { name: '堂外聚會推介', one: '堂外聚會', page: '/activities/', fields: [title, { key: 'host', label: '主辦機構', type: 'text', max: 60 }, ...dates, body('簡介', 1000), { key: 'url', label: '詳情連結', type: 'url' }, imgs('海報', 2), VISIBILITY] },
-  resource: { name: '信仰資源連結', one: '連結', page: '/activities/', ordered: true, fields: [{ ...title, label: '名稱' }, { key: 'url', label: '連結', type: 'url', required: true }, { ...body('一句簡介', 100), type: 'text', help: '' }, VISIBILITY] },
-  meeting: { name: '聚會時間', one: '聚會', page: '/meetings/', ordered: true, fields: [{ key: 'name', label: '聚會名稱', type: 'text', max: 30, required: true },
+  notice: { name: '最新消息及通告', one: '通告', page: '/notices/', sections: [
+    ['通告內容', [title, body(), imgs(), pdfs, { key: 'url', label: '相關連結', type: 'url' }]], ['誰可以看及顯示日期', [VISIBILITY, ...shownDates]], ['首頁', home],
+    ['緊急橫額', [{ key: 'urgent', label: '在全站頂部顯示紅色橫額', type: 'bool', help: '橫額會寫上這項通告的標題，時間到自動消失。' }, { key: 'urgent_until', label: '橫額消失時間', type: 'datetime', when: 'urgent' }]]] },
+  event: { name: '活動', one: '活動', page: '/activities/', sections: [['活動資料', [title, ...dates, body('簡介')]], ['海報、短片及附件', [imgs('海報'), youtube, pdfs, { key: 'signup', label: '報名連結', type: 'url' }]], ['誰可以看及首頁', [VISIBILITY, ...home]]] },
+  spare: { name: '其他消息（備用區域）', one: '消息', page: '/', ordered: true, sections: [['內容', [title, body()]], ['圖片、短片及附件', [imgs(), youtube, pdfs]], ['誰可以看及顯示日期', [VISIBILITY, ...shownDates]]] },
+  outside: { name: '堂外聚會推介', one: '堂外聚會', page: '/activities/', sections: [['聚會資料', [title, { key: 'host', label: '主辦機構', type: 'text', max: 60 }, ...dates, body('簡介', 1000)]], ['海報及連結', [{ key: 'url', label: '詳情連結', type: 'url' }, imgs('海報', 2)]], ['誰可以看', [VISIBILITY]]] },
+  resource: { name: '信仰資源連結', one: '連結', page: '/activities/', ordered: true, sections: [['', [{ ...title, label: '名稱' }, { key: 'url', label: '連結', type: 'url', required: true }, { ...body('一句簡介', 100), type: 'text', help: '' }, VISIBILITY]]] },
+  meeting: { name: '聚會時間', one: '聚會', page: '/meetings/', ordered: true, sections: [['', [{ key: 'name', label: '聚會名稱', type: 'text', max: 30, required: true },
     { key: 'category', label: '類別', type: 'choice', options: CATEGORIES.map(c => [c, c]), initial: '團契' },
     { key: 'slots', label: '日子和時間', type: 'slots', max: 4, help: '沒有固定日子的聚會可以不加，並在備註說明。' },
     { key: 'note', label: '備註', type: 'text', max: 40, help: '例如「每月第二週」。' },
-    { key: 'main', label: '主要崇拜（主頁顯示，時間表用紅字）', type: 'bool', help: '主頁大標題會用每週第一堂主要崇拜的時間，並自動更新。' }] },
-  staff: { name: '同工名單', one: '同工', page: '/contact/', ordered: true, fields: [{ key: 'role', label: '職銜', type: 'text', max: 12, required: true }, { key: 'name', label: '姓名及稱謂', type: 'text', max: 20, required: true, help: '只限傳道同工及幹事。' }] },
-  weather: { name: '颱風及暴雨安排', one: '颱風及暴雨安排', page: '/notices/weather/', single: true, fields: [
-    { key: 'sunday', label: '主日崇拜安排', type: 'lines', max: 600, required: true }, { key: 'cancel', label: '聚會取消', type: 'lines', max: 600, required: true }, { key: 'lowered', label: '訊號除下後', type: 'lines', max: 600, required: true }] },
+    { key: 'main', label: '主要崇拜（主頁顯示，時間表用紅字）', type: 'bool', help: '主頁大標題會用每週第一堂主要崇拜的時間，並自動更新。' }]]] },
+  staff: { name: '同工名單', one: '同工', page: '/contact/', ordered: true, sections: [['', [{ key: 'role', label: '職銜', type: 'text', max: 12, required: true }, { key: 'name', label: '姓名及稱謂', type: 'text', max: 20, required: true, help: '只限傳道同工及幹事。' }]]] },
+  weather: { name: '颱風及暴雨安排', one: '颱風及暴雨安排', page: '/notices/weather/', single: true, sections: [['', [
+    { key: 'sunday', label: '主日崇拜安排', type: 'lines', max: 600, required: true }, { key: 'cancel', label: '聚會取消', type: 'lines', max: 600, required: true }, { key: 'lowered', label: '訊號除下後', type: 'lines', max: 600, required: true }]]] },
 };
+for (const t of Object.values(TYPES)) { t.fields = t.sections.flatMap(s => s[1]); t.sections = t.sections.map(([name, fields]) => [name, fields.map(f => f.key)]); }
 export const nameOf = (type, d) => type === 'weather' ? TYPES.weather.name : type === 'staff' ? `${d.role}　${d.name}` : d.title || d.name;
 
-export class Invalid extends Error { constructor(field, message) { super(message); this.field = field; } }
+// all = every field that needs a change, in the order of the form; field and message are the first.
+export class Invalid extends Error { constructor(field, message, all = [{ field, message }]) { super(message); this.field = field; this.all = all; } }
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/, TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const validDay = d => DAY_RE.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
 export const FILE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -78,22 +82,27 @@ function cleanField(f, v) {
   }
   return t;
 }
-// Returns the tidy data for one item, or throws Invalid(field, message).
+// Returns the tidy data for one item, or throws Invalid with everything that is wrong.
 export function clean(type, input) {
-  const d = {};
-  for (const f of TYPES[type].fields) d[f.key] = cleanField(f, input[f.key]);
-  if (d.end_date && d.end_date < d.start_date) throw new Invalid('end_date', '結束日期不可以早過開始日期。');
-  if (d.end_time && !d.start_time) throw new Invalid('start_time', '有結束時間時，請同時填開始時間。');
-  if (d.end_time && (!d.end_date || d.end_date === d.start_date) && d.end_time <= d.start_time) throw new Invalid('end_time', '結束時間要遲過開始時間。');
-  if (d.starts && d.ends && d.ends < d.starts) throw new Invalid('ends', '最後顯示日期不可以早過開始顯示日期。');
-  if (d.home && d.visibility !== 'public') throw new Invalid('home', '「只限會友」的項目不能在首頁顯示。');
+  const d = {}, wrong = new Map(), no = (field, message) => { if (!wrong.has(field)) wrong.set(field, message); };
+  for (const f of TYPES[type].fields) {
+    try { d[f.key] = cleanField(f, input[f.key]); }
+    catch (e) { if (!(e instanceof Invalid)) throw e; no(f.key, e.message); d[f.key] = ['images', 'files', 'slots'].includes(f.type) ? [] : ''; }
+  }
+  if (d.end_date && d.end_date < d.start_date) no('end_date', '結束日期不可以早過開始日期。');
+  if (d.end_time && !d.start_time) no('start_time', '有結束時間時，請同時填開始時間。');
+  if (d.end_time && (!d.end_date || d.end_date === d.start_date) && d.end_time <= d.start_time) no('end_time', '結束時間要遲過開始時間。');
+  if (d.starts && d.ends && d.ends < d.starts) no('ends', '最後顯示日期不可以早過開始顯示日期。');
+  if (d.home && d.visibility !== 'public') no('home', '「只限會友」的項目不能在首頁顯示。');
   if (!d.home && 'home' in d) d.home_from = d.home_to = '';
-  if (d.home && type === 'notice' && !d.home_to && !d.ends) throw new Invalid('home_to', '請填首頁最後日期，時間到會自動收起。');
-  if (d.home_from && d.home_to && d.home_to < d.home_from) throw new Invalid('home_to', '首頁最後日期不可以早過開始日期。');
-  if (d.urgent && d.visibility !== 'public') throw new Invalid('urgent', '緊急通告必須是「公開」。');
-  if (d.urgent && !d.urgent_until) throw new Invalid('urgent_until', '請填橫額消失時間。');
+  if (d.home && type === 'notice' && !d.home_to && !d.ends) no('home_to', '請填首頁最後日期，時間到會自動收起。');
+  if (d.home_from && d.home_to && d.home_to < d.home_from) no('home_to', '首頁最後日期不可以早過開始日期。');
+  if (d.urgent && d.visibility !== 'public') no('urgent', '緊急通告必須是「公開」。');
+  if (d.urgent && !d.urgent_until) no('urgent_until', '請填橫額消失時間。');
   if (!d.urgent && 'urgent' in d) d.urgent_until = '';
-  if (type === 'meeting' && d.main && !d.slots.length) throw new Invalid('slots', '主要崇拜要有日子和時間。');
+  if (type === 'meeting' && d.main && !d.slots.length) no('slots', '主要崇拜要有日子和時間。');
+  const all = TYPES[type].fields.filter(f => wrong.has(f.key)).map(f => ({ field: f.key, message: wrong.get(f.key) }));
+  if (all.length) throw new Invalid(all[0].field, all[0].message, all);
   return d;
 }
 // A banner time that has already passed would publish with no banner at all. An old notice

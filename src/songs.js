@@ -3,6 +3,7 @@
 // 「連接 Google Drive」 button (OAuth, redirect /api/google/callback).
 import { authenticated } from './auth.js';
 import { roleName } from './unit-access.js';
+import { can, LIBRARY } from './access.js';
 import { songsBackup, backupStatus } from './songs-backup.js';
 import { openDrive, driveMode, storedConnection, saveConnection, refreshToken, accessGrant, consentUrl, exchangeCode, DriveError, FOLDER_MIME } from './drive.js';
 import { cleanTitle, cleanKey, cleanVersion, cleanTags, parseTags, folderName, sortSongs, searchSongs, searchForm, KINDS, ROOT_PATH, OLD_FOLDER, ORIGINALS_FOLDER, DELETED_FOLDER, fileName, oldName, deletedName, downloadName, disposition, MAX_UPLOAD, MAX_PHOTOS, isPdf, imageType, hasChinese, cleanLyrics, cleanText, MAX_LABEL, parseLyrics, lyricSearch, lyricForm, cleanSequence, cleanCredits } from './songs-core.js';
@@ -12,12 +13,12 @@ import { cleanTitle, cleanKey, cleanVersion, cleanTags, parseTags, folderName, s
 // only 管理員 connects Google Drive. A phone holding only a roll-call link gets nothing.
 // When personal logins arrive, change this function only.
 export function songAccess(session) {
-  const role = session?.role;
+  const role = session?.role, edit = can(session, 'songs');
   return {
     view: role === 'member' || role === 'staff' || role === 'admin',
-    edit: role === 'staff' || role === 'admin',
+    edit,
     admin: role === 'admin',
-    who: role === 'staff' || role === 'admin' ? roleName({ role }) : '會友',
+    who: edit ? roleName({ role: role === 'admin' ? 'admin' : 'staff' }) : '會友',
   };
 }
 
@@ -439,7 +440,8 @@ export async function songsApi(request, env, { now = Date.now(), fetcher = globa
     if (!session) return reply(request, { error: 'authentication_required' }, 401);
     if (!access.view) return reply(request, { error: 'forbidden' }, 403);
     const editing = EDIT.has(name) || (name === 'song' && method !== 'GET');
-    if (editing && !access.edit) return reply(request, { error: 'forbidden' }, 403);
+    // 講道及資源 opens the same Google Picker for old 週刊 and 月訊.
+    if (editing && !access.edit && !(name === 'picker' && LIBRARY.some(k => can(session, k)))) return reply(request, { error: 'forbidden' }, 403);
     let drive;
     const ctx = { request, env, url, now, session, access, waitUntil, fetcher, body: null, drive: () => drive || (drive = openDrive(env, fetcher)) };
     if (NEEDS_DRIVE.has(name) && !ctx.drive()) return reply(request, { error: 'drive_not_connected' }, 503);
