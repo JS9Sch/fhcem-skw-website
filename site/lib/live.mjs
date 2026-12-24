@@ -43,7 +43,7 @@ export const worshipLead = meetings => mains(meetings).length ? mains(meetings).
 export const worshipCount = meetings => { const n = mains(meetings).length; return n === 2 ? '兩' : zhNum(n); };
 export const mainNames = meetings => mains(meetings).map(m => esc(m.name)).join('和') || '主要崇拜';
 
-const LINES = { 崇拜: '崇拜、幼兒崇拜及詩班。', 學習: '主日學及青成聖經班。', 禱告: '例行祈禱會。', 團契: '按年齡及生活階段分組的團契和小組。' };
+const LINES = { 崇拜: '崇拜、幼兒崇拜及詩班。', 學習: '主日學及青成聖經班。', 禱告: '定期祈禱會。', 團契: '按年齡及生活階段分組的團契和小組。' };
 export function activityCards(meetings) {
   return `<div class="acts">${CATEGORIES.map(cat => {
     const list = meetings.filter(m => m.category === cat);
