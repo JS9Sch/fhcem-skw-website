@@ -1,0 +1,90 @@
+/* 講道及資源 (/members/resources/), with the shared look of members.css */
+#lib-root .lib-tools{margin-bottom:18px}
+#lib-root .lib-notice{font-size:14px;line-height:1.7;color:var(--ink-soft);margin-bottom:18px}
+#lib-root .lib-warn{border-left:4px solid var(--red);padding:8px 14px;margin-bottom:18px;background:#fff;font-size:15px}
+#lib-root .lib-newest>p{font-size:15px;color:var(--ink-soft)}
+#lib-root .lib-newest .att-h2{margin:2px 0 14px}
+#lib-root .lib-newest .att-actions{margin-top:14px}
+#lib-root .lib-search{margin-bottom:26px}
+#lib-root .lib-search label{display:block;font-weight:700;font-size:15px;margin-bottom:6px}
+#lib-root .lib-search div{display:flex;gap:8px;max-width:560px}
+#lib-root .lib-search input{flex:1;min-width:0}
+#lib-root :is(input:not([type=checkbox]):not([type=file]),select,textarea){font:inherit;font-size:16px;min-height:46px;padding:9px 12px;border:1.5px solid var(--ink-soft);border-radius:3px;background:#fff;color:var(--ink);max-width:100%}
+#lib-root :is(input,select,textarea,summary,a,button):focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#lib-root .lib-list{list-style:none;padding:0;margin:14px 0 0;border-top:2px solid var(--ink)}
+#lib-root .lib-list>li{border-bottom:1px solid var(--tile-light)}
+#lib-root summary{cursor:pointer;list-style:none}
+#lib-root summary::-webkit-details-marker{display:none}
+#lib-root .lib-sermon>summary{display:grid;grid-template-columns:9.5em minmax(0,1fr) auto;gap:4px 18px;align-items:center;min-height:64px;padding:12px 4px}
+#lib-root .lib-sermon>summary:hover,#lib-root .lib-sermon[open]>summary{background:rgba(255,255,255,.6)}
+#lib-root time{font-size:15px;color:var(--ink-soft)}
+#lib-root .lib-main{min-width:0}
+#lib-root .lib-main b{display:block;font-size:18px;line-height:1.45;overflow-wrap:anywhere}
+#lib-root .lib-main small{font-size:15px;color:var(--ink-soft);overflow-wrap:anywhere}
+#lib-root .lib-tags{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
+#lib-root .lib-tag{font-size:13px;line-height:1.7;padding:0 8px;border:1px solid var(--ink-soft);border-radius:2px;color:var(--ink-soft);white-space:nowrap}
+#lib-root .lib-body{padding:0 4px}
+#lib-root .lib-body:not(:empty){padding-top:12px}
+#lib-root .lib-body>*{margin:0 0 16px}
+#lib-root .lib-body>.error:empty{display:none}
+#lib-root .lib-facts div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:12px}
+#lib-root .lib-facts dt{color:var(--ink-soft)}
+#lib-root .lib-facts dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+#lib-root audio{display:block;width:100%;max-width:640px;height:54px}
+#lib-root .lib-video{max-width:720px;aspect-ratio:16/9;background:var(--ink)}
+#lib-root .lib-video iframe{width:100%;height:100%;border:0;display:block}
+#lib-root .lib-issue{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 18px;padding:12px 4px}
+#lib-root .resource-entry{padding:0;border:0}
+#lib-root .text-link{text-decoration:none}
+#lib-root h2:focus{outline:none}
+/* form */
+#lib-root .lib-form{display:grid;gap:22px;max-width:720px;margin-top:20px}
+#lib-root .lib-f{min-width:0;display:grid;gap:6px;align-content:start;justify-items:start}
+#lib-root .lib-f>label:not(.lib-choose),#lib-root .lib-f>b,#lib-root .lib-rec legend{font-size:16px;font-weight:700}
+#lib-root .lib-f i{font-style:normal;font-weight:500;font-size:13px;color:var(--red);margin-left:4px}
+#lib-root .lib-f :is(input:not([type=date]):not([type=file]),textarea){width:100%}
+#lib-root .lib-f small{font-size:14px;line-height:1.6;color:var(--ink-soft)}
+#lib-root .lib-f .error,#lib-form-e{font-size:15px;font-weight:700;min-height:0}
+#lib-root .lib-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px}
+#lib-root .lib-rec{border:0;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);padding:18px 0 22px;display:grid;gap:22px;min-width:0}
+#lib-root .lib-rec legend{padding-right:12px;font-size:18px}
+#lib-root .lib-rec .lib-notice{margin:0}
+#lib-root .lib-month{display:flex;gap:8px}
+#lib-root .lib-month select{width:auto;min-width:6.9em}
+#lib-root .lib-choose{position:relative;cursor:pointer}
+#lib-root .lib-choose input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#lib-root .lib-choose:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+#lib-root .lib-choose:has(input:disabled){opacity:.5}
+#lib-root .lib-up ul{list-style:none;padding:0;width:100%}
+#lib-root .lib-up ul:empty{display:none}
+#lib-root .lib-up li:not(.lib-olds),#lib-root .lib-olds p{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0}
+#lib-root .lib-up li span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+#lib-root .lib-up li small{margin-left:8px;white-space:nowrap}
+#lib-root .lib-olds summary{min-height:44px;display:flex;align-items:center;text-decoration:underline;text-underline-offset:4px;font-size:15px}
+#lib-root .lib-progress{width:100%;font-size:15px}
+#lib-root .lib-progress[hidden]{display:none}
+#lib-root progress{display:block;width:100%;height:10px;margin-bottom:6px;accent-color:var(--red)}
+#lib-root .lib-save .att-btn.primary{min-width:110px}
+/* 加入舊週刊／月訊 */
+#lib-root .lib-steps{padding-left:1.4em;display:grid;gap:8px;margin:14px 0 20px;max-width:44em;line-height:1.7}
+#lib-root .lib-pick{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+#lib-root .lib-batch{list-style:none;padding:0;border-top:2px solid var(--ink);margin-bottom:18px}
+#lib-root .lib-batch li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 18px;align-items:center;padding:10px 0;border-bottom:1px solid var(--tile-light)}
+#lib-root .lib-on{display:flex;align-items:center;gap:12px;min-height:44px;overflow-wrap:anywhere;min-width:0;cursor:pointer}
+#lib-root .lib-on input{width:24px;height:24px;flex:none;accent-color:var(--red)}
+#lib-root .lib-note{grid-column:1/-1;font-size:15px;font-weight:700;color:var(--red)}
+#lib-root .lib-note:empty{display:none}
+#lib-root .lib-batch .ok .lib-note{color:#1D4A37}
+@media(max-width:700px){
+ #lib-root .lib-sermon>summary{grid-template-columns:minmax(0,1fr) auto;padding:14px 2px}
+ #lib-root .lib-sermon time{grid-column:1;font-size:14px}
+ #lib-root .lib-sermon .lib-tags{grid-column:2;grid-row:1}
+ #lib-root .lib-sermon .lib-main{grid-column:1/-1}
+ #lib-root .lib-two,#lib-root .lib-batch li{grid-template-columns:minmax(0,1fr)}
+ #lib-root .resource-entry .att-btn{margin-top:14px}
+ #lib-root .lib-issue{gap:8px 10px}
+ #lib-root .lib-issue b{font-size:17px}
+}
+/* the same layout on every row: buttons go below the date when three do not fit beside it */
+@media(max-width:480px){#lib-root .lib-issue:has(.att-actions>:nth-child(3)){grid-template-columns:minmax(0,1fr)}}
+@media(max-width:374px){#lib-root .lib-issue{grid-template-columns:minmax(0,1fr)}#lib-root .lib-newest .att-h2{font-size:20px}}

@@ -24,7 +24,7 @@
   ],
   // 03:00 Hong Kong: content backup to the church Drive, and clean-up of files unused for a year.
   // 04:00–04:59: 詩歌庫 backup, one small piece a minute (SONGS_CRON in src/songs-backup.js).
-  // 05:00–05:59: 團契點名 backup, the same way (ATTENDANCE_CRON in src/attendance-backup.js). Workers Free allows 5 crons.
+  // 05:00–05:59: 團契點名 backup, the same way (ATTENDANCE_CRON in src/attendance-backup.js), then 講道及資源 (src/library-backup.js). Workers Free allows 5 crons.
   "triggers": { "crons": ["0 19 * * *", "* 20 * * *", "* 21 * * *"] },
   // Editors sign in to 內容管理 with Google (allow-list in cms_editors). "off" hides it.
   "vars": { "GOOGLE_LOGIN": "on" },

@@ -55,6 +55,7 @@ python scripts/check-doc-layout.py https://localhost:8787
 python scripts/check-ui-controls.py https://localhost:8787
 python scripts/check-walks.py https://localhost:8787
 python scripts/check-songs.py https://localhost:8787   # 詩歌庫；要先清空本機 D1 並匯入假資料（見腳本說明）
+python scripts/check-library.py https://localhost:8787 # 講道、週刊及月訊上載；要先清空本機 D1 並匯入假資料（見腳本說明）
 python scripts/check-preview.py https://localhost:8787
 ```
 
@@ -97,19 +98,19 @@ CI 會在 push／pull request 驗證程式、測試及公開檔案檢查。`AUTO
 
 公開內容按 2026-10-27 原站盤點搬入，沒有原站或 Wix 圖片服務的載入依賴。2011 年文件及 2023 年疫情通告清楚標明歷史性質；現行條款、價格、人事與聚會安排仍需教會確認。活動圖片原頁沒有日期或名稱，沒有補造活動。
 
-聯絡表格只驗證欄位，不送出。講道集在登入後嵌入原 Google 表格，可選年份並另開 Google；週刊、月訊及相片索引提供原入口。週刊／月訊仍需獲授權的 Google 帳戶；相片索引中的舊相簿連結已失效，原檔待整理。沒有複製內部文件或錄音，也沒有更改 Google 分享設定。Wix 和正式 DNS 未改動。
+聯絡表格只驗證欄位，不送出。講道、週刊及月訊在登入後閱讀和收聽（見「講道、週刊及月訊」）；未加入網站的舊週刊、月訊及相片索引提供原入口，需獲授權的 Google 帳戶。相片索引中的舊相簿連結已失效，原檔待整理。Wix 和正式 DNS 未改動。
 
 第三方元件授權見 `public/assets/*LICENSE*` 和站內「元件來源」。教會照片、文件及文字不包含在第三方套件的 MIT 授權內。
 
 ## Google 肢體資源設定
 
-原來源 URL 只存於 Worker 的 `MEMBER_RESOURCES` secret，不寫進公開 repo、HTML 或前端程式。`GET /api/member-resources` 在驗證可撤銷 session 後提供資料，所有回應均 `no-store`；匿名／已登出 session 回 401，設定缺少或不符格式回 503。只有受保護的肢體 HTML 允許嵌入 `docs.google.com`；其他頁面仍禁止 iframe。
+原來源 URL 只存於 Worker 的 `MEMBER_RESOURCES` secret，不寫進公開 repo、HTML 或前端程式。`GET /api/member-resources` 在驗證可撤銷 session 後提供資料，所有回應均 `no-store`；匿名／已登出 session 回 401，設定缺少或不符格式回 503。頁面用當中的 `weekly`、`monthly` 和 `photos` 作舊資料的入口；`sermons`（原講道集表格）自講道移到網站後不再顯示，但格式檢查仍然需要。
 
-secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `weekly: {url}`、`monthly: {url}`、`photos: {url}`。入口只接受 HTTPS 的 `docs.google.com`／`drive.google.com`，iframe 只接受已發佈的 Google Sheets URL。原站提供的來源已配置；Google 的 resource key 會保留。新環境可在 Cloudflare Worker → Settings → Variables and Secrets 加入此 secret，或使用 `wrangler secret put MEMBER_RESOURCES` 的私密輸入。請勿把實際來源貼進 issue 或提交 `.dev.vars`。
+secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `weekly: {url}`、`monthly: {url}`、`photos: {url}`。入口只接受 HTTPS 的 `docs.google.com`／`drive.google.com`。原站提供的來源已配置；Google 的 resource key 會保留。新環境可在 Cloudflare Worker → Settings → Variables and Secrets 加入此 secret，或使用 `wrangler secret put MEMBER_RESOURCES` 的私密輸入。請勿把實際來源貼進 issue 或提交 `.dev.vars`。
 
-站內登入只保護這個網站提供的入口；已取得的 Google URL 是否能直接開啟，仍取決於 Google 原有分享設定。嵌入不是媒體備份，也不保證舊連結或錄音仍可播放。手機可在表格內左右滑動，或另開 Google 閱讀。
+站內登入只保護這個網站提供的入口；已取得的 Google URL 是否能直接開啟，仍取決於 Google 原有分享設定。
 
-`check-resources.py` 的第三方 Google iframe 一律驗證 TLS。本機開發的憑證例外只用於固定本機 origin 的獨立傳輸；輸入密碼的 API 請求不跟隨轉址。腳本檢查匿名／登出重放、實際表格、年份切換、失敗重試和三種畫面尺寸；證據留在忽略版本控制的 `evidence/resources/`。
+`check-resources.py` 只讀不寫，本機和正式網站都可以用：檢查未登入和登出後讀不到資料、各分頁與 API 相符、最新的 PDF 和錄音可以讀取、會友沒有修改功能、失敗後可重試，以及三種畫面尺寸。輸出只有數目，沒有名字和連結。
 
 ## 介面元件
 
@@ -133,6 +134,15 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 - 資料庫中斷時，公開網頁改用最後一份已發佈內容（存在 Durable Object，不經 D1），通告和橫額照常顯示；圖片只限 Cloudflare 仍有快取的。
 - 內建內容（時間表、同工、颱風安排）可用備份檔更新：`node scripts/cms-refresh.mjs <內容備份.json> && npm run build`。上線後不要退回 CMS 之前的版本；要退回時，選有 CMS 的上一個版本。
 - 測試：`scripts/cms.test.mjs`（`npm test`）及 `scripts/check-cms.py`（只限本機）。
+
+## 講道、週刊及月訊
+
+- 頁面 `/members/resources/`（`?tab=weekly`、`monthly`、`photos`），程式 `public/assets/library.js`；API `/api/library/*`，程式 `src/library.js`，欄位及檔案規則在 `src/library-core.js`。所有已登入的會友可以閱讀和收聽；內容管理的編輯者和網站管理員可以上載、修改和刪除，只由 `libraryAccess()` 決定。只有同工密碼不可以上載。
+- 資料在 D1（`migrations/0007_library.sql`：`library_items`、`library_versions`、`library_files`），檔案在教會 Drive「網站／週刊、月訊、講道錄音、講道講義／<年份>」，用詩歌庫的 Drive 連接。更換後舊檔移到「舊版」，刪除移到「已刪除」，都可以還原。網站按 Drive 檔案編號讀取，改名或移動不影響網站。
+- 上載分段進行，每段 2 MB（Workers 免費方案每次只有 10 毫秒運算時間），由 Google 的可續傳上載接收；中斷後再選同一個檔案會繼續。未儲存的上載在「網站／上載中」，兩日後清理。上限：PDF 20 MB，錄音（MP3、M4A）300 MB。
+- 錄音支援 `Range`，手機可以拖動。沒有下載按鈕，單獨開啟錄音網址會被拒絕，但不能完全防止別人錄下。「錄音只開放至」過後，會友看不到錄音和影片。講員不想外傳的，請用錄音檔，不要用 YouTube 連結。
+- 舊週刊和月訊：編輯者按「加入舊週刊」，在 Google 視窗選取 PDF，核對日期後加入；網站另存一份，原檔不變。
+- 每晚備份：與點名同一個排程，點名完成後把三個表分段備份到「網站／講道及資源備份／<日期時間>」，最後一分鐘整理檔案（`src/early-morning.js`）。Drive 內的 PDF 和錄音是唯一一份，備份只有資料，沒有檔案。還原（會取代目標資料庫的全部講道、週刊及月訊資料）：`node scripts/library-restore.mjs <資料夾> > /tmp/library-restore.sql`，先用 `--local` 試，再用 `--remote`。
 
 ## 歌詞 (詩歌庫)
 

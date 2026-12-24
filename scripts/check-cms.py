@@ -64,7 +64,7 @@ with sync_playwright() as p:
     jpg = base64.b64decode(m.evaluate('''()=>{const c=document.createElement('canvas');c.width=3000;c.height=2000;const g=c.getContext('2d');g.fillStyle='#1D4A37';g.fillRect(0,0,3000,2000);g.fillStyle='#fff';g.font='260px sans-serif';g.fillText('TEST POSTER',500,1050);return c.toDataURL('image/jpeg').split(',')[1]}'''))
     poster = Path(tempfile.mkdtemp()) / '海報.jpg'; poster.write_bytes(jpg)
 
-    m.goto(BASE + '/members/edit/'); expect(m.locator('.cms-tiles').first.locator('li')).to_have_count(8)
+    m.goto(BASE + '/members/edit/'); expect(m.locator('.cms-tiles').first.locator('li')).to_have_count(9)
     layout(m, 'tiles 390'); shot(m, 'tiles-390')
     d.goto(BASE + '/members/edit/'); expect(d.locator('h1')).to_have_text('內容管理'); layout(d, 'tiles 1440'); shot(d, 'tiles-1440')
     ok('tiles on phone and computer')

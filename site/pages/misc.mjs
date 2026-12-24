@@ -47,7 +47,7 @@ export function privacyPage() {
     </dl>` }) +
     sec({ id: 'google', label: 'Google 帳戶', body: `<dl class="facts credits reveal">
       ${row('同工登入', '獲授權更新網站的同工、執事及幹事如以 Google 帳戶登入，網站只會取得電郵地址和 Google 帳戶編號，用來核對身分，並記錄最後登入時間和內容修改記錄。')}
-      ${row('Google Drive', '詩歌庫的歌譜，以及編輯上載的圖片和 PDF，都存放在教會的 Google Drive。網站只可存取由網站建立，或由同工親自選取的檔案。')}
+      ${row('Google Drive', '詩歌庫的歌譜、講道錄音及講義、週刊、月訊，以及編輯上載的圖片和 PDF，都存放在教會的 Google Drive。講道錄音、週刊和月訊只供已登入肢體專區的人查閱。網站只可存取由網站建立，或由同工親自選取的檔案。')}
       ${row('不會用作', '從 Google 取得的資料不會出售、不會用於廣告，也不會用於上述以外的用途。')}
       ${row('撤回權限', `可隨時在 ${out('https://myaccount.google.com/connections', 'Google 帳戶的連結設定')} 移除本網站的權限，或請本堂把你從編輯名單移除。`)}
     </dl>` }) +
@@ -59,7 +59,7 @@ export function privacyPage() {
     sec({ id: 'english', label: 'English', body: `<div class="prose reveal" lang="en">
       <p>This is the website of Faith Hope Charity Evangelical Mission, Shau Kei Wan (信望愛福音會筲箕灣堂). Public pages need no login. The site has no advertising and no visitor analytics.</p>
       <p><b>Google sign-in.</b> When church staff, deacons or office staff who are authorised to update this website sign in with Google, the site receives only their email address and Google account ID. It uses them to check that the person is an authorised editor, and keeps the last sign-in time and a history of edits.</p>
-      <p><b>Google Drive.</b> Song sheets, and the pictures and PDFs that editors upload, are kept in the church’s Google Drive. The site can open only files that it created or that church staff picked for it.</p>
+      <p><b>Google Drive.</b> Song sheets, sermon recordings and handouts, weekly and monthly bulletins, and the pictures and PDFs that editors upload, are kept in the church’s Google Drive. Recordings and bulletins are open only to people signed in to the members’ area. The site can open only files that it created or that church staff picked for it.</p>
       <p>Data received from Google is not sold, not used for advertising, and not used for any other purpose. You can remove the site’s access at any time in your ${out('https://myaccount.google.com/connections', 'Google Account connections')}.</p>
       <p><b>Other data.</b> Fellowship attendance is kept under the short names used within each group and is not public. A backup is saved to the church’s Google Drive each night. Login cookies only keep you signed in. The site is hosted by Cloudflare, and fonts and some embedded content are loaded from Google; both receive connection data such as your IP address.</p>
       <p>To see, correct or delete your data, contact <a class="link" href="mailto:${CHURCH.email}">${CHURCH.email}</a> or <a class="link nw" href="tel:${CHURCH.tel}">${CHURCH.phone}</a>.</p>

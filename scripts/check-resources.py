@@ -1,95 +1,46 @@
-"""Read-only resource checks. Password/cookies/source URLs never enter evidence logs."""
-from pathlib import Path
-from urllib.parse import urljoin
-import getpass,json,sys,traceback,re
-from playwright.sync_api import sync_playwright,expect
-from browser_target import browser_target,same_origin
-BASE,LOCAL=browser_target(sys.argv[1] if len(sys.argv)>1 else 'https://localhost:8788')
-OUT=Path(__file__).resolve().parents[1]/'evidence/resources'
-OUT.mkdir(parents=True,exist_ok=True)
-password=getpass.getpass('Preview password (hidden): ')
-checks=[];step='start'
+"""Read-only check of 講道及資源 as a 會友, for a local or the live site. Passwords, cookies,
+names, titles and Google addresses never enter the output.
+
+usage: python3 scripts/check-resources.py https://localhost:8787
+Reads the member password hidden (getpass). Covers: nothing without login or after 登出; 講道,
+週刊 and 月訊 show what the API lists; the newest PDF and the start of the newest recording can
+be read; no editing for 會友; 相片集 and the church's own folders; reading again after a
+failure; no overflow at 320, 390 and 1440. Publishing and uploading: scripts/check-library.py.
+"""
+import getpass, sys, traceback
+from playwright.sync_api import sync_playwright, expect
+from browser_target import browser_target, browser_context
+
+BASE, LOCAL = browser_target(sys.argv[1] if len(sys.argv) > 1 else 'https://localhost:8787')
+password, step, errors, done = getpass.getpass('Member password (hidden): '), 'start', [], {}
+PAGE, PRIVATE = BASE + '/members/resources/', ['/api/member-resources', '/api/library/list?type=sermon', '/api/library/list?type=weekly', '/api/library/list?type=monthly']
 try:
- with sync_playwright() as p:
-  api=p.request.new_context(ignore_https_errors=LOCAL)
-  assert api.get(BASE+'/api/member-resources',max_redirects=0).status==401
-  step='login'
-  login=api.post(BASE+'/api/login',max_redirects=0,headers={'Origin':BASE},data={'password':password});password=None
-  assert login.status==200
-  cookies=api.storage_state()['cookies']
-  token=login.headers['set-cookie'].split(';',1)[0]
-  r=api.get(BASE+'/api/member-resources',max_redirects=0)
-  assert r.status==200 and r.headers['cache-control']=='no-store'
-  sources=r.json();assert len(sources['sermons']['tabs'])==16
-  b=p.chromium.launch()
-  for width,height in [(390,844),(320,740),(1440,1000)]:
-   step='browser-'+str(width)
-   # Browser always validates third-party TLS. Only exact local-origin requests
-   # use a separate local transport with self-signed development TLS enabled.
-   ctx=b.new_context(viewport={'width':width,'height':height},service_workers='block')
-   ctx.add_cookies(cookies)
-   if LOCAL:
-    transport=p.request.new_context(ignore_https_errors=True)
-    def local_request(route):
-     if not same_origin(route.request.url,BASE):return route.continue_()
-     response=transport.fetch(route.request.url,method=route.request.method,headers=route.request.all_headers(),data=route.request.post_data_buffer,max_redirects=0)
-     location=response.headers.get('location')
-     if 300<=response.status<400 and location and not same_origin(urljoin(route.request.url,location),BASE):return route.abort()
-     route.fulfill(response=response)
-    ctx.route('**/*',local_request)
-   page=ctx.new_page();page.set_default_timeout(20000)
-   errors=[];google_errors=[]
-   def on_error(error):
-    if str(error)=='DOCS_timing is not defined' and 'https://docs.google.com/spreadsheets/' in error.stack:
-     google_errors.append('Google published Sheet: DOCS_timing is not defined')
-    else:errors.append(re.sub(r'https?://[^\s)]+','[URL]',str(error)))
-   page.on('pageerror',on_error)
-   page.goto(BASE+'/members/resources/',wait_until='domcontentloaded')
-   expect(page.locator('#sermon-year')).to_be_visible()
-   assert page.locator('#sermon-year option').count()==17
-   assert page.locator('#sermon-frame').get_attribute('src')==sources['sermons']['embedUrl']
-   assert 'frame-src https://docs.google.com' in api.get(BASE+'/members/',max_redirects=0).headers['content-security-policy']
-   for _ in range(30):
-    if any('日期' in f.locator('body').inner_text(timeout=2000) for f in page.frames[1:] if 'docs.google.com' in f.url):break
-    page.wait_for_timeout(500)
-   else:
-    page.screenshot(path=str(OUT/'frame-failure.png'),full_page=True)
-    print('Frame diagnostic:',[(f.url.split('/')[2] if f.url.startswith('https://') else 'local',len(f.locator('body').inner_text(timeout=2000))) for f in page.frames])
-    raise AssertionError('Google frame did not show rows')
-   page.locator('#sermon-year').select_option(label='2025')
-   expected=next(t['url'] for t in sources['sermons']['tabs'] if t['label']=='2025')
-   expect(page.locator('#sermon-frame')).to_have_attribute('src',expected)
-   expect(page.frame_locator('#sermon-frame').locator('body')).to_contain_text('2025/',timeout=30000)
-   page.locator('#sermon-year').select_option('all')
-   expect(page.frame_locator('#sermon-frame').locator('body')).to_contain_text('講座',timeout=30000)
-   expect(page.frame_locator('#sermon-frame').frame_locator('iframe').locator('body')).to_contain_text('2026/',timeout=30000)
-   for key in ['weekly','monthly','photos']:
-    a=page.locator('.resource-entry a')
-    assert sources[key]['url'] in a.evaluate_all('(els)=>els.map(e=>e.href)')
-   assert page.locator('.resource-entry a[target="_blank"][rel="noopener noreferrer"]').count()==3
-   assert not page.evaluate('document.documentElement.scrollWidth>innerWidth+1')
-   page.screenshot(path=str(OUT/f'resources-{width}.png'),full_page=True)
-   if width==390:
-    def unavailable(route):route.fulfill(status=503,content_type='application/json',body='{"error":"resources_unavailable"}')
-    page.route('**/api/member-resources',unavailable)
-    page.reload();expect(page.locator('#retry-resources')).to_be_visible()
-    assert page.locator('#sermon-frame').count()==0
-    page.unroute('**/api/member-resources',unavailable)
-    page.locator('#retry-resources').click();expect(page.locator('#sermon-frame')).to_be_visible()
-   if errors:print('Browser errors:',errors)
-   assert not errors
-   checks.append({'viewport':[width,height],'embeddedRowsVisible':True,'yearSwitch':True,'noOuterOverflow':True,'pageErrors':errors,'knownGoogleErrors':google_errors})
-   ctx.close()
-   if LOCAL:transport.dispose()
-  step='logout-replay'
-  assert api.post(BASE+'/api/logout',headers={'Origin':BASE},max_redirects=0).status==200
-  assert api.get(BASE+'/api/member-resources',max_redirects=0).status==401
-  assert api.get(BASE+'/api/member-resources',headers={'Cookie':token},max_redirects=0).status==401
-  token=None;cookies.clear();sources=None
-  b.close();api.dispose()
- result={'base':BASE,'checks':checks,'unavailableRetry':True,'anonymousAndRevokedDenied':True}
- (OUT/'checks.json').write_text(json.dumps(result,ensure_ascii=False,indent=2))
- print(json.dumps(result,ensure_ascii=False))
-except Exception as error:
- print('Resource check failed at '+step+': '+type(error).__name__+'; line '+str(traceback.extract_tb(error.__traceback__)[-1].lineno)+' (request details withheld)')
- raise SystemExit(1)
+    with sync_playwright() as p:
+        b = p.chromium.launch(); c = browser_context(b, BASE, locale='zh-HK'); get = lambda path, **o: c.request.get(BASE + path, max_redirects=0, **o)
+        step = 'without login'; assert [get(u).status for u in PRIVATE] == [401] * 4
+        step = 'login'; assert c.request.post(BASE + '/api/login', headers={'Origin': BASE}, data={'password': password}, max_redirects=0).status == 200; password = None
+        step = 'lists'; replies = [get(u) for u in PRIVATE]; assert all(r.status == 200 and r.headers['cache-control'] == 'no-store' for r in replies)
+        folders, lists = replies[0].json(), {t: r.json() for t, r in zip(['sermon', 'weekly', 'monthly'], replies[1:])}
+        assert not any(d['can']['edit'] or 'backup' in d or any('old' in i or 'updated_by' in i for i in d['items']) for d in lists.values()), 'editor data sent to 會友'
+        assert get('/api/library/list?type=sermon&deleted=1').status == 403
+        files = [f for d in lists.values() for i in d['items'] for f in i['files']]
+        for slot, kind in [('pdf', 'application/pdf'), ('audio', 'audio/')]:
+            step = 'newest ' + slot; f = next((f for f in files if f['slot'] == slot), None); done[slot] = bool(f)
+            if f: r = get(f['url'], headers={'Range': 'bytes=0-15'} if slot == 'audio' else {}); assert r.status == (206 if slot == 'audio' else 200) and r.headers['content-type'].startswith(kind) and 'no-store' in r.headers['cache-control'] and len(r.body()) == (16 if slot == 'audio' else f['size'])
+        g = c.new_page(); g.set_default_timeout(20000); g.on('pageerror', lambda e: errors.append(type(e).__name__))
+        for width, height in [(390, 844), (320, 700), (1440, 1000)]:
+            g.set_viewport_size({'width': width, 'height': height})
+            for tab, d in lists.items():
+                step = f'{tab} at {width}'; g.goto(PAGE + ('' if tab == 'sermon' else '?tab=' + tab)); expect(g.locator('#lib-h')).to_be_visible()
+                expect(g.locator('.lib-sermon' if tab == 'sermon' else '.lib-issue, .lib-newest')).to_have_count(len(d['items'])); assert g.locator('.lib-tools').count() == 0
+                if tab != 'sermon': expect(g.locator('#lib-old a')).to_have_attribute('href', folders[tab]['url'])
+                assert not g.evaluate('document.documentElement.scrollWidth>innerWidth+1'), 'overflow'
+            step = f'photos at {width}'; g.goto(PAGE + '?tab=photos'); expect(g.locator('.resource-entry a')).to_have_attribute('href', folders['photos']['url']); assert g.locator('.resource-entry a').get_attribute('rel') == 'noopener noreferrer'
+        step = 'reading again after a failure'; fail = lambda route: route.fulfill(status=503, content_type='application/json', body='{"error":"unavailable"}')
+        g.route('**/api/library/list*', fail); g.goto(PAGE); expect(g.locator('#lib-retry')).to_be_visible(); g.unroute('**/api/library/list*', fail); g.locator('#lib-retry').click(); expect(g.locator('#lib-h')).to_be_visible()
+        step = 'page errors'; assert not errors, errors
+        step = 'after 登出'; cookie = '; '.join(f"{k['name']}={k['value']}" for k in c.cookies()); assert c.request.post(BASE + '/api/logout', headers={'Origin': BASE}, max_redirects=0).status == 200
+        assert [get(u).status for u in PRIVATE] == [401] * 4 and [get(u, headers={'Cookie': cookie}).status for u in PRIVATE] == [401] * 4; b.close()
+    print('passed:', {t: len(d['items']) for t, d in lists.items()}, 'read:', done)
+except Exception as e:
+    print(f'Failed at: {step} ({type(e).__name__}, line {traceback.extract_tb(e.__traceback__)[0].lineno}; details withheld)'); raise SystemExit(1)

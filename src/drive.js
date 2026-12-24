@@ -2,7 +2,8 @@
 //   folder(parent, name)  find or create a sub-folder → id
 //   upload(parent, name, mime, bytes) → {id, name, size}
 //   move(id, toParent, newName)   rename(id, name)   meta(id)   list(parent)   trash(id)
-//   read(id) → Response (the file bytes)   about() → {email}
+//   read(id, range) → Response (the file bytes)   about() → {email}   copy(id, parent, name)
+//   startUpload(parent, name, mime, size) → address, uploadPart(address, size, at, bytes): large files in parts
 // - Google: OAuth refresh token, scope drive.file (only files this website made or that
 //   someone picked with Google Picker). Worker secrets GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET;
 //   the refresh token comes from the admin's 「連接 Google Drive」 (stored in D1, AES-GCM
@@ -123,15 +124,32 @@ export function googleDrive(env, fetcher = globalThis.fetch) {
     },
     async upload(parent, name, mime, bytes) {
       // Resumable upload works for any size (multipart is meant for small files).
-      const start = await call(`${UPLOAD}/files?uploadType=resumable&fields=id,name,size`, { method: 'POST',
-        headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(bytes.byteLength) },
-        body: JSON.stringify({ name, parents: [parent] }) }, true);
-      const session = start.headers.get('Location');
-      if (!session?.startsWith('https://www.googleapis.com/')) throw new DriveError('drive_unavailable');
-      const r = await fetcher(session, { method: 'PUT', headers: { 'Content-Type': mime }, body: bytes });
+      const r = await fetcher(await this.startUpload(parent, name, mime, bytes.byteLength), { method: 'PUT', headers: { 'Content-Type': mime }, body: bytes });
       if (!r.ok) throw new DriveError('drive_unavailable');
       const f = await r.json();
       return { id: f.id, name: f.name, size: Number(f.size ?? bytes.byteLength) };
+    },
+    // Large files come in parts: one address for the whole upload (good for a week), then parts in order.
+    async startUpload(parent, name, mime, size) {
+      const start = await call(`${UPLOAD}/files?uploadType=resumable&fields=id,name,size`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+        body: JSON.stringify({ name, parents: [parent] }) }, true);
+      const session = start.headers.get('Location');
+      if (!session?.startsWith('https://www.googleapis.com/')) throw new DriveError('drive_unavailable');
+      return session;
+    },
+    // Sends bytes from position `at`; without bytes it only asks how far the upload is.
+    // → {sent} while unfinished, {sent, id} when Drive has the whole file.
+    async uploadPart(session, size, at = 0, bytes = null) {
+      const range = bytes ? `bytes ${at}-${at + bytes.byteLength - 1}/${size}` : `bytes */${size}`;
+      const r = await fetcher(session, { method: 'PUT', redirect: 'manual', headers: { 'Content-Range': range }, body: bytes || new Uint8Array(0) });
+      if (r.status === 308) return { sent: Number(/-(\d+)$/.exec(r.headers.get('Range') || '')?.[1] ?? -1) + 1 };
+      if (r.ok) return { sent: size, id: (await r.json()).id };
+      throw new DriveError(r.status === 404 || r.status === 410 ? 'upload_expired' : 'drive_unavailable', r.status === 404 || r.status === 410 ? 410 : 502);
+    },
+    async copy(id, parent, name) {
+      const f = await call(`${API}/files/${encodeURIComponent(id)}/copy?fields=id,name,size`, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ name, parents: [parent] }) });
+      return { id: f.id, name: f.name, size: Number(f.size || 0) };
     },
     async move(id, toParent, newName) {
       const { parents = [] } = await call(`${API}/files/${encodeURIComponent(id)}?fields=parents`);
@@ -151,7 +169,8 @@ export function googleDrive(env, fetcher = globalThis.fetch) {
       } while (pageToken);
       return out;
     },
-    read: id => call(`${API}/files/${encodeURIComponent(id)}?alt=media`, {}, true),
+    // range: a Range header (「bytes=0-99」), answered with 206; players need it to move about in a recording.
+    read: (id, range) => call(`${API}/files/${encodeURIComponent(id)}?alt=media`, range ? { headers: { Range: range } } : {}, true),
     async about() { return { email: (await call(`${API}/about?fields=user(emailAddress)`)).user?.emailAddress || null }; },
   };
 }
@@ -188,11 +207,25 @@ export function fakeDrive(db) {
     async trash(fid) { await row(fid); await db.prepare('DELETE FROM fake_drive_chunks WHERE id = ?').bind(fid).run(); await db.prepare('DELETE FROM fake_drive_files WHERE id = ?').bind(fid).run(); return { id: fid }; },
     async meta(fid) { const r = await row(fid); return { id: r.id, name: r.name, mimeType: r.mime, size: r.size, parents: [r.parent], trashed: false }; },
     async list(parent) { await setup(); return (await db.prepare('SELECT id, name, mime, size FROM fake_drive_files WHERE parent = ? ORDER BY name').bind(parent).all()).results.map(r => ({ id: r.id, name: r.name, mimeType: r.mime, size: r.size })); },
-    async read(fid) {
-      const r = await row(fid);
-      const parts = (await db.prepare('SELECT data FROM fake_drive_chunks WHERE id = ? ORDER BY seq').bind(fid).all()).results.map(x => unb64(x.data));
-      const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
-      return new Response(out, { headers: { 'Content-Type': r.mime, 'Content-Length': String(out.length) } });
+    async startUpload(parent, name, mime, size) { await setup(); return 'fake:' + await add(parent, name, mime, size); },
+    async uploadPart(session, size, at = 0, bytes = null) {
+      const fid = session.slice(5); await row(fid);
+      const have = async () => (await db.prepare('SELECT COALESCE(SUM(length(data) / 4 * 3 - (length(data) - length(rtrim(data, \'=\')))), 0) AS n FROM fake_drive_chunks WHERE id = ?').bind(fid).first()).n;
+      if (bytes && at === await have()) { const view = new Uint8Array(bytes); for (let i = 0; i < view.length; i += CHUNK) await db.prepare('INSERT INTO fake_drive_chunks (id, seq, data) VALUES (?, ?, ?)').bind(fid, (at + i) / CHUNK, b64(view.subarray(i, i + CHUNK))).run(); }
+      const sent = await have();
+      return sent === size ? { sent, id: fid } : { sent };
+    },
+    async copy(fid, parent, name) {
+      const r = await row(fid), to = await add(parent, name, r.mime, r.size);
+      await db.prepare('INSERT INTO fake_drive_chunks (id, seq, data) SELECT ?, seq, data FROM fake_drive_chunks WHERE id = ?').bind(to, fid).run();
+      return { id: to, name, size: r.size };
+    },
+    async read(fid, range) {
+      const r = await row(fid), m = /^bytes=(\d+)-(\d*)$/.exec(range || ''), from = m ? Number(m[1]) : 0, to = Math.min(m?.[2] ? Number(m[2]) : Infinity, r.size - 1);
+      const parts = (await db.prepare('SELECT data FROM fake_drive_chunks WHERE id = ? AND seq BETWEEN ? AND ? ORDER BY seq').bind(fid, Math.floor(from / CHUNK), Math.floor(to / CHUNK)).all()).results.map(x => unb64(x.data));
+      const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+      const skip = from % CHUNK, out = m ? all.subarray(skip, skip + to - from + 1) : all;
+      return new Response(out, { status: m ? 206 : 200, headers: { 'Content-Type': r.mime, 'Content-Length': String(out.length), ...(m ? { 'Content-Range': `bytes ${from}-${to}/${r.size}` } : {}) } });
     },
     async about() { return { email: 'fake-drive@localhost' }; },
   };

@@ -44,7 +44,7 @@ function home() {
     <li><b>緊急安排。</b>例如因颱風取消聚會：按「發出緊急通告」，填寫標題，核對橫額消失時間，再按「發佈」。</li></ol></details>
     ${S.backup && (S.backup.error || S.backup.late) ? `<p class="cms-warn"><b>內容備份需要處理</b>${esc(S.backup.error || '')}${S.backup.ok ? `上次成功：${when(S.backup.ok)}。` : '未有成功的備份。'}</p>` : ''}
     <p class="cms-bar"><a class="b danger" href="#/notice/urgent">發出緊急通告</a></p>
-    <ul class="cms-tiles">${Object.entries(S.types).map(tile).join('')}</ul>
+    <ul class="cms-tiles">${Object.entries(S.types).map(tile).join('')}<li><a href="/members/resources/"><b>講道、週刊及月訊</b><small>在「講道及資源」上載</small></a></li></ul>
     <h2>設定及紀錄</h2><ul class="cms-tiles small"><li><a href="#/home"><b>首頁消息次序</b><small>首頁現有 ${S.home.length} 項</small></a></li><li><a href="#/history"><b>修改紀錄</b><small>${S.unseen ? `<span class="badge hot">${S.unseen} 項新修改</span>` : '查看及還原'}</small></a></li>${S.can.admin ? '<li><a href="#/editors"><b>准許名單</b><small>誰可以用 Google 登入</small></a></li>' : ''}</ul>`);
 }
 

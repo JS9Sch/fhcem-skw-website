@@ -3,6 +3,7 @@
 import { memberResources } from './member-resources.js';
 import { attendanceApi } from './attendance.js';
 import { songsApi, googleApi } from './songs.js';
+import { libraryApi } from './library.js';
 import { updatesApi } from './updates.js';
 import { cmsApi, cmsAccess, cmsFile, withLive, unseenChanges } from './cms.js';
 import { googleLogin, googleLoginOn, loginButton } from './google-login.js';
@@ -66,6 +67,8 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
  // 詩歌庫 (same rule: methods, Origin for writes, then the 肢體專區 login) and its Google connection.
  if(path.startsWith('/api/songs/'))return songsApi(request,env,{waitUntil});
  if(path.startsWith('/api/google/'))return googleApi(request,env);
+ // 講道, 週刊 and 月訊: same rule; the editors of 內容管理 upload (src/library.js).
+ if(path.startsWith('/api/library/'))return libraryApi(request,env,{waitUntil});
  // 網站更新: same rule (methods, Origin for writes, then the 肢體專區 login; only 管理員 writes).
  if(path==='/api/updates')return updatesApi(request,env);
  // 內容管理: same rule; only the allow-list and 管理員 may use it.
@@ -128,7 +131,8 @@ export async function respond(request, env, files) {
  const memberPage = memberPagePath(new URL(request.url).pathname) && response.status === 200;
  // The 肢體專區 page (one document for every member view) also allows Google Picker for the
  // 詩歌庫: api.js from apis.google.com, the Picker iframe on docs.google.com / drive.google.com.
- // Public pages keep script-src 'self'; the only frame is a YouTube video in an event.
- response.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'" + (memberPage ? ' https://apis.google.com' : '') + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src " + (memberPage ? 'https://docs.google.com https://drive.google.com' : 'https://www.youtube-nocookie.com'));
+ // It also plays YouTube recordings of 講道. Public pages keep script-src 'self'; the only
+ // frame there is a YouTube video in an event.
+ response.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'" + (memberPage ? ' https://apis.google.com' : '') + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src " + (memberPage ? 'https://docs.google.com https://drive.google.com https://www.youtube-nocookie.com' : 'https://www.youtube-nocookie.com'));
  return response;
 }
