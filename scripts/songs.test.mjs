@@ -504,6 +504,10 @@ test('歌詞: 同工 add, edit and delete; 會友 only read; every wording is ke
   for (const [k, v, e] of [['label', '', 'invalid_label'], ['body', ' ', 'invalid_lyrics'], ['sequence', [''], 'invalid_sequence'], ['credits', [], 'invalid_credits'], ['note', '字'.repeat(301), 'invalid_note']])
     assert.equal((await staff('POST', 'lyrics', { ...body, label: '粵語', [k]: v })).data.error, e);
   assert.equal((await staff('POST', 'lyrics', { ...body, song: 999 })).status, 404);
+  assert.equal((await staff('POST', 'lyrics', { ...body, label: '名'.repeat(41) })).data.error, 'invalid_label');
+  const wide = (await staff('POST', 'lyrics', { ...body, label: '另一首歌（原曲　Song，檔案 806／304，節錄）', note: '「閃／閉」，請核對？' })).data.lyrics; // longer than 16, 全形標點 kept
+  assert.deepEqual([wide.label, wide.note], ['另一首歌（原曲 Song，檔案 806／304，節錄）', '「閃／閉」，請核對？']);
+  assert.equal((await staff('DELETE', 'lyrics', { id: wide.id, version: wide.version })).status, 200);
   assert.equal((await staff('POST', 'lyrics', { ...body, label: '長', body: '長'.repeat(8000) })).status, 201);
   const seen = (await member('GET', 'song?id=' + song)).data; assert.equal(seen.lyrics[0].sections.length, 2); assert.equal(seen.can.edit, false);
   assert.equal(seen.lyrics[0].note, '', '會友 do not get the 待核對 note');

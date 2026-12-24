@@ -127,6 +127,13 @@ export function disposition(type, name) {
 // Plain text the 同工 can edit: 「[主歌 Verse 1]」 starts a section, an empty line starts the next slide.
 export const MAX_LYRICS = 8000, CREDITS = ['words', 'music', 'arranger', 'translator', 'hymnal', 'hymnal_no', 'year', 'copyright'];
 const HEADING = /^\[([^\[\]]{1,40})\]$/, INFERRED = /\s*[（(]推斷[）)]$/;
+// Names and notes of 歌詞 are only shown, never matched, so full-width 標點（） stay as typed.
+export const MAX_LABEL = 40;
+export function cleanText(s, max) {
+  if (typeof s !== 'string') return '';
+  const t = s.normalize('NFC').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
+  return t.length > max ? null : t;
+}
 export function cleanLyrics(s) {
   if (typeof s !== 'string') return null;
   const t = s.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').split('\n').map(l => l.replace(/[ \u3000]+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();

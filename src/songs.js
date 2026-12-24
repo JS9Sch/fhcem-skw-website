@@ -4,7 +4,7 @@
 import { authenticated } from './auth.js';
 import { roleName } from './unit-access.js';
 import { openDrive, driveMode, storedConnection, saveConnection, refreshToken, accessGrant, consentUrl, exchangeCode, DriveError, FOLDER_MIME } from './drive.js';
-import { cleanTitle, cleanKey, cleanVersion, cleanTags, parseTags, folderName, sortSongs, searchSongs, searchForm, KINDS, ROOT_PATH, OLD_FOLDER, ORIGINALS_FOLDER, DELETED_FOLDER, fileName, oldName, deletedName, downloadName, disposition, MAX_UPLOAD, MAX_PHOTOS, isPdf, imageType, hasChinese, cleanLyrics, parseLyrics, lyricSearch, lyricForm, cleanSequence, cleanCredits } from './songs-core.js';
+import { cleanTitle, cleanKey, cleanVersion, cleanTags, parseTags, folderName, sortSongs, searchSongs, searchForm, KINDS, ROOT_PATH, OLD_FOLDER, ORIGINALS_FOLDER, DELETED_FOLDER, fileName, oldName, deletedName, downloadName, disposition, MAX_UPLOAD, MAX_PHOTOS, isPdf, imageType, hasChinese, cleanLyrics, cleanText, MAX_LABEL, parseLyrics, lyricSearch, lyricForm, cleanSequence, cleanCredits } from './songs-core.js';
 
 // ---- the one place that decides who may do what (trial period, decisions Q13) ----
 // Any signed-in 會友 may look and download; 同工 and 管理員 may upload, edit and delete;
@@ -92,7 +92,7 @@ async function getSong(ctx) {
 const lyricOut = l => ({ id: l.id, label: l.label, body: l.body, sections: parseLyrics(l.body), sequence: JSON.parse(l.sequence), credits: JSON.parse(l.credits), note: l.note, checked: !!l.checked, version: l.version, updated_at: l.updated_at, updated_role: l.updated_role });
 const lyricRow = (env, id) => Number.isSafeInteger(Number(id)) && Number(id) > 0 ? db(env).prepare("SELECT l.* FROM song_lyrics l JOIN songs s ON s.id = l.song_id WHERE l.id = ? AND l.state = 'active' AND s.state = 'active'").bind(Number(id)).first() : null;
 function lyricFields(body) {
-  const label = cleanTitle(body.label, 16), text = cleanLyrics(body.body), sequence = cleanSequence(body.sequence ?? []), credits = cleanCredits(body.credits ?? {}), note = cleanTitle(body.note, 300);
+  const label = cleanText(body.label, MAX_LABEL), text = cleanLyrics(body.body), sequence = cleanSequence(body.sequence ?? []), credits = cleanCredits(body.credits ?? {}), note = cleanText(body.note, 300);
   if (!label) fail(400, 'invalid_label');
   if (!text) fail(400, 'invalid_lyrics');
   if (!sequence) fail(400, 'invalid_sequence');
