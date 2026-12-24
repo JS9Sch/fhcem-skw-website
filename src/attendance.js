@@ -239,7 +239,10 @@ async function history(ctx) {
 
 async function listMembers(ctx) {
   const g = await allowedGroup(ctx, ctx.url.searchParams.get('group'), 'fellowship');
-  const rows = (await db(ctx.env).prepare('SELECT id, display_name AS name, status FROM members WHERE group_id = ? ORDER BY id').bind(g.id).all()).results;
+  // marks = how many roll-call records the person has; the page shows it before deleting.
+  const rows = (await db(ctx.env).prepare(`SELECT m.id, m.display_name AS name, m.status, COALESCE(a.n, 0) AS marks FROM members m
+    LEFT JOIN (SELECT member_id, COUNT(*) AS n FROM attendance WHERE meeting_id IN (SELECT id FROM meetings WHERE group_id = ?1) GROUP BY member_id) a ON a.member_id = m.id
+    WHERE m.group_id = ?1 ORDER BY m.id`).bind(g.id).all()).results;
   return [{ group: publicGroup(g, false), members: rows }];
 }
 async function nameTaken(env, groupId, name, exceptId = 0) {
@@ -265,6 +268,26 @@ async function editMember(ctx) {
   if (status === 'active' && await nameTaken(ctx.env, m.group_id, name, m.id)) fail(409, 'duplicate_name');
   const row = await db(ctx.env).prepare('UPDATE members SET display_name = ?, status = ?, updated_at = ?, updated_role = ? WHERE id = ? RETURNING id, display_name AS name, status').bind(name, status, iso(ctx.now), roleName(ctx.role), m.id).first();
   return [{ member: row }];
+}
+// DELETE members: removes the person and all their roll-call records for good, so past totals
+// can drop. Someone holding the group link may only delete a person without records (a name
+// added by mistake). `marks` is the number of records the user agreed to delete.
+async function deleteMember(ctx) {
+  const b = ctx.body, m = await db(ctx.env).prepare('SELECT * FROM members WHERE id = ?').bind(Number(b.id) || 0).first();
+  if (!m) fail(404, 'member_not_found');
+  await allowedGroup(ctx, m.group_id, 'fellowship');
+  const count = async () => (await db(ctx.env).prepare('SELECT COUNT(*) AS n FROM attendance WHERE member_id = ?').bind(m.id).first()).n;
+  const marks = await count();
+  if (marks && !isStaff(ctx.role)) fail(403, 'member_has_marks');
+  if (b.marks !== marks) fail(409, 'member_changed');
+  const statements = [];
+  if (marks) statements.push(
+    db(ctx.env).prepare('UPDATE meetings SET updated_at = ?, updated_role = ? WHERE id IN (SELECT meeting_id FROM attendance WHERE member_id = ?)').bind(iso(ctx.now), roleName(ctx.role), m.id),
+    db(ctx.env).prepare('DELETE FROM attendance WHERE member_id = ?').bind(m.id));
+  statements.push(db(ctx.env).prepare('DELETE FROM members WHERE id = ?').bind(m.id));
+  try { await db(ctx.env).batch(statements); }
+  catch (error) { if (await count() !== marks) fail(409, 'member_changed'); throw error; } // marked meanwhile: the foreign key stops the delete
+  return [{ deleted: m.id, marks }];
 }
 
 async function reportData(ctx) {
@@ -353,7 +376,7 @@ async function backupNow(ctx) {
 const ROUTES = {
   link: { POST: openLink }, forget: { POST: forgetLink }, me: { GET: me },
   meeting: { GET: getMeeting, PUT: putMeeting }, mark: { PUT: putMark }, history: { GET: history },
-  members: { GET: listMembers, POST: addMember, PATCH: editMember },
+  members: { GET: listMembers, POST: addMember, PATCH: editMember, DELETE: deleteMember },
   report: { GET: report }, 'report.csv': { GET: reportCsv }, stats: { GET: stats },
   links: { GET: showLink, POST: resetLink }, 'staff-password': { POST: setStaffPassword }, group: { PATCH: editGroup }, backup: { GET: backupState, POST: backupNow },
 };

@@ -444,6 +444,26 @@ test('roll call: edit, reschedule, cancel, extra meetings, report, stats', async
   assert.equal((await c.call('GET', 'meeting?group=paul')).body.scheduled_date, '2026-10-31');
 });
 
+test('deleting a person: records go too, totals drop, the link may only delete someone without records', async () => {
+  const env = await environment(), raw = env.ATT_DB.raw, admin = client(env), staff = client(env), member = client(env), phone = client(env), n = sql => raw.prepare(sql).get().n;
+  await admin.login(ADMIN_CODE); await admin.call('POST', 'staff-password', { password: 'STAFF-TEST-01' }); await staff.login('STAFF-TEST-01'); await member.login();
+  const { token } = (await staff.call('POST', 'links', { group: 'paul' })).body; await phone.call('POST', 'link', { token }, { cookies: phone.jar });
+  const add = async (name, group = 'paul') => (await staff.call('POST', 'members', { group, name })).body.member.id, a = await add('測試甲'), b = await add('測試乙'), c = await add('測試丙'), other = await add('測試丁', 'david');
+  const mark = (member, status, scheduled_date = '2026-10-31') => staff.call('PUT', 'mark', { group: 'paul', kind: 'regular', scheduled_date, member, status }), del = (who, id, marks) => who.call('DELETE', 'members', { id, marks });
+  await mark(a, 'present'); await mark(a, 'leave', '2026-10-24'); await mark(b, 'present');
+  assert.deepEqual((await phone.call('GET', 'members?group=paul')).body.members.map(m => m.marks), [2, 1, 0]);
+  assert.equal((await del(member, c, 0)).status, 403); assert.equal((await del(phone, other, 0)).body.error, 'forbidden');
+  assert.equal((await del(phone, a, 2)).body.error, 'member_has_marks'); assert.equal((await del(staff, a, 1)).body.error, 'member_changed'); assert.equal((await del(staff, a)).body.error, 'member_changed');
+  assert.equal(n('SELECT COUNT(*) AS n FROM members'), 4); assert.equal(n('SELECT COUNT(*) AS n FROM attendance'), 3);
+  assert.equal((await del(phone, c, 0)).status, 200);
+  await staff.call('PATCH', 'members', { id: a, status: 'left' }); assert.deepEqual((await del(staff, a, 2)).body, { deleted: a, marks: 2 });
+  assert.equal(n('SELECT COUNT(*) AS n FROM attendance'), 1); assert.equal(n('SELECT COUNT(*) AS n FROM meetings'), 2);
+  assert.equal((await staff.call('GET', 'history?group=paul')).body.items.find(x => x.scheduled_date === '2026-10-31').total, 1);
+  assert.deepEqual((await staff.call('GET', 'members?group=paul')).body.members, [{ id: b, name: '測試乙', status: 'active', marks: 1 }]);
+  assert.equal((await mark(a, 'present')).body.error, 'invalid_member', 'a tap still waiting on another phone is refused'); assert.equal((await del(staff, a, 0)).status, 404);
+  assert.ok(await add('測試甲') > other, 'ids are never used again'); assert.equal((await del(admin, b, 1)).status, 200);
+});
+
 test('每晚備份: a copy only after changes, no links or passwords in it, exact restore, who may see and start it', async () => {
   const env = { ...await environment(), SONGS_FAKE_DRIVE: '1' }, raw = env.ATT_DB.raw, admin = client(env), staff = client(env), member = client(env), phone = client(env);
   await admin.login(ADMIN_CODE); await admin.call('POST', 'staff-password', { password: 'STAFF-TEST-01' }); await staff.login('STAFF-TEST-01'); await member.login();
@@ -465,6 +485,7 @@ test('每晚備份: a copy only after changes, no links or passwords in it, exac
   await changed('mark', await mark(b, 'present')); await changed('mark cleared', await mark(b, null)); await changed('marked again', await mark(b, 'absent'));
   await changed('count', await staff.call('PUT', 'meeting', { ...where, new_friends: 3 })); await changed('mode', await staff.call('PATCH', 'group', { group: 'david', record_mode: 'count' }));
   await changed('left', await staff.call('PATCH', 'members', { id: b, status: 'left' }));
+  const extra = await staff.call('POST', 'members', { group: 'paul', name: '測試戊' }); assert.equal(await night(day++), true, 'added'); await changed('deleted', await staff.call('DELETE', 'members', { id: extra.body.member.id, marks: 0 }));
   assert.equal(await night(day++), false); await staff.call('POST', 'links', { group: 'david' }); assert.equal(await night(day++), false, 'links are not part of the copy');
 
   const [manifest, texts] = await load((await folders()).at(-1)), all = JSON.stringify([manifest, texts]);

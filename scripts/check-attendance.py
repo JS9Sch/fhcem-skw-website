@@ -231,6 +231,11 @@ try:
         if left.count():
             left.locator('[data-status-to="left"]').click()
         expect(lp.locator('.att-members.left .att-name', has_text=LEFT_NAME)).to_have_count(1)
+        def person(page, name): return page.locator('.att-members li').filter(has=page.locator('.att-name', has_text=re.compile('^' + name + '$')))
+        lp.fill('#att-member-name', '加錯了'); lp.click('#att-member-form button[type=submit]'); expect(person(lp, '加錯了')).to_have_count(1)
+        before = len(dialogs); person(lp, '加錯了').get_by_role('button', name='刪除').click()
+        expect(person(lp, '加錯了')).to_have_count(0); expect(lp.locator('#toast')).to_contain_text('已刪除「加錯了」')
+        assert len(dialogs) == before + 1, dialogs
         layout(lp, 'roster 390'); shot(lp, 'roster-390.png')
         checks.append('Roster through the link: add, duplicate refused, rename, mark left')
 
@@ -394,6 +399,16 @@ try:
             if w == 1440:
                 tab(lp); shot(lp, 'link-roll-1440.png')
         checks.append('320×740, 390×844, 1440×1000: link and 同工 views, no overflow, every button and tab ≥ 44px')
+
+        # 刪除 with roll-call records: 同工 only, after a warning with the number of records.
+        tab(lp, 'roster'); expect(person(lp, '測試甲')).to_have_count(1); expect(person(lp, '測試甲').get_by_role('button', name='刪除')).to_have_count(0); expect(person(lp, LEFT_NAME).get_by_role('button', name='刪除')).to_have_count(1)
+        tab(sp, 'roster', group='paul')
+        for w, h in [(320, 740), (390, 844), (1440, 1000)]:
+            sp.set_viewport_size({'width': w, 'height': h}); layout(sp, f'staff roster {w}'); shot(sp, f'roster-staff-{w}.png')
+        person(sp, '測試丁').get_by_role('button', name='刪除').click(); expect(person(sp, '測試丁')).to_have_count(0); expect(person(sp, '測試丙')).to_have_count(1)
+        assert re.search('永久刪除「測試丁」和 [1-9]\\d* 次點名紀錄', dialogs[-1]), dialogs[-1]
+        tab(lp, date='2026-10-03'); expect(lp.locator('.att-row')).to_have_count(4)
+        checks.append('刪除: the link deletes only a name without records; 同工 delete anyone after a warning, past meetings updated')
 
         # 每晚備份 (needs SONGS_FAKE_DRIVE=1): 同工 see the status, the admin can start one.
         tab(sp, 'settings'); expect(sp.locator('#att-backup')).to_contain_text('上次檢查'); expect(sp.locator('#att-backup-now')).to_have_count(0)
