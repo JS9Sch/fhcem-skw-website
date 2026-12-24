@@ -441,7 +441,8 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .workspace .sl-songs{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:18px}
 .workspace .sl-song{margin:0}.workspace .sl-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-bottom:12px}.workspace .sl-head .att-h3{margin:0;flex:1 1 100%}.workspace .sl-head small{color:var(--ink-soft)}
 .workspace .sl-song summary,.workspace .sl-all summary{min-height:44px;display:list-item;padding:10px 0;font-weight:700;cursor:pointer}
-.workspace .sl-song>details{border-top:1px solid var(--tile-light);margin-top:12px}
+.workspace .sl-song>details{border-top:1px solid var(--tile-light);margin-top:12px}.workspace .sl-song summary small{display:inline-block;max-width:calc(100% - 12em);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-weight:400;color:var(--ink-soft);margin-left:10px}
+.workspace .status-select.sl-kinds{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 12px}.workspace .status-select.sl-kinds button{margin:0;border-radius:3px;flex:none;min-width:0;padding-inline:12px;white-space:nowrap}
 .workspace .sl-bgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-bottom:12px}
 .workspace .sl-bg{font:inherit;font-size:14px;color:var(--ink);background:#fff;border:1.5px solid var(--tile);border-radius:3px;padding:4px 4px 6px;min-height:44px;cursor:pointer}
 .workspace .sl-bg span{display:block;aspect-ratio:16/9;background:var(--tile-light) center/cover;margin-bottom:4px}
@@ -456,11 +457,20 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .workspace .sl-songs-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px}
 .workspace #sl-view{margin-top:14px}.workspace #sl-pages{margin-top:8px}
 .workspace .sl-page{position:relative;text-align:left;container-type:inline-size;aspect-ratio:16/9;background:#000 center/cover;overflow:hidden}
-.workspace .sl-page p{position:absolute;margin:0;line-height:1.33;font-family:'Microsoft JhengHei','PingFang HK',var(--hei);overflow-wrap:anywhere;letter-spacing:0;color:inherit}
-.workspace .sl-page .sl-words{font-weight:700}.workspace .sl-page .sl-foot,.workspace .sl-page .sl-count{font-size:1.4583cqw!important;display:flex;flex-direction:column;justify-content:flex-end}.workspace .sl-page .sl-count{text-align:right}
+.workspace .sl-page p{position:absolute;margin:0;line-height:1.33;text-rendering:geometricPrecision;font-family:'Microsoft JhengHei','PingFang HK',var(--hei);overflow-wrap:anywhere;letter-spacing:0;color:inherit}
+.workspace .sl-page .sl-words{font-weight:700}.workspace .sl-page .sl-foot,.workspace .sl-page .sl-count{display:flex;flex-direction:column;justify-content:flex-end}.workspace .sl-page .sl-count{text-align:right}
+/* A frame round the letters of each box that can be dragged, with 44 px to hold where they are small; a dark and a light
+   line, to be seen on any picture. A mouse sees it on hover; a finger, after holding for a moment (.held). */
+.workspace .sl-stage{position:relative;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.workspace .sl-frame{position:absolute;margin:0;padding:0;border:0;border-radius:0;background:none;cursor:move;outline:0 dashed #fff;outline-offset:3px;-webkit-tap-highlight-color:transparent}
+.workspace .sl-frame::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+.workspace .held .sl-frame,.workspace .sl-frame:hover{outline-width:1.5px;box-shadow:0 0 0 6px rgba(0,0,0,.4)}
+.workspace .sl-stage .sl-frame.held,.workspace .sl-stage .sl-frame:focus-visible{outline:2.5px solid var(--red);box-shadow:0 0 0 7px #fff}
+.workspace .sl-stage.mid-x::before,.workspace .sl-stage.mid-y::after{content:"";position:absolute;z-index:1;background:var(--red);box-shadow:0 0 0 1px #fff;pointer-events:none}.workspace .sl-stage.mid-x::before{left:calc(50% - 1px);width:2px;top:0;bottom:0}.workspace .sl-stage.mid-y::after{top:calc(50% - 1px);height:2px;left:0;right:0}
+.workspace #sl-view .att-help{margin:0 0 12px}.workspace #sl-view>.att-actions{margin:0 0 14px}.workspace .sl-touch{display:none}@media(any-pointer:coarse){.workspace .sl-touch{display:inline}}
 .workspace .sl-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}.workspace .sl-nav p{margin:0;text-align:center;font-size:14px;min-width:0}.workspace .sl-nav small{display:block;color:var(--ink-soft)}.workspace .sl-nav .att-btn{flex:none;padding:8px 12px}
 .workspace .sl-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:16px}
 .workspace .sl-thumbs button{padding:0;border:0;background:none;cursor:pointer;font:inherit}.workspace .sl-thumbs [aria-current]{outline:3px solid var(--red);outline-offset:1px}
-.workspace .sl-set{display:grid;gap:14px;margin:18px 0 4px}.workspace .sl-set input[type=range]{width:100%;min-height:44px;accent-color:var(--red);border:0;padding:0}
+.workspace .sl-set{display:grid;gap:14px;margin:18px 0 4px}.workspace .sl-set .att-h3{margin:6px 0 -4px}.workspace .sl-sizes{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px}.workspace .sl-sizes .att-pick{min-width:0}
 .workspace .sl-dialog{border:0;border-top:4px solid var(--red);border-radius:3px;padding:24px;max-width:min(520px,calc(100vw - 32px));color:var(--ink);line-height:1.8}.workspace .sl-dialog::backdrop{background:rgba(26,25,24,.6)}.workspace .sl-dialog ul{margin:6px 0;padding-left:1.4em}
 @media(min-width:1100px){.workspace #sl-jump{display:none}.workspace .sl-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}.workspace .sl-side{position:sticky;top:16px;margin:0;max-height:calc(100vh - 32px);overflow:auto}}

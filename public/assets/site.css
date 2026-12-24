@@ -609,6 +609,7 @@ main > .edit-link{padding:0 var(--gutter)}
 .past summary{cursor:pointer;min-height:48px;display:flex;align-items:center;font-weight:700;color:var(--ink-soft)}
 .past summary::before{content:"＋";margin-right:8px;color:var(--red)}
 .past[open] summary::before{content:"－"}
+.lead + .past{margin-top:20px}
 .login-alt{border-top:1px solid var(--tile-light);padding-top:16px;display:grid;gap:10px}
 .btn-plain{display:flex;justify-content:center;align-items:center;min-height:48px;border:1.5px solid var(--ink);border-radius:3px;font-weight:700;text-decoration:none}
 .btn-plain:hover{background:var(--ink);color:var(--plaster)}

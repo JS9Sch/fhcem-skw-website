@@ -1,10 +1,15 @@
 // 詩歌簡報: how 歌詞 become slides, the built-in backgrounds and the PPTX file. No lyrics are kept here.
 // Used by /members/app.js (window.slidesCore) and by scripts/slides.test.mjs.
-// 微軟正黑體 lines are 1.33 × their size apart: four lines of 66 pt fill BOX.
+// 微軟正黑體 lines are 1.33 × their size apart: four lines of 72 pt fill BOX, four of 20 pt fill FOOT.
 // Sizes are points on a 16:9 PowerPoint slide of 960 × 540 pt (13.333 × 7.5 inches).
 globalThis.slidesCore = (() => {
-const LINES = 4, MIN_SIZE = 32, FONT = 'Microsoft JhengHei'; // 微軟正黑體
-const BOX = { x: 43, y: 38, w: 874, h: 366 }, FOOT = { x: 43, y: 414, w: 770, h: 104, size: 14 }, COUNT = { x: 817, y: 490, w: 100, h: 28, size: 14 };
+const LINES = 4, LINE = 1.33, FONT = 'Microsoft JhengHei'; // 微軟正黑體
+const BOX = { x: 43, y: 26, w: 874, h: 385 }, FOOT = { x: 43, y: 411, w: 770, h: 107 }, COUNT = { x: 817, y: 490, w: 100, h: 28 };
+// Sizes from PowerPoint's own 字型大小 list, for the words and for the credits. The first of each is not
+// offered: only words or credits that are too long for the others get it.
+const SIZES = [32, 36, 40, 44, 48, 54, 60, 66, 72], SMALL = [12, 14, 16, 18, 20], USUAL = { size: 60, small: 18 };
+const listed = (list, most) => list.filter(n => n <= most).at(-1) || list[0];
+const SLIDE = { w: 960, h: 540 }, EDGE = 14; // the text never comes nearer to the edge of the slide than EDGE
 
 // ---- text → slides ----
 // Width of a line in em: Chinese characters and full-width marks 1, the rest about half.
@@ -24,11 +29,14 @@ function blocksOf(lyric) {
   const sung = lyric.sequence.flatMap(name => lyric.sections.filter(s => s.name === name));
   return (sung.length ? sung : lyric.sections).filter(s => s.slides.length).map(s => ({ name: s.name, text: sectionText(s) }));
 }
-// One size for the whole song: as asked, or smaller when its longest line would not fit on one line.
+// One size for the whole song: as asked, or the next one in the list with which its longest line fits on one line.
 function sizeFor(pages, size) {
   const longest = Math.max(1, ...pages.flat().map(width));
-  return Math.max(MIN_SIZE, Math.min(size, Math.floor(BOX.w / longest)));
+  return listed(SIZES, Math.min(size, BOX.w / longest));
 }
+// The credits likewise: as asked, or smaller until all of them fit in FOOT.
+const footHeight = (foot, size) => foot.reduce((n, l) => n + Math.ceil(width(l) * size / FOOT.w), 0) * size * LINE;
+const smallFor = (foot, size) => SMALL.filter(n => n <= size && footHeight(foot, n) <= FOOT.h).at(-1) || SMALL[0];
 const LANGUAGES = ['國語', '粵語'];
 function footer(title, label, c) {
   const book = [c.hymnal, c.hymnal_no].filter(Boolean).join('，'), who = c.words && c.words === c.music ? [`曲、詞：${c.words}`] : [c.music && `曲：${c.music}`, c.words && `詞：${c.words}`];
@@ -36,12 +44,40 @@ function footer(title, label, c) {
   return [`《${title}》${LANGUAGES.includes(label) ? `［${label}］` : ''}`, book && `詩集：${book}`, [...who, c.translator && `譯：${c.translator}`].filter(Boolean).join('　'),
     own && (/版權|copyright|©|公有領域|public domain/i.test(own) ? own : `版權：${own}`)].filter(Boolean);
 }
+// Where the three text boxes of a song stand, in points; the same on all of its slides. need: the most room its text
+// takes (needOf); moved: how far the maker moved each box from its usual place, {words, foot, count} → [right, down].
+// Each box is {x, y, w, h} as in PowerPoint, and `text` in it is where the letters are. The letters never leave the
+// slide, however far a box is moved and however long the words become later.
+const between = (least, n, most) => Math.max(least, Math.min(n, Math.max(least, most)));
+function needOf(pages, size, foot, small) {
+  return { w: Math.min(BOX.w, Math.max(1, ...pages.flat().map(width)) * size), h: Math.max(1, ...pages.map(p => p.length)) * size * LINE,
+    fw: Math.min(FOOT.w, Math.max(1, ...foot.map(width)) * small), fh: Math.max(small * LINE, footHeight(foot, small)), cw: small * 3.4, ch: small * LINE };
+}
+function boxesOf(need, align, moved = {}) {
+  const [wx, wy] = moved.words || [0, 0], [fx, fy] = moved.foot || [0, 0], [cx, cy] = moved.count || [0, 0], right = SLIDE.w - EDGE, low = SLIDE.h - EDGE, half = need.w / 2;
+  // The words hang from the top of their box, which ends where the credits begin when there is room for that.
+  const y = between(EDGE, BOX.y + wy, low - need.h), h = (y + need.h + 1 <= FOOT.y ? FOOT.y : low) - y, middle = align === 'center';
+  const x = middle ? between(EDGE, SLIDE.w / 2 + wx - half, right - need.w) : between(EDGE, BOX.x + wx, right - need.w), w = middle ? 2 * Math.min(BOX.w / 2, x + half, SLIDE.w - x - half) : Math.min(BOX.w, SLIDE.w - x);
+  // The credits and the number stand on the bottom of theirs.
+  const fl = between(EDGE, FOOT.x + fx, right - need.fw), fb = between(EDGE + need.fh, FOOT.y + FOOT.h + fy, low), fh = Math.min(fb, Math.max(FOOT.h, need.fh));
+  const cr = between(EDGE + need.cw, COUNT.x + COUNT.w + cx, right), cb = between(EDGE + need.ch, COUNT.y + COUNT.h + cy, low), cw = Math.min(cr, COUNT.w), ch = Math.min(cb, COUNT.h);
+  return { words: { x: middle ? x + half - w / 2 : x, y, w, h, text: { x, y, w: need.w, h: need.h } },
+    foot: { x: fl, y: fb - fh, w: Math.min(FOOT.w, SLIDE.w - fl), h: fh, text: { x: fl, y: fb - need.fh, w: need.fw, h: need.fh } },
+    count: { x: cr - cw, y: cb - ch, w: cw, h: ch, text: { x: cr - need.cw, y: cb - need.ch, w: need.cw, h: need.ch } } };
+}
 // Every slide of the deck, in order; at = its place in the deck, n of `of` = its place in the song.
-// item: {title, label, credits, blocks, bg, shade}.
-function deckOf(items, size) {
+// Another alignment: words that were moved sideways stay where they are, as in PowerPoint, and only their lines are set
+// differently; words that were not go to the usual place for the new alignment. Returns the new `moved`.
+function realign(need, from, to, moved = {}) {
+  const [x, y] = moved.words || []; return x ? { ...moved, words: [Math.round(boxesOf(need, from, moved).words.text.x - boxesOf(need, to).words.text.x), y] } : moved;
+}
+// deck: what holds for the whole deck, {size, small, align, moved}; an item may have a size, align or moved of its own.
+// item: {title, label, credits, blocks, bg, shade, …}.
+function deckOf(items, deck = {}) {
   return items.flatMap((item, song) => {
-    const pages = item.blocks.flatMap((b, block) => pagesOf(b.text).map(lines => ({ block, name: b.name, lines }))), title = item.title, fit = sizeFor(pages.map(p => p.lines), size), foot = footer(item.title, item.label, item.credits);
-    return pages.map((p, i) => ({ ...p, song, title, size: fit, foot, n: i + 1, of: pages.length }));
+    const pages = item.blocks.flatMap((b, block) => pagesOf(b.text).map(lines => ({ block, name: b.name, lines }))), title = item.title, lines = pages.map(p => p.lines), foot = footer(item.title, item.label, item.credits);
+    const size = sizeFor(lines, item.size || deck.size || USUAL.size), small = smallFor(foot, deck.small || USUAL.small), align = item.align || deck.align || 'left', need = needOf(lines, size, foot, small), boxes = boxesOf(need, align, item.moved || deck.moved);
+    return pages.map((p, i) => ({ ...p, song, title, size, foot, small, align, need, boxes, n: i + 1, of: pages.length }));
   }).map((p, i) => ({ ...p, at: i + 1 }));
 }
 
@@ -61,7 +97,46 @@ const BACKGROUNDS = [
   { id: 'black', name: '純黑', solid: '000000', draw(g, w, h) { g.fillStyle = '#000000'; g.fillRect(0, 0, w, h); } },
   { id: 'paper', name: '米白', draw(g, w, h) { sky(g, w, h, [[0, '#F7F3EA'], [1, '#EBE3D3']]); glow(g, w, h, 0.9, 0.95, 0.5, 'rgba(214,190,150,.35)'); } },
 ];
-const SHADES = [['淺', 0.3], ['中', 0.5], ['深', 0.65], ['不調暗', 0]]; // how much a chosen photo is darkened behind white words
+// Photos that anyone may use: CC0, no copyright kept. Authors and sources: site/data/credits.mjs, shown on /credits/.
+// Files: /assets/slides/<id>.jpg (1920 × 1080) and /assets/slides/small/<id>.jpg. shade: how dark it is to begin with.
+const PHOTOS = [ // the first one is what a new deck begins with
+  { id: 'starry-morning', name: '清晨星空', group: '天空', shade: 3 },
+  { id: 'blue-sky', name: '藍天白雲', group: '天空', shade: 0 },
+  { id: 'above-clouds', name: '雲上晨光', group: '天空', shade: 0 },
+  { id: 'sea-of-clouds', name: '雲海晚霞', group: '天空', shade: 0 },
+  { id: 'light-in-clouds', name: '雲間透光', group: '天空', shade: 0 },
+  { id: 'milky-way', name: '銀河', group: '天空', shade: 3 },
+  { id: 'dusk', name: '暮色', group: '天空', shade: 3 },
+  { id: 'ridges', name: '群山', group: '山水', shade: 0 },
+  { id: 'misty-valley', name: '霧中山谷', group: '山水', shade: 0 },
+  { id: 'peak', name: '雲中山峰', group: '山水', shade: 0 },
+  { id: 'snow', name: '雪山', group: '山水', shade: 0 },
+  { id: 'mountain-lake', name: '山湖', group: '山水', shade: 0 },
+  { id: 'golden-sea', name: '海上金光', group: '山水', shade: 0 },
+  { id: 'purple-water', name: '水邊紫霞', group: '山水', shade: 0 },
+  { id: 'waves', name: '海浪', group: '山水', shade: 0 },
+  { id: 'ripples', name: '水波', group: '山水', shade: 0 },
+  { id: 'tree', name: '田中大樹', group: '田野及森林', shade: 0 },
+  { id: 'field', name: '田野夕陽', group: '田野及森林', shade: 0 },
+  { id: 'wheat', name: '麥穗', group: '田野及森林', shade: 0 },
+  { id: 'daisies', name: '雛菊', group: '田野及森林', shade: 0 },
+  { id: 'purple-flowers', name: '紫花', group: '田野及森林', shade: 0 },
+  { id: 'sheep', name: '母羊與小羊', group: '田野及森林', shade: 0 },
+  { id: 'forest-light', name: '林間陽光', group: '田野及森林', shade: 0 },
+  { id: 'autumn', name: '秋林', group: '田野及森林', shade: 3 },
+  { id: 'pines', name: '松林', group: '田野及森林', shade: 3 },
+  { id: 'cross-clouds', name: '雲彩十字架', group: '十字架及敬拜', shade: 0 },
+  { id: 'cross-mist', name: '晨霧十字架', group: '十字架及敬拜', shade: 0 },
+  { id: 'cross-night', name: '夜空十字架', group: '十字架及敬拜', shade: 3 },
+  { id: 'bible', name: '聖經', group: '十字架及敬拜', shade: 0 },
+  { id: 'lake-church', name: '湖畔教堂', group: '十字架及敬拜', shade: 3 },
+  { id: 'candle', name: '燭光', group: '十字架及敬拜', shade: 3 },
+  { id: 'worship', name: '舉手敬拜', group: '十字架及敬拜', shade: 3 },
+  { id: 'nativity', name: '聖誕馬槽', group: '十字架及敬拜', shade: 0 },
+  { id: 'lights', name: '點點燈光', group: '圖案及素色', shade: 0 },
+];
+const PLAIN = '圖案及素色'; // the group of BACKGROUNDS
+const SHADES = [['淺', 0.3], ['中', 0.5], ['深', 0.65], ['不調暗', 0]]; // how much a chosen photo is darkened behind white words: its 透明度 over black
 const cover = (g, w, h, image) => { const s = Math.max(w / image.width, h / image.height); g.drawImage(image, (w - image.width * s) / 2, (h - image.height * s) / 2, image.width * s, image.height * s); };
 
 // ---- colours for the words, suggested from the background behind them ----
@@ -97,12 +172,6 @@ function huesOf({ data }) {
   const smooth = bins.map((n, i) => n + 0.7 * (bins[(i + 1) % 36] + bins[(i + 35) % 36])), order = smooth.map((n, i) => [n, i * 10 + 5]).sort((a, b) => b[0] - a[0]), second = order.find(([n, h]) => n > order[0][0] * 0.3 && apart(h, order[0][1]) >= 50);
   return [order[0][1], ...(second ? [second[1]] : [])];
 }
-// Where the words of a song stand: as wide as its longest line and as high as its fullest slide; the credits and the number at the foot.
-function zonesOf(pages, align) {
-  const size = pages[0]?.size || 54, w = pages.length ? Math.min(BOX.w, Math.max(...pages.flatMap(p => p.lines.map(width))) * size) : BOX.w, h = pages.length ? Math.min(BOX.h, Math.max(...pages.map(p => p.lines.length)) * size * 1.33) : BOX.h;
-  const foot = pages[0]?.foot || [], fw = Math.min(FOOT.w, Math.max(10, ...foot.map(width)) * FOOT.size), fh = Math.min(FOOT.h, Math.max(1, foot.reduce((n, l) => n + Math.ceil(width(l) * FOOT.size / FOOT.w), 0)) * FOOT.size * 1.33);
-  return { words: [{ x: align === 'center' ? BOX.x + (BOX.w - w) / 2 : BOX.x, y: BOX.y, w, h }], foot: [{ x: FOOT.x, y: FOOT.y + FOOT.h - fh, w: fw, h: fh }, { x: COUNT.x + COUNT.w - 40, y: COUNT.y + 8, w: 40, h: 20 }] };
-}
 // Tones in a zone, sorted: as it is, and as a soft dark or light shadow round the letters leaves it.
 function tonesOf({ data }, zones) {
   const plain = [], dark = [], light = [];
@@ -118,8 +187,8 @@ function judge([plain, dark, light], hex, want, shadow = 'auto') {
   return { shadow: add, up, score: Math.min(got, 90) * (add ? 0.75 : 1) + mid, clear: got >= want.hard && mid >= want.mid };
 }
 // Everything a song needs: {ink, shadow, foot, footShadow, clear, inks: [{name, hex, shadow}]}. ink and shadow = the maker's own choice, if any.
-function coloursFor(grid, pages, { align = 'left', ink, shadow = 'auto' } = {}) {
-  const zones = zonesOf(pages, align), words = tonesOf(grid, zones.words), foot = tonesOf(grid, zones.foot), [h, h2] = huesOf(grid);
+function coloursFor(grid, pages, { ink, shadow = 'auto' } = {}) {
+  const at = pages[0]?.boxes, words = tonesOf(grid, [at?.words.text || BOX]), foot = tonesOf(grid, [at?.foot.text || FOOT, at?.count.text || COUNT]), [h, h2] = huesOf(grid);
   const light = (hue, c = 0.075) => ({ name: '淺' + hueName(hue), hex: hexOf(0.91, c, hue) }), deep = (hue, c = 0.085) => ({ name: '深' + hueName(hue, true), hex: hexOf(0.29, c, hue) }), white = { name: '白', hex: 'FFFFFF' }, black = { name: '墨黑', hex: '1A1918' };
   const own = h === undefined ? [] : [light(h), deep(h), light((h + 180) % 360, 0.1), deep((h + 180) % 360)], other = h2 === undefined ? [] : [light(h2), deep(h2)];
   const all = [white, black, ...own, { name: '金黃', hex: 'FFD66B' }, ...other, { name: '米黃', hex: 'FFF1CF' }, { name: '深紅', hex: '7A0F16' }, { name: '深藍', hex: '14305A' }, { name: '淺藍', hex: 'CFE4FF' }, { name: '淺綠', hex: 'D2F0C8' }, { name: '深綠', hex: '12402F' }].map(c => ({ ...c, ...judge(words, c.hex, WORDS) }));
@@ -138,15 +207,17 @@ const shadowOf = (hex, small) => ({ colour: tone(...rgbOf(hex)) > 0.3 ? '000000'
 // ---- PPTX ----
 // The number at the foot: PowerPoint's own 投影片編號 (a field, right again after slides are added
 // or pasted), or the place in the song (plain text: PowerPoint has no field for that), or none.
-const NUMBERS = [['auto', '自動'], ['song', '每首歌'], ['none', '不顯示']];
+const NUMBERS = [['auto', '投影片編號'], ['song', '每首歌'], ['none', '不顯示']];
 const numberOf = (p, number) => number === 'none' ? '' : number === 'song' ? `${p.n} / ${p.of}` : String(p.at);
-// slides: deckOf(); looks: per song {data: JPEG data URL, solid?, ink, shadow, foot, footShadow}. Made for Microsoft PowerPoint:
-// each song is a section, and the words are plain text boxes that carry their own font, size and colour, so
-// another deck's theme does not move or recolour them. The background is there twice, with one copy of the
-// picture: as the slide's own (設定背景格式), which PowerPoint drops when a slide is pasted with 使用目的地佈景主題,
-// and as a full-slide rectangle 「背景」 over it, which stays. Its 填滿 has the same choices.
-async function pptx(PptxGenJS, JSZip, { slides, looks, title, align = 'left', number = 'auto', type = 'blob' }) {
-  const deck = new PptxGenJS(), inch = b => ({ x: b.x / 72, y: b.y / 72, w: b.w / 72, h: b.h / 72 }), base = { fontFace: FONT, lang: 'zh-HK', margin: 0, fit: 'none', isTextBox: true };
+// slides: deckOf(); looks: per song {data: JPEG data URL, solid?, dim?, ink, shadow, foot, footShadow}. Made for Microsoft PowerPoint:
+// each song is a section. The words are the 「標題」 of their slide, so that 大綱模式 lists them and can change all of them
+// at once; the credits are a plain text box. All of it carries its own place, font, size and colour, so another deck's
+// master does not move or recolour it; words made longer there shrink (溢位時縮小文字) instead of running into the credits. The background is there twice, with one copy of the picture: as the slide's own
+// (設定背景格式), which PowerPoint drops when a slide is pasted with 使用目的地佈景主題, and as a full-slide rectangle
+// 「背景」 over it, which stays. Its 填滿 has the same choices. A photo is darkened there too: dim is its 透明度 over
+// a black rectangle 「底色」, so that it can still be made lighter or darker in PowerPoint.
+async function pptx(PptxGenJS, JSZip, { slides, looks, title, number = 'auto', type = 'blob' }) {
+  const deck = new PptxGenJS(), inch = b => Object.fromEntries(['x', 'y', 'w', 'h'].map(k => [k, Math.round(b[k] * 10) / 720])), base = { fontFace: FONT, lang: 'zh-HK', margin: 0, fit: 'none', isTextBox: true };
   deck.layout = 'LAYOUT_WIDE'; deck.title = title; deck.author = deck.company = '信望愛福音會筲箕灣堂'; deck.subject = '詩歌簡報'; deck.theme = { headFontFace: FONT, bodyFontFace: FONT };
   const para = lines => lines.map((text, i) => ({ text, options: { breakLine: i < lines.length - 1 } }));
   const sections = new Map();
@@ -154,9 +225,9 @@ async function pptx(PptxGenJS, JSZip, { slides, looks, title, align = 'left', nu
     if (!sections.has(s.song)) { sections.set(s.song, `${sections.size + 1}. ${s.title}`); deck.addSection({ title: sections.get(s.song) }); }
     const page = deck.addSlide({ sectionTitle: sections.get(s.song) }), { data, ink, foot = ink, solid } = looks[s.song];
     page.background = solid ? { color: solid } : { data };
-    page.addText(para(s.lines), { ...base, ...inch(BOX), fontSize: s.size, bold: true, color: ink, align, valign: 'top', lineSpacingMultiple: 1, objectName: '歌詞' });
-    page.addText(para(s.foot), { ...base, ...inch(FOOT), fontSize: FOOT.size, color: foot, align: 'left', valign: 'bottom', objectName: '詩歌資料' });
-    if (number !== 'none') page.addText(number === 'auto' ? `[[${s.at}]]` : numberOf(s, number), { ...base, ...inch(COUNT), fontSize: COUNT.size, color: foot, align: 'right', valign: 'bottom', objectName: '頁數' });
+    page.addText(para(s.lines), { ...base, ...inch(s.boxes.words), fit: 'shrink', fontSize: s.size, bold: true, color: ink, align: s.align, valign: 'top', lineSpacingMultiple: 1, objectName: '歌詞' });
+    page.addText(para(s.foot), { ...base, ...inch(s.boxes.foot), fontSize: s.small, color: foot, align: 'left', valign: 'bottom', objectName: '詩歌資料' });
+    if (number !== 'none') page.addText(number === 'auto' ? `[[${s.at}]]` : numberOf(s, number), { ...base, ...inch(s.boxes.count), fontSize: s.small, color: foot, align: 'right', valign: 'bottom', objectName: '頁數' });
   }
   // PptxGenJS writes the picture once per slide and calls every one PNG; keep one copy of each, named for what it is.
   const zip = await JSZip.loadAsync(await deck.write({ outputType: 'arraybuffer' })), kept = new Map(), same = new Map();
@@ -168,10 +239,14 @@ async function pptx(PptxGenJS, JSZip, { slides, looks, title, align = 'left', nu
     kept.set(bytes, jpeg.slice(4));
   }
   for (const name of Object.keys(zip.files).filter(n => /^ppt\/slides\/_rels\/.+\.rels$/.test(n))) zip.file(name, (await zip.file(name).async('string')).replace(/\.\.\/(media\/[^"]+)/g, (all, file) => same.has(file) ? '../' + same.get(file) : all));
-  // It also lists parts that are not in the file and leaves the theme without a Chinese font.
+  // It also lists parts that are not in the file, leaves the theme without a Chinese font, gives the theme and the
+  // layout names of its own (seen in 版面配置, and in another deck after 保留來源格式設定) and makes notes pages too tall.
   const types = '[Content_Types].xml', theme = 'ppt/theme/theme1.xml', edit = async (name, change) => zip.file(name, change(await zip.file(name).async('string')));
   await edit(types, x => (/Extension="jpeg"/.test(x) ? x : x.replace(/(<Types[^>]*>)/, '$1<Default Extension="jpeg" ContentType="image/jpeg"/>')).replace(/<Override PartName="\/([^"]+)"[^>]*\/>/g, (all, part) => zip.file(part) ? all : ''));
-  await edit(theme, x => x.replace(/(<a:(?:major|minor)Font><a:latin [^>]*\/>)<a:ea typeface=""\/>/g, `$1<a:ea typeface="${FONT}"/>`));
+  await edit(theme, x => x.replace(/(<a:(?:major|minor)Font><a:latin [^>]*\/>)<a:ea typeface=""\/>/g, `$1<a:ea typeface="${FONT}"/>`).replace(/(<a:theme\b[^>]*\bname=)"[^"]*"/, '$1"詩歌簡報"'));
+  await edit('docProps/app.xml', x => x.replace('<vt:lpstr>Office Theme</vt:lpstr>', '<vt:lpstr>詩歌簡報</vt:lpstr>'));
+  await edit('ppt/slideLayouts/slideLayout1.xml', x => x.replace(/(<p:cSld\b[^>]*\bname=)"[^"]*"/, '$1"詩歌歌詞"'));
+  await edit('ppt/presentation.xml', x => x.replace(/<p:notesSz\b[^>]*\/>/, '<p:notesSz cx="6858000" cy="9144000"/>'));
   // The number becomes PowerPoint's 投影片編號 field, in an ordinary text box so that it keeps its place when pasted.
   if (number === 'auto') for (const name of slideNames(zip)) await edit(name, x => x.replace(/<a:r>((?:(?!<\/a:r>).)*)<a:t>\[\[(\d+)\]\]<\/a:t><\/a:r>(?!.*\[\[)/s, '<a:fld id="{F7021451-1387-4CA6-816F-3879F97B5CBC}" type="slidenum">$1<a:t>$2</a:t></a:fld>'));
   // The shadow, a text effect PowerPoint can change; it belongs right after the colour of the letters.
@@ -180,10 +255,34 @@ async function pptx(PptxGenJS, JSZip, { slides, looks, title, align = 'left', nu
     const { ink, foot = ink, shadow, footShadow } = looks[s.song]; if (!shadow && !footShadow) continue;
     await edit(`ppt/slides/slide${i + 1}.xml`, x => x.replace(SHAPE, sp => { const words = named(sp, '歌詞'), on = words ? shadow : footShadow && (named(sp, '詩歌資料') || named(sp, '頁數')); return on ? sp.replace(/(<a:rPr\b[^>]*>\s*<a:solidFill>[\s\S]*?<\/a:solidFill>)/g, `$1${effect(words ? ink : foot, !words)}`) : sp; }));
   }
-  const sheet = fill => `<p:sp><p:nvSpPr><p:cNvPr id="9001" name="背景"><a:extLst><a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext></a:extLst></p:cNvPr><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noMove="1" noResize="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="6858000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-HK"/></a:p></p:txBody></p:sp>`;
-  for (const name of slideNames(zip)) await edit(name, x => x.replace('</p:grpSpPr>', all => all + sheet(/<p:bgPr>(<a:(blipFill|solidFill)[\s\S]*?<\/a:\2>)/.exec(x)[1])));
+  await holders(zip, edit, number === 'auto');
+  const BLACK = '<a:solidFill><a:srgbClr val="000000"/></a:solidFill>', sheet = (id, name, fill) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"><a:extLst><a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext></a:extLst></p:cNvPr><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noMove="1" noResize="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="6858000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-HK"/></a:p></p:txBody></p:sp>`;
+  for (const [i, s] of slides.entries()) await edit(`ppt/slides/slide${i + 1}.xml`, x => {
+    const { dim } = looks[s.song], fill = /<p:bgPr>(<a:(blipFill|solidFill)[\s\S]*?<\/a:\2>)/.exec(x)[1];
+    return dim ? x.replace(fill, BLACK).replace('</p:grpSpPr>', all => all + sheet(9002, '底色', BLACK) + sheet(9001, '背景', fill.replace('<a:lum/>', `<a:alphaModFix amt="${Math.round((1 - dim) * 100000)}"/>`)))
+      : x.replace('</p:grpSpPr>', all => all + sheet(9001, '背景', fill));
+  });
   noFolders(zip);
   return zip.generateAsync({ type, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+}
+// The words go into PowerPoint's 「標題」 版面配置區 and its own number into the 投影片編號 one (頁首及頁尾 turns it on and off),
+// instead of text boxes. The master and the layout 「詩歌歌詞」 have the same two, for 重設 and for new slides.
+async function holders(zip, edit, numbered) {
+  const emu = n => Math.round(n * 12700), font = kind => `<a:latin typeface="+m${kind}-lt"/><a:ea typeface="+m${kind}-ea"/><a:cs typeface="+m${kind}-cs"/>`, none = '<a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft>';
+  const box = (id, name, ph, b, body, align, letters, text) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(b.x)}" y="${emu(b.y)}"/><a:ext cx="${emu(b.w)}" cy="${emu(b.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr vert="horz" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" ${body}</a:bodyPr><a:lstStyle><a:lvl1pPr algn="${align}"><a:lnSpc><a:spcPct val="100000"/></a:lnSpc>${none}<a:buNone/><a:defRPr ${letters}</a:defRPr></a:lvl1pPr></a:lstStyle><a:p>${text}<a:endParaRPr lang="zh-HK"/></a:p></p:txBody></p:sp>`;
+  const words = '<p:ph type="title"/>', count = n => `<p:ph type="sldNum" sz="quarter" idx="${n}"/>`;
+  const boxes = n => box(2, '歌詞', words, BOX, 'anchor="t"><a:normAutofit/>', 'l', `sz="${USUAL.size * 100}" b="1">${font('j')}`, '<a:r><a:rPr lang="zh-HK"/><a:t>按一下以加入歌詞</a:t></a:r>')
+    + (numbered ? box(3, '頁數', count(n), COUNT, 'anchor="b">', 'r', `sz="${USUAL.small * 100}">${font('n')}`, '<a:fld id="{F7021451-1387-4CA6-816F-3879F97B5CBC}" type="slidenum"><a:rPr lang="zh-HK"/><a:t>‹#›</a:t></a:fld>') : '');
+  await edit('ppt/slideMasters/slideMaster1.xml', x => x.replace('</p:grpSpPr>', all => all + boxes(4)).replace(/<p:hf\b[^>]*\/>/, ''));
+  await edit('ppt/slideLayouts/slideLayout1.xml', x => x.replace('</p:grpSpPr>', all => all + boxes(12)));
+  for (const name of slideNames(zip)) await edit(name, x => x.replace(SHAPE, sp => {
+    const title = named(sp, '歌詞'); if (!title && !(numbered && named(sp, '頁數'))) return sp;
+    sp = sp.replace('<p:cNvSpPr txBox="1"/>', '<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>').replace(/<p:nvPr>\s*<\/p:nvPr>/, `<p:nvPr>${title ? words : count(12)}</p:nvPr>`);
+    // What another deck's master could change and is not on the text yet: no underline, capitals, spacing or shadow of its own.
+    sp = sp.replace(/<a:rPr (?=[^>]*\bsz=)/g, '<a:rPr i="0" u="none" cap="none" spc="0" ').replace(/(<a:rPr\b[^>]*>\s*<a:solidFill>[\s\S]*?<\/a:solidFill>)(?!<a:effectLst)/g, '$1<a:effectLst/>');
+    // One title, with line breaks between its lines: in 大綱模式 a new paragraph in a title would be a new slide.
+    return title ? sp.replace(/(<a:lnSpc>[\s\S]*?<\/a:lnSpc>)/g, '$1' + none).replace(/<a:endParaRPr[^>]*\/><\/a:p><a:p>(?:<a:pPr\b[^>]*>[\s\S]*?<\/a:pPr>)?(?=<a:r>(<a:rPr\b[\s\S]*?<\/a:rPr>))/g, (all, letters) => `<a:br>${letters}</a:br>`) : sp;
+  }));
 }
 // JSZip adds folder entries when it writes a file; they can stop a deck from opening in the cloud.
 const noFolders = zip => { for (const name of Object.keys(zip.files)) if (zip.files[name].dir) delete zip.files[name]; };
@@ -211,5 +310,5 @@ async function renumber(JSZip, file, type = 'blob') {
   noFolders(zip);
   return { songs: runs.length, pages: runs.reduce((n, r) => n + r.pages.length, 0), file: runs.length ? await zip.generateAsync({ type, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }) : null };
 }
-return { NUMBERS, numberOf, COLS, ROWS, coloursFor, shadowOf, renumber, BOX, FOOT, COUNT, BACKGROUNDS, SHADES, cover, width, pagesOf, blocksOf, sectionText, sizeFor, footer, deckOf, pptx };
+return { PHOTOS, PLAIN, SIZES, SMALL, USUAL, listed, boxesOf, realign, NUMBERS, numberOf, COLS, ROWS, coloursFor, shadowOf, renumber, BOX, FOOT, COUNT, BACKGROUNDS, SHADES, cover, width, pagesOf, blocksOf, sectionText, sizeFor, footer, deckOf, pptx };
 })();

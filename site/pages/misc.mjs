@@ -1,7 +1,9 @@
 import { page, pagehead, sec, esc, arrow, external, NAV, CHURCH } from '../lib/layout.mjs';
-import { UIVERSE } from '../data/credits.mjs';
+import { UIVERSE, SLIDE_PHOTOS } from '../data/credits.mjs';
+import '../../public/assets/slides-core.js'; // the names of the photos, as the members see them
 
 export function creditsPage() {
+  const named = new Map(globalThis.slidesCore.PHOTOS.map(p => [p.id, p.name]));
   const row = (title, text) => `<div><dt>${title}</dt><dd>${text}</dd></div>`;
   const body = pagehead({ title: '鳴謝及授權', lead: '這個網站用到的相片、字型、地圖資料和開放源碼元件。' }) +
     sec({ id: 'images', label: '相片及插圖', body: `<dl class="facts credits reveal">
@@ -10,6 +12,9 @@ export function creditsPage() {
       ${row('首屏插圖', '本網站按實景自繪的示意圖：華寶商業中心、香港賽馬會、電車站「南康街」及往筲箕灣的電車。')}
       ${row('活動圖示', '本網站自繪。')}
     </dl>` }) +
+    sec({ id: 'slides', label: '簡報背景', body: `<p class="lead reveal">肢體專區「詩歌簡報」可選用以下 ${SLIDE_PHOTOS.length} 張背景相片。相片原載 Unsplash，在 2017 年 6 月 5 日前以 <a class="link" href="https://creativecommons.org/publicdomain/zero/1.0/deed.zh-hant" target="_blank" rel="noopener">CC0 1.0</a> 發佈，現存於維基共享資源。作者已放棄版權，任何人都可自由使用；我們仍列出作者，以表謝意。相片已裁切成 16:9，「${named.get('cross-clouds')}」另作左右反轉。</p>
+      <details class="past reveal"><summary>${SLIDE_PHOTOS.length} 張相片的作者及出處</summary>
+      <ul class="uiverse">${SLIDE_PHOTOS.map(p => `<li><b>${esc(named.get(p.id))}</b><span lang="en">${esc(p.title)}</span><small>作者 ${esc(p.by)}・<a class="link" href="${esc(p.url)}" target="_blank" rel="noopener">原相片 ${external}<span class="vh">（在新分頁開啟）</span></a></small></li>`).join('')}</ul></details>` }) +
     sec({ id: 'map', label: '地圖資料', body: `<dl class="facts credits reveal">
       ${row('附近地圖', '地圖資料 © <a class="link" href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap 貢獻者</a>，以 Open Database License（ODbL）授權；2026 年 11 月 6 日下載，由本網站繪製成圖。')}
       ${row('交通資料', '電車站及港鐵出口取自 OpenStreetMap。巴士站及路線取自城巴、九巴及運輸署開放數據（資料一線通 DATA.GOV.HK，2026 年 11 月下載）。班次以運輸公司公布為準。')}
