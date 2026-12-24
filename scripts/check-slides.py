@@ -93,6 +93,10 @@ with sync_playwright() as p:
     ok('backgrounds: built-in and an own photo; nothing uploaded; words readable on all of them')
 
     page.locator('#sl-size').fill('60'); page.fill('#sl-name', '主日:詩歌/測試'); page.click('#sl-save'); expect(page.locator('#sl-check')).to_contain_text('《測試歌晨光》'); expect(page.locator('#sl-check')).to_contain_text('以下 2 首'); page.screenshot(path=str(SHOTS / 'reminder-1440.png'))
+    for w, h in ((1440, 1000), (390, 844)):
+        page.set_viewport_size({'width': w, 'height': h}); r = page.evaluate("()=>{const d=document.querySelector('#sl-check'),r=d.getBoundingClientRect(),l=d.querySelector('li').getBoundingClientRect();return [r.left-(document.documentElement.clientWidth-r.right),r.top-(innerHeight-r.bottom),l.left-r.left]}")
+        assert abs(r[0]) <= 2 and abs(r[1]) <= 2 and r[2] >= 40, ('reminder centred, bullets inside', w, r); page.screenshot(path=str(SHOTS / f'reminder-{w}.png'))
+    page.set_viewport_size({'width': 1440, 'height': 1000}); assert page.locator('#sl-songs button:disabled').first.evaluate('e=>getComputedStyle(e).cursor') == 'not-allowed'
     page.click('#sl-check [data-back]'); expect(page.locator('#sl-check')).to_be_hidden(); expect(page.locator('.sl-thumbs button')).to_have_count(7)
     page.click('#sl-save'); name, z, raw = pptx(page); w = words(z); (SHOTS / 'deck.pptx').write_bytes(raw)
     assert name == '主日 詩歌 測試.pptx', name; assert len(w) == 7 and w[0][:2] == ['晨早的光照遍山崗', '我們同心歡喜歌唱'] and w[0][-1] == '1 / 6', w[0]
