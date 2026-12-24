@@ -380,17 +380,16 @@ async function attach(ctx) {
 
 // ---- Google connection (status for 同工; connect for 管理員) ----
 // ---- 每晚備份 (src/songs-backup.js) ----
-const backupOut = ({ signature, ...s }) => s;
 const backupProblem = async ctx => { const s = await backupStatus(ctx.env, ctx.now); return !!s.error || (s.late && !!s.ok); };
 async function backupNow(ctx) {
   if (!ctx.access.admin) fail(403, 'forbidden');
-  const r = await songsBackup(ctx.env, { now: ctx.now, drive: ctx.drive(), force: true });
+  const r = await songsBackup(ctx.env, { now: ctx.now, drive: ctx.drive(), force: ctx.body.start === true }); // one step; the page asks again until done
   if (r.failed) fail(503, 'backup_failed');
-  return [{ backup: backupOut(await backupStatus(ctx.env, ctx.now)) }];
+  return [{ ...r, backup: await backupStatus(ctx.env, ctx.now) }];
 }
 async function driveStatus(ctx) {
   const mode = driveMode(ctx.env), stored = await storedConnection(ctx.env), refresh = mode === 'google' || mode === 'fake' ? await refreshToken(ctx.env) : null;
-  const out = { backup: backupOut(await backupStatus(ctx.env, ctx.now)), mode, connected: mode === 'fake' || !!refresh, source: refresh?.source || (mode === 'fake' ? 'fake' : null), picker: mode === 'fake' || (mode === 'google' && pickerReady(ctx.env)) };
+  const out = { backup: await backupStatus(ctx.env, ctx.now), mode, connected: mode === 'fake' || !!refresh, source: refresh?.source || (mode === 'fake' ? 'fake' : null), picker: mode === 'fake' || (mode === 'google' && pickerReady(ctx.env)) };
   // With the GOOGLE_REFRESH_TOKEN secret nothing is stored, so ask Google which account it is.
   let email = stored?.email || null;
   if (ctx.access.admin && !email && refresh?.source === 'secret' && mode === 'google') { try { email = (await ctx.drive().about()).email; } catch {} }

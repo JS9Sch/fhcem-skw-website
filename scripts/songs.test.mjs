@@ -528,34 +528,44 @@ test('歌詞: 同工 add, edit and delete; 會友 only read; every wording is ke
   assert.equal(JSON.parse(env.ATT_DB.raw.prepare('SELECT data FROM song_lyric_versions WHERE lyric_id = ? AND version = 1').get(l.id).data).body, WORDS);
 });
 
-test('每晚備份: a copy goes to Drive only after changes, and restores everything exactly', async () => {
+test('每晚備份: small steps, a copy only after changes, exact restore, problems shown', async () => {
   const env = environment(); await asStaff(env);
   const staff = client(env, await cookieFor(env, 'staff')), admin = client(env, await cookieFor(env, 'admin')), member = client(env, await cookieFor(env, 'member'));
-  const files = [], real = (await import('../src/drive.js')).fakeDrive(env.ATT_DB), drive = { ...real, upload: async (p, n, m, b) => { files.push([n, new TextDecoder().decode(b)]); return { id: 'x', name: n, size: b.byteLength }; } };
-  const night = (n, o = {}) => songsBackup(env, { drive, now: NOW + n * 86400e3, ...o });
-  const song = (await staff('POST', 'song', { title_zh: "奇異恩典", title_en: "O'Brien \"Amazing\"", tags: ['其他'] })).data.song.id;
-  for (let i = 0; i < 1003; i++) env.ATT_DB.raw.prepare("INSERT INTO songs (title_zh, created_at, updated_at, updated_role) VALUES (?, '2026-01-01', '2026-01-01', 'x')").run('歌' + i); // more than one piece
+  const real = (await import('../src/drive.js')).fakeDrive(env.ATT_DB), folders = async () => real.list(await real.folder(await real.folder('root', '網站'), '詩歌庫備份'));
+  const step = (day, o = {}) => songsBackup(env, { now: NOW + day * 86400e3, ...o });
+  const night = async day => { for (let i = 0; i < 60; i++) { const r = await step(day); if (r.done) return r; assert.ok(!r.failed); } assert.fail('not finished in 60 runs'); };
+  const load = async f => { const list = await real.list(f.id), text = async x => (await real.read(x.id)).text(); return [JSON.parse(await text(list.find(x => x.name === '目錄.json'))), await Promise.all(list.filter(x => x.name.endsWith('.jsonl')).map(text))]; };
+  const song = (await staff('POST', 'song', { title_zh: '奇異恩典', title_en: "O'Brien \"Amazing\"", tags: ['其他'] })).data.song.id;
+  for (let i = 0; i < 1300; i++) env.ATT_DB.raw.prepare("INSERT INTO songs (title_zh, created_at, updated_at, updated_role) VALUES (?, '2026-01-01', '2026-01-01', 'x')").run('歌' + i); // several pieces
   await staff('POST', `upload?song=${song}&kind=score&key=G`, pdf('a')); await staff('POST', `upload?song=${song}&kind=score&key=G`, pdf('b'));
   const l = (await staff('POST', 'lyrics', { song, label: '中文', body: "[主歌 Verse 1]\n祢的「愛」\\ it's\n第二行\n\n下一張 \u2028", credits: { words: '作者' }, note: '備註' })).data.lyrics;
-  assert.equal((await night(0)).saved, true); assert.match(files[0][0], /^詩歌庫備份 2026-11-06 2215\.jsonl$/);
-  assert.equal((await night(1)).saved, false); assert.equal(files.length, 1);
+  assert.deepEqual(await step(0), { done: false, step: 0, steps: 6 }); assert.equal((await folders())[0].name, '（未完成）2026-11-06 2215');
+  assert.equal((await night(0)).saved, true); assert.deepEqual((await folders()).map(f => f.name), ['2026-11-06 2215']);
+  assert.equal((await step(0)).saved, false); assert.equal((await night(1)).saved, false); assert.equal((await folders()).length, 1);
   await staff('PATCH', 'lyrics', { ...l, checked: true, body: l.body + '\n新一行' }); assert.equal((await night(2)).saved, true);
-  const old = (await staff('GET', 'song?id=' + song)).data.old[0]; await staff('POST', 'restore', { id: old.id }); assert.equal((await night(3)).saved, true);
-  await staff('PATCH', 'song', { id: song, title_zh: '奇異恩典', title_en: '', tags: [] }); assert.equal((await night(4)).saved, true);
-  const text = files.at(-1)[1], other = environment(); other.ATT_DB.raw.exec("INSERT INTO songs (id, title_zh, created_at, updated_at, updated_role) VALUES (7777, '舊', '', '', '')"); other.ATT_DB.raw.exec(restoreSongsSql(text));
+  // An edit in the middle: the half copy goes to the bin and a new one starts.
+  const old = (await staff('GET', 'song?id=' + song)).data.old[0]; await staff('POST', 'restore', { id: old.id }); await step(3); await step(3); await step(3);
+  await staff('PATCH', 'song', { id: song, title_zh: '奇異恩典', title_en: '', tags: [] }); assert.deepEqual(await step(3), { done: false, step: 0, steps: 6 });
+  assert.equal((await night(3)).saved, true); assert.equal((await folders()).length, 3); assert.ok((await folders()).every(f => !f.name.includes('未完成')));
+  const [manifest, texts] = await load((await folders()).at(-1)), other = environment();
+  other.ATT_DB.raw.exec("INSERT INTO songs (id, title_zh, created_at, updated_at, updated_role) VALUES (7777, '舊', '', '', '')"); other.ATT_DB.raw.exec(restoreSongsSql(manifest, [...texts, texts[0]])); // a piece uploaded twice
   for (const t of Object.keys(TABLES)) {
     const all = e => e.ATT_DB.raw.prepare(`SELECT * FROM ${t} ORDER BY ${TABLES[t][0]}`).all(); assert.deepEqual(all(other), all(env), t); // `search` included
     assert.deepEqual(new Set(env.ATT_DB.raw.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name).filter(c => t !== 'song_lyrics' || c !== 'search')), new Set(TABLES[t][2]), t + ': a new column must be added to the backup');
   }
-  assert.throws(() => restoreSongsSql(text.split('\n').toSpliced(5, 1).join('\n')), /incomplete/); assert.throws(() => restoreSongsSql(text.slice(0, text.lastIndexOf('{'))), /incomplete/); assert.throws(() => restoreSongsSql('{"items":[]}'), /Not a/);
-  // Problems are kept for the 管理員; the last good copy stays on record.
+  assert.throws(() => restoreSongsSql(manifest, texts.slice(1)), /incomplete/); assert.throws(() => restoreSongsSql(manifest, [texts[0].split('\n').slice(1).join('\n'), ...texts.slice(1)]), /incomplete/); assert.throws(() => restoreSongsSql({ items: [] }, texts), /Not a/);
+  // Problems are kept for the 管理員 and the step is tried again; the last good copy stays on record.
   const log = console.error; console.error = () => {};
-  await staff('DELETE', 'lyrics', { id: l.id, version: 2 }); assert.equal((await night(5, { drive: { ...drive, upload: async () => { throw new Error('revoked'); } } })).failed, true);
-  assert.equal((await night(5, { drive: { ...drive, upload: async () => ({ size: 3 }) } })).failed, true); console.error = log;
-  let b = (await admin('GET', 'drive')).data.backup; assert.match(b.error, /Google Drive/); assert.equal(b.saved, new Date(NOW + 4 * 86400e3).toISOString()); assert.equal(b.signature, undefined);
+  await staff('DELETE', 'lyrics', { id: l.id, version: 2 }); await step(4);
+  assert.equal((await step(4, { drive: { ...real, upload: async () => { throw new Error('revoked'); } } })).failed, true); assert.equal((await step(4, { drive: { ...real, upload: async () => ({ size: 3 }) } })).failed, true); console.error = log;
+  let b = (await admin('GET', 'drive')).data.backup; assert.match(b.error, /Google Drive/); assert.equal(b.saved, new Date(NOW + 3 * 86400e3).toISOString()); assert.equal(b.signature, undefined);
   assert.equal((await admin('GET', 'list')).data.backup_problem, true); assert.equal((await staff('GET', 'list')).data.backup_problem, undefined);
-  for (const c of [staff, member]) assert.equal((await c('POST', 'backup', {})).status, 403);
-  b = (await admin('POST', 'backup', {})).data.backup; assert.equal(b.error, null); assert.equal(b.late, false); assert.equal(b.counts.songs, 1004); assert.ok(drivePaths(env).some(p => p.startsWith('網站/詩歌庫備份/詩歌庫備份 ')));
-  assert.equal((await admin('GET', 'list')).data.backup_problem, false);
+  assert.equal((await step(4)).step, 1); assert.equal((await admin('GET', 'drive')).data.backup.error, null); assert.equal((await night(4)).saved, true);
+  // 「立即備份」: 管理員 only, repeated until done, also without changes; two runs at once do no harm.
+  for (const c of [staff, member]) assert.equal((await c('POST', 'backup', { start: true })).status, 403);
+  let r = (await admin('POST', 'backup', { start: true })).data; assert.equal(r.done, false);
+  for (let i = 0; i < 9 && !r.done; i++) { r = (await admin('POST', 'backup', {})).data; if (i === 1) await Promise.all([step(0), step(0)]); }
+  assert.equal(r.saved ?? true, true); assert.equal(r.backup.counts.songs, 1301); assert.equal(r.backup.late, false); assert.equal((await admin('GET', 'list')).data.backup_problem, false);
+  restoreSongsSql(...await load((await folders()).find(f => f.name === '2026-11-06 2215' && f.id !== undefined)));
   assert.ok(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').includes(`"${SONGS_CRON}"`));
 });

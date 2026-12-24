@@ -23,8 +23,8 @@
     }
   ],
   // 03:00 Hong Kong: content backup to the church Drive, and clean-up of files unused for a year.
-  // 03:30: 詩歌庫 backup (SONGS_CRON in src/songs-backup.js), a run of its own because CPU time per run is short.
-  "triggers": { "crons": ["0 19 * * *", "30 19 * * *"] },
+  // 04:00–04:59: 詩歌庫 backup, one small piece a minute (SONGS_CRON in src/songs-backup.js).
+  "triggers": { "crons": ["0 19 * * *", "* 20 * * *"] },
   // Editors sign in to 內容管理 with Google (allow-list in cms_editors). "off" hides it.
   "vars": { "GOOGLE_LOGIN": "on" },
   "assets": {

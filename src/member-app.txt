@@ -819,7 +819,7 @@ function sgBuildPdf(pages){
 // ----- 管理：Google Drive 連接、重新掃描 -----
 function sgBackup(b){
  const c=b.counts,problem=b.error||(b.late?(b.ok?'超過兩日沒有成功備份。':'未有成功的備份。'):'');
- return `${problem?`<p class="ly-note"><b>需要處理：</b>${esc(problem)}</p>`:''}<dl class="att-settings"><div><dt>上次檢查</dt><dd>${b.ok?sgTime(b.ok):'—'}</dd></div><div><dt>最新備份檔</dt><dd>${b.saved?`${sgTime(b.saved)}${c?`<small>${c.songs} 首詩歌、${c.song_files} 個檔案紀錄、${c.song_lyrics} 份歌詞（包括已刪除的紀錄）</small>`:''}`:'—'}</dd></div></dl>`;
+ return `${problem?`<p class="ly-note"><b>需要處理：</b>${esc(problem)}</p>`:''}<dl class="att-settings"><div><dt>上次檢查</dt><dd>${b.ok?sgTime(b.ok):'—'}</dd></div><div><dt>最新備份</dt><dd>${b.saved?`${sgTime(b.saved)}${c?`<small>${c.songs} 首詩歌、${c.song_files} 個檔案紀錄、${c.song_lyrics} 份歌詞（包括已刪除的紀錄）</small>`:''}`:'—'}</dd></div></dl>`;
 }
 async function sgAdmin(root,sequence){
  const r=await sgFetch('drive');
@@ -836,14 +836,16 @@ async function sgAdmin(root,sequence){
  ${admin?`<p class="att-help">用教會 Google 帳戶按一次「允許」，網站就可以在教會 Drive 存取詩歌庫的檔案（只限網站建立或選取的檔案）。授權會加密保存在網站資料庫。</p>${d.canConnect?`<p><a class="att-btn primary" href="/api/google/connect" id="sg-connect">${d.source==='d1'?'重新連接 Google Drive':'連接 Google Drive'}</a></p>`:'<p class="att-help">未能連接：網站未設定 Google client。</p>'}`:'<p class="att-help">只有網站管理員可以連接或重新連接 Google Drive。</p>'}
  </section>
  <section class="panel" aria-labelledby="sg-backup-title"><h2 class="att-h2" id="sg-backup-title">每晚備份</h2>
- <p class="att-help">每日 03:30 把歌曲資料、檔案紀錄及歌詞（包括修改紀錄）備份到教會 Google Drive「網站／詩歌庫備份」；沒有改動就不會新增備份檔。樂譜 PDF 本身已存於 Google Drive。</p>
+ <p class="att-help">每日凌晨 4 時把歌曲資料、檔案紀錄及歌詞（包括修改紀錄）備份到教會 Google Drive「網站／詩歌庫備份」；沒有改動就不會新增備份。名稱有「（未完成）」的資料夾不能用來還原。樂譜 PDF 本身已存於 Google Drive。</p>
  <div id="sg-backup" aria-live="polite">${sgBackup(d.backup)}</div>${admin?'<div class="att-actions"><button type="button" class="att-btn" id="sg-backup-now">立即備份</button></div>':''}</section>
  <section class="panel" aria-labelledby="sg-scan-title"><h2 class="att-h2" id="sg-scan-title">重新掃描 Drive</h2>
  <p class="att-help">網站只看到自己建立、或用 Google Picker 選取的檔案。直接放在「網站／詩歌庫」的 PDF，或用 Picker 選取的 PDF，會在這裏列出，選歌後歸入詩歌庫。</p>
  <div class="att-actions"><button type="button" class="att-btn" id="sg-scan">重新掃描 Drive</button><button type="button" class="att-btn" id="sg-picker">${fake?'從 Drive 選取檔案（示範）':'從 Drive 選取檔案'}</button></div>
  <p class="att-help" id="sg-picker-note"${fake||d.picker?' hidden':''}>${fake||d.picker?'':'未設定 Google Picker：網站管理員要在 Worker 設定 GOOGLE_PICKER_API_KEY 及 GOOGLE_PROJECT_NUMBER。'}</p>
  <div id="sg-scan-result" aria-live="polite"></div></section>`;
- $('#sg-backup-now')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;const x=await sgFetch('backup',{method:'POST',body:{}});b.disabled=false;if(!x.ok){toast(songErr(x.data.error));return}$('#sg-backup').innerHTML=sgBackup(x.data.backup);toast('已備份')});
+ $('#sg-backup-now')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;let start=true,x;
+  for(let i=0;i<300;i++){x=await sgFetch('backup',{method:'POST',body:{start}});start=false;if(!x.ok||x.data.done||!root.isConnected)break;b.textContent=`備份中…（${x.data.step}／${x.data.steps}）`}
+  b.disabled=false;b.textContent='立即備份';if(!root.isConnected)return;if(!x.ok||!x.data.done){toast(songErr(x.data.error));return}$('#sg-backup').innerHTML=sgBackup(x.data.backup);toast('已備份')});
  $('#sg-scan').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;const x=await sgFetch('scan');b.disabled=false;if(!x.ok){toast(songErr(x.data.error));return}sgScanList(x.data.files,'掃描完成')});
  $('#sg-picker').addEventListener('click',async()=>{
   if(!fake){sgGooglePicker($('#sg-picker'));return}
