@@ -8,6 +8,12 @@ export const UIVERSE = [
   { name: '分類選項', use: '聚會時間頁按類別篩選', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/rude-mouse-79' },
   { name: '浮動標籤輸入欄', use: '聯絡表格及登入', author: 'alexruix', url: 'https://uiverse.io/alexruix/slippery-snail-18' },
   { name: '載入動畫', use: '讀取講道資源時顯示', author: 'AqFox', url: 'https://uiverse.io/AqFox/silent-quail-21' },
+  { name: '滑動選擇', use: '詩歌簡報的分頁、對齊及頁碼', author: 'Pradeepsaranbishnoi', url: 'https://uiverse.io/Pradeepsaranbishnoi/heavy-dragonfly-92' },
+  { name: '選項方格', use: '詩歌簡報選擇字型、背景及文字顏色', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/silent-liger-85' },
+  { name: '開關', use: '詩歌簡報「只改這一段」', author: 'Galahhad', url: 'https://uiverse.io/Galahhad/modern-quail-75' },
+  { name: '加減按鈕', use: '詩歌簡報調校字型大小', author: 'zanina-yassine', url: 'https://uiverse.io/zanina-yassine/warm-bulldog-97' },
+  { name: '拖放檔案', use: '詩歌簡報加入相片', author: 'escannord', url: 'https://uiverse.io/escannord/good-insect-28' },
+  { name: '下載按鈕', use: '詩歌簡報下載 PPTX', author: 'andrew-demchenk0', url: 'https://uiverse.io/andrew-demchenk0/tasty-yak-79' },
 ];
 
 // The photos offered as 背景 in 詩歌簡報 (public/assets/slides/<id>.jpg; names and groups: PHOTOS in public/assets/slides-core.js).

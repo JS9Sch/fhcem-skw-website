@@ -1,9 +1,16 @@
 // 詩歌簡報: how 歌詞 become slides, the built-in backgrounds and the PPTX file. No lyrics are kept here.
 // Used by /members/app.js (window.slidesCore) and by scripts/slides.test.mjs.
-// 微軟正黑體 lines are 1.33 × their size apart: four lines of 72 pt fill BOX, four of 20 pt fill FOOT.
-// Sizes are points on a 16:9 PowerPoint slide of 960 × 540 pt (13.333 × 7.5 inches).
+// Sizes are points on a 16:9 PowerPoint slide of 960 × 540 pt (13.333 × 7.5 inches). PowerPoint sets single-spaced lines
+// 1.2 × their size apart in every font (measured in the church's own decks), so another font never changes the layout.
 globalThis.slidesCore = (() => {
-const LINES = 4, LINE = 1.33, FONT = 'Microsoft JhengHei'; // 微軟正黑體
+const LINES = 4, LINE = 1.2;
+// The fonts in the church's own decks, named and described in the file as PowerPoint does there, so that 取代字型 finds
+// them all at once. css: for the preview, the font itself or the nearest one that this device or the site has.
+const FONTS = [
+  { id: 'hei', name: '微軟正黑體', about: 'panose="020B0604030504040204" pitchFamily="34" charset="-120"', css: "'Microsoft JhengHei','微軟正黑體','PingFang HK',var(--hei)" },
+  { id: 'kai', name: '標楷體', about: 'panose="03000509000000000000" pitchFamily="65" charset="-120"', css: "'DFKai-SB','標楷體','BiauKai','BiauKaiTC','BiauKaiHK','Kaiti TC','LXGW WenKai TC',serif" },
+  { id: 'ming', name: '新細明體', about: 'panose="02020500000000000000" pitchFamily="18" charset="-120"', css: "'PMingLiU','新細明體','LiSong Pro','Songti TC',var(--sung)" },
+], fontOf = id => FONTS.find(f => f.id === id) || FONTS[0];
 const BOX = { x: 43, y: 26, w: 874, h: 385 }, FOOT = { x: 43, y: 411, w: 770, h: 107 }, COUNT = { x: 817, y: 490, w: 100, h: 28 };
 // Sizes from PowerPoint's own 字型大小 list, for the words and for the credits. The first of each is not
 // offered: only words or credits that are too long for the others get it.
@@ -71,13 +78,14 @@ function boxesOf(need, align, moved = {}) {
 function realign(need, from, to, moved = {}) {
   const [x, y] = moved.words || []; return x ? { ...moved, words: [Math.round(boxesOf(need, from, moved).words.text.x - boxesOf(need, to).words.text.x), y] } : moved;
 }
-// deck: what holds for the whole deck, {size, small, align, moved}; an item may have a size, align or moved of its own.
+// deck: what holds for the whole deck, {font, footFont, size, small, align, moved}; an item may have a font, size, align or moved of
+// its own. footFont is that of the credits and the number; without one they have the font of the words.
 // item: {title, label, credits, blocks, bg, shade, …}.
 function deckOf(items, deck = {}) {
   return items.flatMap((item, song) => {
     const pages = item.blocks.flatMap((b, block) => pagesOf(b.text).map(lines => ({ block, name: b.name, lines }))), title = item.title, lines = pages.map(p => p.lines), foot = footer(item.title, item.label, item.credits);
-    const size = sizeFor(lines, item.size || deck.size || USUAL.size), small = smallFor(foot, deck.small || USUAL.small), align = item.align || deck.align || 'left', need = needOf(lines, size, foot, small), boxes = boxesOf(need, align, item.moved || deck.moved);
-    return pages.map((p, i) => ({ ...p, song, title, size, foot, small, align, need, boxes, n: i + 1, of: pages.length }));
+    const size = sizeFor(lines, item.size || deck.size || USUAL.size), small = smallFor(foot, deck.small || USUAL.small), align = item.align || deck.align || 'left', font = fontOf(item.font || deck.font).id, footFont = deck.footFont ? fontOf(deck.footFont).id : font, need = needOf(lines, size, foot, small), boxes = boxesOf(need, align, item.moved || deck.moved);
+    return pages.map((p, i) => ({ ...p, song, title, font, footFont, size, foot, small, align, need, boxes, n: i + 1, of: pages.length }));
   }).map((p, i) => ({ ...p, at: i + 1 }));
 }
 
@@ -216,16 +224,17 @@ const numberOf = (p, number) => number === 'none' ? '' : number === 'song' ? `${
 // (設定背景格式), which PowerPoint drops when a slide is pasted with 使用目的地佈景主題, and as a full-slide rectangle
 // 「背景」 over it, which stays. Its 填滿 has the same choices. A photo is darkened there too: dim is its 透明度 over
 // a black rectangle 「底色」, so that it can still be made lighter or darker in PowerPoint.
-async function pptx(PptxGenJS, JSZip, { slides, looks, title, number = 'auto', type = 'blob' }) {
-  const deck = new PptxGenJS(), inch = b => Object.fromEntries(['x', 'y', 'w', 'h'].map(k => [k, Math.round(b[k] * 10) / 720])), base = { fontFace: FONT, lang: 'zh-HK', margin: 0, fit: 'none', isTextBox: true };
-  deck.layout = 'LAYOUT_WIDE'; deck.title = title; deck.author = deck.company = '信望愛福音會筲箕灣堂'; deck.subject = '詩歌簡報'; deck.theme = { headFontFace: FONT, bodyFontFace: FONT };
+// font, footFont: those of the whole deck, which become the two fonts of its theme.
+async function pptx(PptxGenJS, JSZip, { slides, looks, title, font, footFont, number = 'auto', type = 'blob' }) {
+  const deck = new PptxGenJS(), inch = b => Object.fromEntries(['x', 'y', 'w', 'h'].map(k => [k, Math.round(b[k] * 10) / 720])), main = fontOf(font).name, second = fontOf(footFont || font).name;
+  deck.layout = 'LAYOUT_WIDE'; deck.title = title; deck.author = deck.company = '信望愛福音會筲箕灣堂'; deck.subject = '詩歌簡報'; deck.theme = { headFontFace: main, bodyFontFace: second };
   const para = lines => lines.map((text, i) => ({ text, options: { breakLine: i < lines.length - 1 } }));
   const sections = new Map();
   for (const s of slides) {
     if (!sections.has(s.song)) { sections.set(s.song, `${sections.size + 1}. ${s.title}`); deck.addSection({ title: sections.get(s.song) }); }
-    const page = deck.addSlide({ sectionTitle: sections.get(s.song) }), { data, ink, foot = ink, solid } = looks[s.song];
+    const page = deck.addSlide({ sectionTitle: sections.get(s.song) }), { data, ink, foot = ink, solid } = looks[s.song], base = { fontFace: fontOf(s.footFont).name, lang: 'zh-HK', margin: 0, fit: 'none', isTextBox: true };
     page.background = solid ? { color: solid } : { data };
-    page.addText(para(s.lines), { ...base, ...inch(s.boxes.words), fit: 'shrink', fontSize: s.size, bold: true, color: ink, align: s.align, valign: 'top', lineSpacingMultiple: 1, objectName: '歌詞' });
+    page.addText(para(s.lines), { ...base, ...inch(s.boxes.words), fontFace: fontOf(s.font).name, fit: 'shrink', fontSize: s.size, bold: true, color: ink, align: s.align, valign: 'top', lineSpacingMultiple: 1, objectName: '歌詞' });
     page.addText(para(s.foot), { ...base, ...inch(s.boxes.foot), fontSize: s.small, color: foot, align: 'left', valign: 'bottom', objectName: '詩歌資料' });
     if (number !== 'none') page.addText(number === 'auto' ? `[[${s.at}]]` : numberOf(s, number), { ...base, ...inch(s.boxes.count), fontSize: s.small, color: foot, align: 'right', valign: 'bottom', objectName: '頁數' });
   }
@@ -243,10 +252,12 @@ async function pptx(PptxGenJS, JSZip, { slides, looks, title, number = 'auto', t
   // layout names of its own (seen in 版面配置, and in another deck after 保留來源格式設定) and makes notes pages too tall.
   const types = '[Content_Types].xml', theme = 'ppt/theme/theme1.xml', edit = async (name, change) => zip.file(name, change(await zip.file(name).async('string')));
   await edit(types, x => (/Extension="jpeg"/.test(x) ? x : x.replace(/(<Types[^>]*>)/, '$1<Default Extension="jpeg" ContentType="image/jpeg"/>')).replace(/<Override PartName="\/([^"]+)"[^>]*\/>/g, (all, part) => zip.file(part) ? all : ''));
-  await edit(theme, x => x.replace(/(<a:(?:major|minor)Font><a:latin [^>]*\/>)<a:ea typeface=""\/>/g, `$1<a:ea typeface="${FONT}"/>`).replace(/(<a:theme\b[^>]*\bname=)"[^"]*"/, '$1"詩歌簡報"'));
+  await edit(theme, x => x.replace(/(<a:(major|minor)Font><a:latin [^>]*\/>)<a:ea typeface=""\/>/g, (all, start, kind) => `${start}<a:ea typeface="${kind === 'major' ? main : second}"/>`).replace(/(<a:theme\b[^>]*\bname=)"[^"]*"/, '$1"詩歌簡報"'));
   await edit('docProps/app.xml', x => x.replace('<vt:lpstr>Office Theme</vt:lpstr>', '<vt:lpstr>詩歌簡報</vt:lpstr>'));
   await edit('ppt/slideLayouts/slideLayout1.xml', x => x.replace(/(<p:cSld\b[^>]*\bname=)"[^"]*"/, '$1"詩歌歌詞"'));
   await edit('ppt/presentation.xml', x => x.replace(/<p:notesSz\b[^>]*\/>/, '<p:notesSz cx="6858000" cy="9144000"/>'));
+  // It describes every font as a Western one, or a Simplified Chinese one, which misleads a computer that has to stand in for it.
+  for (const name of slideNames(zip)) await edit(name, x => x.replace(/(<a:(?:latin|ea|cs) typeface="([^"]+)") pitchFamily[^>]*\/>/g, (all, start, face) => { const f = FONTS.find(f => f.name === face); return f ? `${start} ${f.about}/>` : all; }));
   // The number becomes PowerPoint's 投影片編號 field, in an ordinary text box so that it keeps its place when pasted.
   if (number === 'auto') for (const name of slideNames(zip)) await edit(name, x => x.replace(/<a:r>((?:(?!<\/a:r>).)*)<a:t>\[\[(\d+)\]\]<\/a:t><\/a:r>(?!.*\[\[)/s, '<a:fld id="{F7021451-1387-4CA6-816F-3879F97B5CBC}" type="slidenum">$1<a:t>$2</a:t></a:fld>'));
   // The shadow, a text effect PowerPoint can change; it belongs right after the colour of the letters.
@@ -310,5 +321,5 @@ async function renumber(JSZip, file, type = 'blob') {
   noFolders(zip);
   return { songs: runs.length, pages: runs.reduce((n, r) => n + r.pages.length, 0), file: runs.length ? await zip.generateAsync({ type, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }) : null };
 }
-return { PHOTOS, PLAIN, SIZES, SMALL, USUAL, listed, boxesOf, realign, NUMBERS, numberOf, COLS, ROWS, coloursFor, shadowOf, renumber, BOX, FOOT, COUNT, BACKGROUNDS, SHADES, cover, width, pagesOf, blocksOf, sectionText, sizeFor, footer, deckOf, pptx };
+return { FONTS, fontOf, LINE, PHOTOS, PLAIN, SIZES, SMALL, USUAL, listed, boxesOf, realign, NUMBERS, numberOf, COLS, ROWS, coloursFor, shadowOf, renumber, BOX, FOOT, COUNT, BACKGROUNDS, SHADES, cover, width, pagesOf, blocksOf, sectionText, sizeFor, footer, deckOf, pptx };
 })();
