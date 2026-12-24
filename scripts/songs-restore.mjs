@@ -7,25 +7,30 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { TABLES, FORMAT, MANIFEST } from '../src/songs-backup.js';
+import { TABLES, FORMAT } from '../src/songs-backup.js';
+import { MANIFEST } from '../src/nightly-copy.js';
 import { lyricSearch } from '../src/songs-core.js';
 
 const q = v => v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `'${(typeof v === 'object' ? JSON.stringify(v) : String(v)).replace(/'/g, "''")}'`;
+export const insertSql = (t, row) => { const cols = Object.keys(row); return `INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(c => q(row[c])).join(', ')});`; };
+// The rows of a finished copy, checked against its 目錄.json; also used by attendance-restore.mjs.
 // texts: the .jsonl files; a piece uploaded twice (a retry) is counted once.
+export function copiedRows(manifest, texts, { format, tables, name }) {
+  if (manifest?.format !== format) throw new Error(`Not a ${name}.`);
+  const pieces = [...new Set(texts)], rows = pieces.flatMap(t => t.trimEnd().split('\n').map(l => JSON.parse(l)));
+  if (pieces.length !== manifest.files || Object.keys(tables).some(t => rows.filter(r => r.t === t).length !== manifest.counts[t])) throw new Error('The backup is incomplete.');
+  for (const { t, r } of rows) if (!tables[t] || Object.keys(r).some(c => !tables[t][2].includes(c))) throw new Error('Unexpected data: ' + t);
+  return rows;
+}
+export const readCopy = dir => [JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')), readdirSync(dir).filter(f => f.endsWith('.jsonl')).sort().map(f => readFileSync(join(dir, f), 'utf8'))];
+
 export function restoreSongsSql(manifest, texts) {
-  if (manifest?.format !== FORMAT) throw new Error('Not a 詩歌庫備份.');
-  const pieces = [...new Set(texts)], rows = pieces.flatMap(t => t.trimEnd().split('\n').map(l => JSON.parse(l))), names = Object.keys(TABLES);
-  if (pieces.length !== manifest.files || names.some(t => rows.filter(r => r.t === t).length !== manifest.counts[t])) throw new Error('The backup is incomplete.');
+  const rows = copiedRows(manifest, texts, { format: FORMAT, tables: TABLES, name: '詩歌庫備份' }), names = Object.keys(TABLES);
   if (!manifest.counts.songs) throw new Error('The backup has no songs.');
-  const insert = ({ t, r }) => {
-    if (!TABLES[t] || Object.keys(r).some(c => !TABLES[t][2].includes(c))) throw new Error('Unexpected data: ' + t);
-    const row = t === 'song_lyrics' ? { ...r, search: lyricSearch(r.body) } : r, cols = Object.keys(row);
-    return `INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(c => q(row[c])).join(', ')});`;
-  };
-  return [...names.toReversed().map(t => `DELETE FROM ${t};`), ...names.flatMap(t => rows.filter(r => r.t === t).map(insert))].join('\n') + '\n';
+  return [...names.toReversed().map(t => `DELETE FROM ${t};`),
+    ...names.flatMap(t => rows.filter(r => r.t === t).map(({ r }) => insertSql(t, t === 'song_lyrics' ? { ...r, search: lyricSearch(r.body) } : r)))].join('\n') + '\n';
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const dir = process.argv[2];
-  if (!dir) { console.error('usage: node scripts/songs-restore.mjs <folder>'); process.exit(2); }
-  process.stdout.write(restoreSongsSql(JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')), readdirSync(dir).filter(f => f.endsWith('.jsonl')).sort().map(f => readFileSync(join(dir, f), 'utf8'))));
+  if (!process.argv[2]) { console.error('usage: node scripts/songs-restore.mjs <folder>'); process.exit(2); }
+  process.stdout.write(restoreSongsSql(...readCopy(process.argv[2])));
 }

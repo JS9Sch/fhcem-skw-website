@@ -422,6 +422,7 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .workspace .ly summary::-webkit-details-marker{display:none}
 .workspace .ly-state{white-space:nowrap;flex:none;font-size:12px;border:1px dashed var(--ink-soft);border-radius:2px;padding:1px 7px;color:var(--ink-soft)}
 .workspace .ly-state.ok{border-style:solid;border-color:var(--green);color:var(--green)}
+#att-backup,#sg-backup{margin-bottom:14px}
 .workspace .ly-note{border-left:4px solid var(--red);background:rgba(255,255,255,.55);padding:8px 12px;font-size:14px;line-height:1.7;margin:0 0 12px}
 .workspace .ly-seq{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:13px;line-height:1.7;color:var(--ink-soft);margin:0 0 14px}.workspace .ly-seq i{font-style:normal}
 .workspace .ly-text{columns:300px 2;column-gap:36px;font-size:17px;line-height:1.75;color:var(--ink)}

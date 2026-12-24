@@ -263,7 +263,7 @@ def admin_flow(browser):
     page.locator('#sg-connect').click()
     page.wait_for_url(re.compile(r'/members/songs/\?tab=admin&google=connected$'), timeout=10000)
     page.wait_for_selector('#sg-scan')
-    expect(page.locator('.att-settings')).to_contain_text('fake-drive@localhost')
+    expect(page.locator('.att-settings').first).to_contain_text('fake-drive@localhost')
     expect(page.locator('#sg-connect')).to_have_text('重新連接 Google Drive')
     ok('連接 Google Drive (fake consent page → back to 管理)')
     page.locator('#sg-scan').click()

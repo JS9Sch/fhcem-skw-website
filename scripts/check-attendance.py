@@ -353,7 +353,7 @@ try:
         sp.set_viewport_size({'width': 390, 'height': 844}); sp.reload(); sp.wait_for_selector('.att-report')
         layout(sp, 'report 390'); shot(sp, 'report-390.png')
         sp.set_viewport_size({'width': 1440, 'height': 1000})
-        tab(sp, 'settings'); expect(sp.locator('.att-settings')).to_contain_text('Google 試算表'); expect(sp.locator('.att-settings')).to_contain_text('未連接')
+        tab(sp, 'settings'); expect(sp.locator('.att-settings').first).to_contain_text('Google 試算表'); expect(sp.locator('.att-settings').first).to_contain_text('未連接')
         expect(sp.locator('#att-staffpw')).to_have_count(0)
         checks.append('同工: head-count total, 以斯帖團 held on Friday 10-30 (not 改期), 16-row 月訊 table, CSV with BOM, copy as table; 同工 password section admin-only')
 
@@ -394,6 +394,16 @@ try:
             if w == 1440:
                 tab(lp); shot(lp, 'link-roll-1440.png')
         checks.append('320×740, 390×844, 1440×1000: link and 同工 views, no overflow, every button and tab ≥ 44px')
+
+        # 每晚備份 (needs SONGS_FAKE_DRIVE=1): 同工 see the status, the admin can start one.
+        tab(sp, 'settings'); expect(sp.locator('#att-backup')).to_contain_text('上次檢查'); expect(sp.locator('#att-backup-now')).to_have_count(0)
+        tab(ap, 'settings'); expect(ap.locator('#att-backup')).to_contain_text('未有成功的備份'); ap.click('#att-backup-now')
+        expect(ap.locator('#att-backup')).to_contain_text('位團友', timeout=30000); expect(ap.locator('#att-backup')).not_to_contain_text('需要處理')
+        expect(ap.locator('#att-backup-now')).to_be_enabled(); expect(ap.locator('#att-backup-now')).to_have_text('立即備份')
+        for w, h in [(320, 740), (390, 844), (1440, 1000)]:
+            ap.set_viewport_size({'width': w, 'height': h}); layout(ap, f'admin settings {w}'); shot(ap, f'settings-backup-{w}.png')
+        tab(sp, 'settings'); expect(sp.locator('#att-backup')).to_contain_text('位團友')
+        checks.append('每晚備份: status for 同工, 立即備份 for the admin only, copy finished in the fake Drive')
 
         # Changing the 同工 password signs every 同工 phone out.
         tab(ap, 'settings'); ap.click('#att-staffpw-open'); ap.fill('#att-new-staffpw', STAFF_PW_2); ap.click('#att-staffpw .att-code-form button[type=submit]')

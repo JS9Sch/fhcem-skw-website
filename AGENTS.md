@@ -6,7 +6,7 @@ Cloudflare Workers + Pages website for 信望愛福音會筲箕灣堂 (Node.js >
 
 - `site/` — Static page templates, layouts, and structured data (`site/data/`). `npm run build` generates `public/**/index.html` and `src/member-index.txt`; commit generated outputs (`npm test` verifies they are up to date).
 - `public/` — Publicly accessible static pages, `assets/`, photos, and four public PDFs.
-- `src/` — Worker entrypoint (`worker.js`), router (`router.js`), auth/sessions (`auth.js`, `session-store.js`), fellowship attendance (`attendance*.js`, `unit-access.js`), song library (`songs*.js`, `drive.js`; nightly Drive backup in `songs-backup.js`), site updates (`updates.js`), 內容管理 (`cms.js`, `cms-core.js`, `google-login.js`), and member bundles (`member-app.txt`, `member-index.txt`, `edit-app.txt`, `edit-index.txt`, `news-index.txt`).
+- `src/` — Worker entrypoint (`worker.js`), router (`router.js`), auth/sessions (`auth.js`, `session-store.js`), fellowship attendance (`attendance*.js`, `unit-access.js`), song library (`songs*.js`, `drive.js`; nightly Drive backups in `songs-backup.js` and `attendance-backup.js`, both on `nightly-copy.js`), site updates (`updates.js`), 內容管理 (`cms.js`, `cms-core.js`, `google-login.js`), and member bundles (`member-app.txt`, `member-index.txt`, `edit-app.txt`, `edit-index.txt`, `news-index.txt`).
 - `preview-address/` — Pages Service Binding wrapper to the Worker.
 - `scripts/` — Build checks, unit tests, public-safety check, and Playwright verification scripts.
 

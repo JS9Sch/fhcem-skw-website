@@ -42,8 +42,8 @@ export function privacyPage() {
     </dl>` }) +
     sec({ id: 'members', label: '肢體專區', body: `<dl class="facts credits reveal">
       ${row('團契點名', '儲存組員在團契內使用的簡稱、出席狀況和日期，供團契負責人及同工關顧和統計之用。不儲存全名、電話或生日。')}
-      ${row('誰可以查看', '點名記錄只供持有該團契點名連結的人及同工查看，不會公開。')}
-      ${row('保留時間', '點名記錄目前沒有自動刪除期限。如想更正或刪除自己的記錄，請聯絡本堂。')}
+      ${row('誰可以查看', '點名記錄只供持有該團契點名連結的人及同工查看，不會公開。每晚另存一份備份到教會的 Google Drive，只供本堂獲授權管理該帳戶的人在需要時還原資料。')}
+      ${row('保留時間', '點名記錄及備份目前沒有自動刪除期限。如想更正或刪除自己的記錄，請聯絡本堂。')}
     </dl>` }) +
     sec({ id: 'google', label: 'Google 帳戶', body: `<dl class="facts credits reveal">
       ${row('同工登入', '獲授權更新網站的同工、執事及幹事如以 Google 帳戶登入，網站只會取得電郵地址和 Google 帳戶編號，用來核對身分，並記錄最後登入時間和內容修改記錄。')}
@@ -61,7 +61,7 @@ export function privacyPage() {
       <p><b>Google sign-in.</b> When church staff, deacons or office staff who are authorised to update this website sign in with Google, the site receives only their email address and Google account ID. It uses them to check that the person is an authorised editor, and keeps the last sign-in time and a history of edits.</p>
       <p><b>Google Drive.</b> Song sheets, and the pictures and PDFs that editors upload, are kept in the church’s Google Drive. The site can open only files that it created or that church staff picked for it.</p>
       <p>Data received from Google is not sold, not used for advertising, and not used for any other purpose. You can remove the site’s access at any time in your ${out('https://myaccount.google.com/connections', 'Google Account connections')}.</p>
-      <p><b>Other data.</b> Fellowship attendance is kept under the short names used within each group and is not public. Login cookies only keep you signed in. The site is hosted by Cloudflare, and fonts and some embedded content are loaded from Google; both receive connection data such as your IP address.</p>
+      <p><b>Other data.</b> Fellowship attendance is kept under the short names used within each group and is not public. A backup is saved to the church’s Google Drive each night. Login cookies only keep you signed in. The site is hosted by Cloudflare, and fonts and some embedded content are loaded from Google; both receive connection data such as your IP address.</p>
       <p>To see, correct or delete your data, contact <a class="link" href="mailto:${CHURCH.email}">${CHURCH.email}</a> or <a class="link nw" href="tel:${CHURCH.tel}">${CHURCH.phone}</a>.</p>
     </div>` });
   return page({ path: '/privacy/', title: '私隱政策', description: '信望愛福音會筲箕灣堂網站收集的資料、用途及查詢方法。', body });

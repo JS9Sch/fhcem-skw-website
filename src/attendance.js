@@ -6,6 +6,7 @@
 // overwrite each other.
 import { authenticated } from './auth.js';
 import { hkToday, validDate, validMonth, addDays, daysBetween, onRule, lastScheduled, currentScheduled, altDates, isMoved, nearbyDates, total, membersPresent, monthTable, monthTitle, tableCsv, cleanName, validCount, validStatus, normalizeCode, generateCode, newLinkToken, validLinkToken, linkHash, sealLink, unsealLink } from './attendance-core.js';
+import { attendanceBackup, attendanceBackupStatus } from './attendance-backup.js';
 import { linkCookie, clearLinkCookie, readLink, newCodeHash, adminHash, staffPassword, staffSalt, signingReady, covers, isStaff, roleName } from './unit-access.js';
 
 class Fail extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
@@ -77,7 +78,10 @@ async function me(ctx) {
   if (!role) return [{ ...base, role: null }];
   const groups = await activeGroups(ctx.env), staff = isStaff(role), visible = groups.filter(g => covers(role, g.id)).map(g => publicGroup(g, staff));
   const out = { ...base, role: { role: role.role, group: role.group || null, name: role.role === 'group' ? role.groupName : role.role === 'staff' ? '傳道同工' : '網站管理員' }, groups: visible };
-  if (role.role === 'admin') out.staffHasPassword = !!(await staffPassword(ctx.env));
+  if (role.role === 'admin') {
+    out.staffHasPassword = !!(await staffPassword(ctx.env));
+    const b = await attendanceBackupStatus(ctx.env, ctx.now); out.backup_problem = !!b.error || (b.late && !!b.ok);
+  }
   if (staff) out.sheetsExport = (await db(ctx.env).prepare("SELECT value FROM settings WHERE key = 'sheets_export'").first())?.value ?? null;
   return [out];
 }
@@ -333,13 +337,25 @@ async function editGroup(ctx) {
   await db(ctx.env).prepare('UPDATE groups SET record_mode = ? WHERE id = ?').bind(ctx.body.record_mode, g.id).run();
   return [{ group: publicGroup({ ...g, record_mode: ctx.body.record_mode }, true) }];
 }
+// 每晚備份 (src/attendance-backup.js): 同工 see the status; 「立即備份」 is for the admin, one
+// step per call, and the page asks again until done.
+async function backupState(ctx) {
+  if (!isStaff(ctx.role)) fail(403, 'forbidden');
+  return [{ backup: await attendanceBackupStatus(ctx.env, ctx.now) }];
+}
+async function backupNow(ctx) {
+  if (ctx.role?.role !== 'admin') fail(403, 'forbidden');
+  const r = await attendanceBackup(ctx.env, { now: ctx.now, force: ctx.body.start === true });
+  if (r.failed) fail(503, 'backup_failed');
+  return [{ ...r, backup: await attendanceBackupStatus(ctx.env, ctx.now) }];
+}
 
 const ROUTES = {
   link: { POST: openLink }, forget: { POST: forgetLink }, me: { GET: me },
   meeting: { GET: getMeeting, PUT: putMeeting }, mark: { PUT: putMark }, history: { GET: history },
   members: { GET: listMembers, POST: addMember, PATCH: editMember },
   report: { GET: report }, 'report.csv': { GET: reportCsv }, stats: { GET: stats },
-  links: { GET: showLink, POST: resetLink }, 'staff-password': { POST: setStaffPassword }, group: { PATCH: editGroup },
+  links: { GET: showLink, POST: resetLink }, 'staff-password': { POST: setStaffPassword }, group: { PATCH: editGroup }, backup: { GET: backupState, POST: backupNow },
 };
 const ANONYMOUS = new Set(['link', 'forget']); // opening a link needs no login
 const NO_ROLE = new Set(['me']);              // a plain 會友 may ask what they can do

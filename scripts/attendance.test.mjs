@@ -10,6 +10,9 @@ import { newCodeHash, readLink, LINK_COOKIE, LINK_SECONDS } from '../src/unit-ac
 import { attendanceApi } from '../src/attendance.js';
 import { sessionCookie, COOKIE } from '../src/auth.js';
 import { respond } from '../src/router.js';
+import { attendanceBackup, ATTENDANCE_CRON, TABLES, LEFT_OUT } from '../src/attendance-backup.js';
+import { fakeDrive } from '../src/drive.js';
+import { restoreAttendanceSql } from './attendance-restore.mjs';
 
 const MIGRATION = readFileSync(new URL('../migrations/0001_attendance.sql', import.meta.url), 'utf8');
 function d1() {
@@ -439,4 +442,52 @@ test('roll call: edit, reschedule, cancel, extra meetings, report, stats', async
   // Rescheduled to today becomes 今次.
   await meeting('2026-10-31', { actual_date: '2026-11-06' });
   assert.equal((await c.call('GET', 'meeting?group=paul')).body.scheduled_date, '2026-10-31');
+});
+
+test('每晚備份: a copy only after changes, no links or passwords in it, exact restore, who may see and start it', async () => {
+  const env = { ...await environment(), SONGS_FAKE_DRIVE: '1' }, raw = env.ATT_DB.raw, admin = client(env), staff = client(env), member = client(env), phone = client(env);
+  await admin.login(ADMIN_CODE); await admin.call('POST', 'staff-password', { password: 'STAFF-TEST-01' }); await staff.login('STAFF-TEST-01'); await member.login();
+  const { token } = (await staff.call('POST', 'links', { group: 'paul' })).body; await phone.call('POST', 'link', { token }, { cookies: phone.jar });
+  const drive = fakeDrive(env.ATT_DB), folders = async () => drive.list(await drive.folder(await drive.folder('root', '網站'), '點名備份'));
+  const night = async (day, o = {}) => { for (let i = 0; i < 60; i++) { const r = await attendanceBackup(env, { now: NOW + day * 86400e3, ...o }); if (r.done) return r.saved; assert.ok(!r.failed); } assert.fail('not finished in 60 runs'); };
+  const load = async f => { const list = await drive.list(f.id), text = async x => (await drive.read(x.id)).text(); return [JSON.parse(await text(list.find(x => x.name === '目錄.json'))), await Promise.all(list.filter(x => x.name.endsWith('.jsonl')).map(text))]; };
+  const dump = (e, t, cols = TABLES[t][2]) => e.ATT_DB.raw.prepare(`SELECT ${cols.join(', ')} FROM ${t} ORDER BY ${TABLES[t][0]}`).all().map(r => ({ ...r }));
+
+  const add = async name => (await staff.call('POST', 'members', { group: 'paul', name })).body.member.id, a = await add("測試甲"), b = await add('測試乙');
+  const where = { group: 'paul', kind: 'regular', scheduled_date: '2026-10-31' }, mark = (m, status) => staff.call('PUT', 'mark', { ...where, member: m, status });
+  assert.equal((await mark(a, 'present')).status, 200); assert.equal((await mark(b, 'leave')).status, 200);
+  assert.equal((await staff.call('PUT', 'meeting', { ...where, new_friends: 2 })).status, 200);
+  raw.prepare("UPDATE members SET updated_role = ? WHERE id = ?").run("it's \"保羅團\"\\ \u2028", b);
+
+  assert.equal(await night(0), true); assert.equal(await night(1), false, 'no change, no new copy'); assert.equal((await folders()).length, 1);
+  // Every kind of change gives a new copy, all at the same clock time as the last save.
+  let day = 2; const changed = async (what, r) => { assert.equal(r.status, 200, what); assert.equal(await night(day++), true, what); };
+  await changed('mark', await mark(b, 'present')); await changed('mark cleared', await mark(b, null)); await changed('marked again', await mark(b, 'absent'));
+  await changed('count', await staff.call('PUT', 'meeting', { ...where, new_friends: 3 })); await changed('mode', await staff.call('PATCH', 'group', { group: 'david', record_mode: 'count' }));
+  await changed('left', await staff.call('PATCH', 'members', { id: b, status: 'left' }));
+  assert.equal(await night(day++), false); await staff.call('POST', 'links', { group: 'david' }); assert.equal(await night(day++), false, 'links are not part of the copy');
+
+  const [manifest, texts] = await load((await folders()).at(-1)), all = JSON.stringify([manifest, texts]);
+  assert.deepEqual(manifest.counts, { groups: 16, members: 2, meetings: 1, attendance: 2 });
+  for (const secret of [token, ...raw.prepare('SELECT link_hash AS a FROM groups WHERE link_hash IS NOT NULL UNION ALL SELECT link_secret FROM groups WHERE link_secret IS NOT NULL').all().map(r => r.a), JSON.parse(raw.prepare("SELECT value FROM settings WHERE key = 'staff_password'").get().value).hash]) assert.ok(!all.includes(secret));
+  for (const t of Object.keys(TABLES)) assert.deepEqual(new Set(raw.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name)), new Set([...TABLES[t][2], ...(LEFT_OUT[t] || [])]), t + ': a new column must be added to the backup');
+
+  // Into an empty database, and over a damaged one whose links must keep working.
+  const other = await environment(), sql = restoreAttendanceSql(manifest, [...texts, texts[0]]), good = Object.keys(TABLES).map(t => dump(env, t)), links = dump(env, 'groups', LEFT_OUT.groups);
+  other.ATT_DB.raw.exec("DELETE FROM groups"); other.ATT_DB.raw.exec(sql); assert.deepEqual(Object.keys(TABLES).map(t => dump(other, t)), good);
+  await add('測試丙'); await mark(a, 'absent'); raw.exec("DELETE FROM attendance WHERE member_id = " + b); raw.exec(sql);
+  assert.deepEqual(Object.keys(TABLES).map(t => dump(env, t)), good); assert.deepEqual(dump(env, 'groups', LEFT_OUT.groups), links);
+  assert.equal((await phone.call('GET', 'members?group=paul')).body.members.length, 2); assert.ok(await add('測試丁') > b);
+  assert.throws(() => restoreAttendanceSql(manifest, texts.slice(1)), /incomplete/); assert.throws(() => restoreAttendanceSql({ ...manifest, format: 'fhcem-songs-2' }, texts), /Not a/);
+
+  // Who: 同工 see the status, only the admin starts a copy; a phone with a link or a 會友 sees nothing.
+  for (const c of [member, phone]) for (const m of ['GET', 'POST']) assert.equal((await c.call(m, 'backup', m === 'POST' ? { start: true } : undefined)).status, 403);
+  assert.equal((await staff.call('POST', 'backup', { start: true })).status, 403); assert.equal((await staff.call('GET', 'backup')).body.backup.counts.members, 2);
+  let r = (await admin.call('POST', 'backup', { start: true })).body; for (let i = 0; i < 9 && !r.done; i++) r = (await admin.call('POST', 'backup', {})).body;
+  assert.equal(r.done, true); assert.equal(r.backup.counts.members, 3); assert.equal(r.backup.run, undefined); assert.equal(r.backup.signature, undefined);
+  assert.equal((await admin.call('GET', 'me')).body.backup_problem, false); assert.equal((await staff.call('GET', 'me')).body.backup_problem, undefined);
+  const log = console.error; console.error = () => {};
+  assert.equal((await attendanceBackup(env, { now: NOW, force: true, drive: { ...drive, folder: async () => { throw new Error('revoked'); } } })).failed, true); console.error = log;
+  assert.equal((await admin.call('GET', 'me')).body.backup_problem, true); assert.match((await staff.call('GET', 'backup')).body.backup.error, /Google Drive/);
+  assert.ok(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').includes(`"${ATTENDANCE_CRON}"`));
 });

@@ -140,6 +140,12 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 
 ### 每晚備份
 
-每日 04:00–04:59（香港時間，`SONGS_CRON`）每分鐘一小段，把 `songs`、`song_files`、`song_originals`、`song_lyrics`、`song_lyric_versions` 備份到教會 Drive「網站／詩歌庫備份／<日期時間>」；沒有改動就不新增。Workers 免費方案每次執行只有 10 毫秒運算時間，所以要分段；備份途中有改動會重新開始，未完成的資料夾名稱有「（未完成）」。樂譜 PDF 本身已在 Drive，備份只記錄檔案編號。狀態及「立即備份」（只限網站管理員）在詩歌庫的「管理」頁。這些資料表加入新欄位時，要同時加到 `src/songs-backup.js` 的 `TABLES`（測試會檢查）。
+每日 04:00–04:59（香港時間，`SONGS_CRON`）每分鐘一小段，把 `songs`、`song_files`、`song_originals`、`song_lyrics`、`song_lyric_versions` 備份到教會 Drive「網站／詩歌庫備份／<日期時間>」；沒有改動就不新增。Workers 免費方案每次執行只有 10 毫秒運算時間，所以要分段；備份途中有改動會重新開始，未完成的資料夾名稱有「（未完成）」。樂譜 PDF 本身已在 Drive，備份只記錄檔案編號。狀態及「立即備份」（只限網站管理員）在詩歌庫的「管理」頁。這些資料表加入新欄位時，要同時加到 `src/songs-backup.js` 的 `TABLES`（測試會檢查）。分段程式在 `src/nightly-copy.js`，與點名備份共用。
 
 還原（會取代目標資料庫的全部詩歌及歌詞）：從 Drive 下載已完成的資料夾並解壓，`node scripts/songs-restore.mjs <資料夾> > /tmp/songs-restore.sql`，先用 `--local` 試，再用 `--remote`。
+
+## 點名每晚備份
+
+每日 05:00–05:59（香港時間，`ATTENDANCE_CRON`）用同一分段程式把 `groups`、`members`、`meetings`、`attendance` 備份到教會 Drive「網站／點名備份／<日期時間>」；沒有改動就不新增，舊備份不會自動刪除。點名連結（`link_hash`、`link_secret`、`link_version`）及 `settings` 內的密碼**不備份**。狀態在團契點名的「設定」頁（同工可看，只有網站管理員可「立即備份」）。加入新欄位時，要同時加到 `src/attendance-backup.js` 的 `TABLES`（測試會檢查）。備份有團友的團內稱呼，不可放進 repo 或分享「點名備份」資料夾；會友要求刪除自己的記錄時，要同時處理舊備份。
+
+還原（會取代目標資料庫的全部名單、聚會及點名）：從 Drive 下載已完成的資料夾並解壓，`node scripts/attendance-restore.mjs <資料夾> > /tmp/attendance-restore.sql`，先用 `--local` 試，再用 `--remote`，之後刪除本機檔案。目標資料庫原有的點名連結會保留；空的資料庫要由同工重新建立連結。

@@ -43,7 +43,7 @@ function bindMemberSearch(id,update){
 const ATT_API='/api/attendance/',ATT_QUEUE='fhcem-att-queue-v2';
 try{localStorage.removeItem('fhcem-att-queue-v1');localStorage.removeItem('fhcem-att-unit')}catch{}
 const ST={present:'出席',leave:'請假',absent:'缺席'},WD='日一二三四五六',WEEKS=['第一週','第二週','第三週','第四週','第五週'];
-const ATT_ERR={invalid_link:'這條點名連結已失效或不完整。請向傳道同工索取新連結。',link_required:'團契點名要用團契的點名連結開啟。',rate_limited:'嘗試次數太多，請一分鐘後再試。',unavailable:'點名服務暫時未能使用，請稍後再試。',future_date:'未到聚會日期，不能記錄出席；如不聚會可選「取消」。',not_scheduled:'這天不是這個團的聚會日期。',reschedule_too_far:'改期日期要在原定日期前後 31 日內。',invalid_count:'人數不正確。',invalid_member:'名單已有變動，請重新載入。',invalid_status:'出席狀態不正確。',meeting_cancelled:'這次聚會已取消；要先改回「照常」才可以點名。',invalid_name:'稱呼要有 1 至 20 個字。',duplicate_name:'名單已有這個稱呼。',too_many_members:'名單人數已達上限。',invalid_password_format:'同工密碼要有 8 至 32 個英文字母或數字（不分大小楷）。',invalid_mode:'點名方式不正確。',forbidden:'這個點名身分不能查看或修改這個團。',invalid_date:'日期不正確。',invalid_month:'月份不正確。',group_not_found:'找不到這個團。',meeting_not_found:'找不到這次聚會。',no_meeting:'未有聚會日期。',offline:'網絡未連接。恢復網絡後請重新讀取。'};
+const ATT_ERR={backup_failed:'未能備份到教會 Google Drive，請稍後再試。',invalid_link:'這條點名連結已失效或不完整。請向傳道同工索取新連結。',link_required:'團契點名要用團契的點名連結開啟。',rate_limited:'嘗試次數太多，請一分鐘後再試。',unavailable:'點名服務暫時未能使用，請稍後再試。',future_date:'未到聚會日期，不能記錄出席；如不聚會可選「取消」。',not_scheduled:'這天不是這個團的聚會日期。',reschedule_too_far:'改期日期要在原定日期前後 31 日內。',invalid_count:'人數不正確。',invalid_member:'名單已有變動，請重新載入。',invalid_status:'出席狀態不正確。',meeting_cancelled:'這次聚會已取消；要先改回「照常」才可以點名。',invalid_name:'稱呼要有 1 至 20 個字。',duplicate_name:'名單已有這個稱呼。',too_many_members:'名單人數已達上限。',invalid_password_format:'同工密碼要有 8 至 32 個英文字母或數字（不分大小楷）。',invalid_mode:'點名方式不正確。',forbidden:'這個點名身分不能查看或修改這個團。',invalid_date:'日期不正確。',invalid_month:'月份不正確。',group_not_found:'找不到這個團。',meeting_not_found:'找不到這次聚會。',no_meeting:'未有聚會日期。',offline:'網絡未連接。恢復網絡後請重新讀取。'};
 const attErr=code=>ATT_ERR[code]||'未能完成，請稍後再試。';
 let att={me:null,roll:null,cur:null,base:null,linkOnly:false,flushing:false,states:new Map(),timers:{}};
 const attParams=()=>new URLSearchParams(location.search);
@@ -163,7 +163,7 @@ async function loadAttendance(sequence){
  const p=attParams(),tab=tabs.some(t=>t[0]===p.get('tab'))?p.get('tab'):'roll',group=p.get('group')||'';
  root.innerHTML=`<div class="att-bar"><p>點名身分：<b>${esc(att.me.role.name)}</b>${staff?'':'（點名連結）'}</p>${staff?'':'<button type="button" class="link-button" id="att-forget">在這部手機移除連結</button>'}</div>
  <nav class="att-tabs" aria-label="點名功能">${tabs.map(([id,label])=>`<a href="${attUrl({tab:id==='roll'?'':id,group})}"${id===tab?' aria-current="page"':''}>${label}</a>`).join('')}</nav>
- <div id="att-unsent" class="att-unsent" hidden></div><div id="att-view" data-tab="${tab}"></div>`;
+ ${att.me.backup_problem?`<p class="ly-note"><b>每晚備份需要處理：</b><a class="text-link" href="${attUrl({tab:'settings'})}">查看詳情</a></p>`:''}<div id="att-unsent" class="att-unsent" hidden></div><div id="att-view" data-tab="${tab}"></div>`;
  $('#att-forget')?.addEventListener('click',attForget);
  attBanner();attFlush();
  await attView(sequence);
@@ -433,6 +433,7 @@ function attLinks(view){
   finally{b.disabled=false}
  }));
 }
+const attBackup=b=>backupStatus(b,c=>`${c.members} 位團友（包括已離團的）、${c.meetings} 次聚會、${c.attendance} 個點名紀錄`);
 function attSettings(view){
  const admin=att.me.role.role==='admin',fs=attGroups(['fellowship']),has=att.me.staffHasPassword;
  view.innerHTML=`<section class="panel" aria-labelledby="att-settings-title"><h2 class="att-h2" id="att-settings-title">設定</h2>
@@ -443,7 +444,13 @@ function attSettings(view){
  <dl class="att-settings">
  <div><dt>Google 試算表 <span class="wip" title="這項功能仍在開發中">WIP・開發中</span></dt><dd><b>${att.me.sheetsExport?'已連接':'未連接'}</b><small>待教會的 Google 帳戶；之後可把月訊表匯出到教會 Google Drive 的試算表。</small></dd></div>
  <div><dt>這部裝置</dt><dd>以「${esc(att.me.role.name)}」身分登入，會記住 90 日。要登出請按頁頂「登出」。</dd></div>
- <div><dt>資料</dt><dd>點名紀錄存在網站的 Cloudflare D1 資料庫，不設自動刪除。名單只存團內稱呼；每次修改都記下由誰（例如「保羅團連結」）及時間。</dd></div></dl></section>`;
+ <div><dt>資料</dt><dd>點名紀錄存在網站的 Cloudflare D1 資料庫，不設自動刪除。名單只存團內稱呼；每次修改都記下由誰（例如「保羅團連結」）及時間。</dd></div></dl></section>
+ <section class="panel" aria-labelledby="att-backup-title"><h2 class="att-h2" id="att-backup-title">每晚備份</h2>
+ <p class="att-help">每日清晨 5 時把名單（團內稱呼）、聚會及點名紀錄備份到教會 Google Drive「網站／點名備份」；沒有改動就不會新增備份。備份不包括點名連結及密碼。名稱有「（未完成）」的資料夾不能用來還原。</p>
+ <div id="att-backup" aria-live="polite">${attLoading()}</div>${admin?'<div class="att-actions"><button type="button" class="att-btn" id="att-backup-now">立即備份</button></div>':''}</section>`;
+ const showBackup=b=>{const box=$('#att-backup');if(box)box.innerHTML=attBackup(b)};
+ attFetch('backup').then(r=>{if(r.ok)showBackup(r.data.backup);else throw new Error()}).catch(e=>{const box=$('#att-backup');if(box&&!(e instanceof AttStop))box.innerHTML='<p class="att-help">未能讀取備份狀態，請稍後再試。</p>'});
+ $('#att-backup-now')?.addEventListener('click',e=>backupRun(e.currentTarget,async body=>{try{return await attFetch('backup',{method:'POST',body})}catch(x){if(x instanceof AttStop)throw x;return {ok:false,data:{error:'unavailable'}}}},attErr,showBackup).catch(()=>{}));
  view.querySelectorAll('.att-modes [data-mode]').forEach(b=>b.addEventListener('click',async()=>{
   const li=b.closest('li'),g=fs.find(x=>x.id===li.dataset.group),mode=b.dataset.mode;
   if(g.record_mode===mode)return;
@@ -817,10 +824,18 @@ function sgBuildPdf(pages){
  return new Blob(parts,{type:'application/pdf'});
 }
 // ----- 管理：Google Drive 連接、重新掃描 -----
-function sgBackup(b){
- const c=b.counts,problem=b.error||(b.late?(b.ok?'超過兩日沒有成功備份。':'未有成功的備份。'):'');
- return `${problem?`<p class="ly-note"><b>需要處理：</b>${esc(problem)}</p>`:''}<dl class="att-settings"><div><dt>上次檢查</dt><dd>${b.ok?sgTime(b.ok):'—'}</dd></div><div><dt>最新備份</dt><dd>${b.saved?`${sgTime(b.saved)}${c?`<small>${c.songs} 首詩歌、${c.song_files} 個檔案紀錄、${c.song_lyrics} 份歌詞（包括已刪除的紀錄）</small>`:''}`:'—'}</dd></div></dl>`;
+// Status of a 每晚備份 (詩歌庫 and 團契點名); detail(counts) says what the newest copy holds.
+function backupStatus(b,detail){
+ const problem=b.error||(b.late?(b.ok?'超過兩日沒有成功備份。':'未有成功的備份。'):'');
+ return `${problem?`<p class="ly-note"><b>需要處理：</b>${esc(problem)}</p>`:''}<dl class="att-settings"><div><dt>上次檢查</dt><dd>${b.ok?sgTime(b.ok):'—'}</dd></div><div><dt>最新備份</dt><dd>${b.saved?`${sgTime(b.saved)}${b.counts?`<small>${detail(b.counts)}</small>`:''}`:'—'}</dd></div></dl>`;
 }
+// 「立即備份」: post({start}) does one step; repeat until done. fresh(backup) draws the new status.
+async function backupRun(button,post,errorText,fresh){
+ button.disabled=true;let start=true,x;
+ for(let i=0;i<300;i++){x=await post({start});start=false;if(!x.ok||x.data.done||!button.isConnected)break;button.textContent=`備份中…（${x.data.step}／${x.data.steps}）`}
+ button.disabled=false;button.textContent='立即備份';if(!button.isConnected)return;if(!x.ok||!x.data.done){toast(errorText(x.data.error));return}fresh(x.data.backup);toast('已備份');
+}
+const sgBackup=b=>backupStatus(b,c=>`${c.songs} 首詩歌、${c.song_files} 個檔案紀錄、${c.song_lyrics} 份歌詞（包括已刪除的紀錄）`);
 async function sgAdmin(root,sequence){
  const r=await sgFetch('drive');
  if(sequence!==routeSequence||!root.isConnected)return;
@@ -843,9 +858,7 @@ async function sgAdmin(root,sequence){
  <div class="att-actions"><button type="button" class="att-btn" id="sg-scan">重新掃描 Drive</button><button type="button" class="att-btn" id="sg-picker">${fake?'從 Drive 選取檔案（示範）':'從 Drive 選取檔案'}</button></div>
  <p class="att-help" id="sg-picker-note"${fake||d.picker?' hidden':''}>${fake||d.picker?'':'未設定 Google Picker：網站管理員要在 Worker 設定 GOOGLE_PICKER_API_KEY 及 GOOGLE_PROJECT_NUMBER。'}</p>
  <div id="sg-scan-result" aria-live="polite"></div></section>`;
- $('#sg-backup-now')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;let start=true,x;
-  for(let i=0;i<300;i++){x=await sgFetch('backup',{method:'POST',body:{start}});start=false;if(!x.ok||x.data.done||!root.isConnected)break;b.textContent=`備份中…（${x.data.step}／${x.data.steps}）`}
-  b.disabled=false;b.textContent='立即備份';if(!root.isConnected)return;if(!x.ok||!x.data.done){toast(songErr(x.data.error));return}$('#sg-backup').innerHTML=sgBackup(x.data.backup);toast('已備份')});
+ $('#sg-backup-now')?.addEventListener('click',e=>backupRun(e.currentTarget,body=>sgFetch('backup',{method:'POST',body}),songErr,b=>{$('#sg-backup').innerHTML=sgBackup(b)}));
  $('#sg-scan').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;const x=await sgFetch('scan');b.disabled=false;if(!x.ok){toast(songErr(x.data.error));return}sgScanList(x.data.files,'掃描完成')});
  $('#sg-picker').addEventListener('click',async()=>{
   if(!fake){sgGooglePicker($('#sg-picker'));return}
