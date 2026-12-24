@@ -80,7 +80,7 @@
 .side-bar{display:none}
 @media (max-width:900px){
   :is(.workspace,.member-shell) .work-grid{grid-template-columns:1fr}
-  :is(.workspace,.member-shell) .sidebar{position:static}
+  :is(.workspace,.member-shell) .sidebar{position:static;z-index:auto} /* a grid item keeps its z-index: it would lie over the open 選單 */
   :is(.workspace,.member-shell) .side-nav{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;min-width:0}
   :is(.workspace,.member-shell) .sidebar-note{display:none}
   .side-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 calc(var(--gutter)*-1) 22px;padding:5px 14px 5px 8px;border-bottom:4px solid var(--red)}

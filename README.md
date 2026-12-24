@@ -135,6 +135,7 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 - Google 登入：在 Google Cloud 的 OAuth client 加入 `https://www.fhcem-skw.org/api/auth/google/callback`，同意畫面設為 In production，再設 Worker 變數 `GOOGLE_LOGIN=on`。
 - 資料庫中斷時，公開網頁改用最後一份已發佈內容（存在 Durable Object，不經 D1），通告和橫額照常顯示；圖片只限 Cloudflare 仍有快取的。
 - 內建內容（時間表、同工、颱風安排）可用備份檔更新：`node scripts/cms-refresh.mjs <內容備份.json> && npm run build`。上線後不要退回 CMS 之前的版本；要退回時，選有 CMS 的上一個版本。
+- 日期和時間全部按香港時間（UTC+8）計算和顯示，不受伺服器或裝置的時區影響（`hkNow()`，`site/lib/live.mjs`）。活動到了結束時間便移到「過往活動」；沒有填結束時間的，在最後一日完結後才移。
 - 草稿存在編輯者的瀏覽器（每個表格一份），發佈後刪除，不會送到伺服器。
 - 圖解使用指南在 `/members/edit/#/guide`，各人只見到自己有權限的題目。畫面有改動時，在本機用示範內容重拍圖片：`python3 scripts/make-guide.py https://localhost:8787 [題目…]`（全新的本機資料庫；`GUIDE_CHROME=<完整版 Chrome 路徑>` 會令日期欄顯示中文），圖片在 `public/assets/guide/`。
 - 測試：`scripts/cms.test.mjs`（`npm test`）及 `scripts/check-cms.py`（只限本機；`--part write|lists|people` 可以分開執行，`--shots <資料夾>` 保存截圖）。
@@ -146,6 +147,8 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 - 上載分段進行，每段 2 MB（Workers 免費方案每次只有 10 毫秒運算時間），由 Google 的可續傳上載接收；中斷後再選同一個檔案會繼續。未儲存的上載在「網站／上載中」，兩日後清理。上限：PDF 20 MB，錄音（MP3、M4A）300 MB。
 - 錄音支援 `Range`，手機可以拖動。沒有下載按鈕，單獨開啟錄音網址會被拒絕，但不能完全防止別人錄下。「錄音只開放至」過後，會友看不到錄音和影片。講員不想外傳的，請用錄音檔，不要用 YouTube 連結。
 - 奉獻明細表：獨立分頁（`?tab=offering`），API 的類別是 `offering`；資料庫存為附加名稱是「奉獻明細表」的月訊，檔案同在「網站／月訊／<年份>」（`src/library-core.js` 的 `OFFERING`）。
+- 一次過加入多項（`?tab=weekly&new=all`）：週刊、講道、月訊和奉獻明細表同在一頁，按一次「發佈」。只顯示帳戶可以上載的部分；少於兩項便沒有這個按鈕。每部分各自儲存（`part()`，與單項表格共用），未能儲存的部分留在頁上，其餘照常發佈。
+- 週刊清單的「講道」按鈕：`list?type=weekly` 為同日有講道的每一期加上 `sermons`（講題），按鈕連到 `?year=<年>&day=<日期>` 並展開該篇；當日沒有講道便沒有按鈕。
 - 舊週刊和月訊：編輯者按「加入舊週刊」，在 Google 視窗選取 PDF，核對日期後加入；網站另存一份，原檔不變。
 - 每晚備份：與點名同一個排程，點名完成後把三個表分段備份到「網站／講道及資源備份／<日期時間>」，最後一分鐘整理檔案（`src/early-morning.js`）。Drive 內的 PDF 和錄音是唯一一份，備份只有資料，沒有檔案。還原（會取代目標資料庫的全部講道、週刊及月訊資料）：`node scripts/library-restore.mjs <資料夾> > /tmp/library-restore.sql`，先用 `--local` 試，再用 `--remote`。
 

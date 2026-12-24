@@ -94,9 +94,9 @@ def copy(g):
 
 
 def library(g):
-    home(g); plus = g.locator('[data-lib]'); snap(g, 'library-1', plus); plus.click(); snap(g, 'library-2', g.locator('.ui-menu').get_by_role('link', name='上載週刊'))
-    g.locator('.ui-menu').get_by_role('link', name='上載週刊').click(); g.set_input_files('#lib-pdf', {'name': '示範 12月20日 週刊.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n%' + b'x' * 400_000}); expect(g.locator('[data-slot=pdf] li')).to_be_visible()
-    snap(g, 'library-3', g.locator('[data-f=day]'), up=70); snap(g, 'library-4', g.locator('.lib-save [type=submit]'), up=40)
+    home(g); plus = g.locator('[data-lib]'); snap(g, 'library-1', plus); plus.click(); snap(g, 'library-2', g.locator('.ui-menu').get_by_role('link', name='一次過加入多項'))
+    g.locator('.ui-menu').get_by_role('link', name='一次過加入多項').click(); g.set_input_files('#lib-weekly-pdf', {'name': '示範 12月20日 週刊.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n%' + b'x' * 400_000}); expect(g.locator('[data-slot=pdf] li')).to_be_visible()
+    snap(g, 'library-3', g.locator('[data-f=weekly-day]'), up=60); g.fill('#lib-sermon-title', '（示範）新年的盼望'); snap(g, 'library-4', g.locator('[data-f=sermon-title]'), up=60); snap(g, 'library-5', g.locator('.lib-bar [type=submit]'), up=40)
 
 
 def people(g):

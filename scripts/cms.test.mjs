@@ -14,7 +14,7 @@ import { openDrive } from '../src/drive.js';
 import { builtCopy } from './cms-refresh.mjs';
 import { restoreSql } from './cms-restore.mjs';
 import { googleLogin } from '../src/google-login.js';
-import { applyLive, richText, whenText, youtubeId, hkNow, zhTime } from '../site/lib/live.mjs';
+import { applyLive, richText, whenText, youtubeId, hkNow, phase, zhTime } from '../site/lib/live.mjs';
 import { render } from '../site/build.mjs';
 
 const BASE = 'https://preview.example', PAGES = render(null);
@@ -56,6 +56,14 @@ test('the seeded database draws exactly the committed pages', async () => {
   for (const p of ['index.html', 'meetings/index.html', 'activities/index.html', 'notices/index.html', 'notices/weather/index.html', 'contact/index.html', 'about/index.html']) {
     assert.equal(await liveHtml(PAGES[p], env), PAGES[p].replace(/<!--\/?live:[a-z-]+-->/g, ''), p);
   }
+});
+
+test('an event is over at its end time in Hong Kong; without one, when its last day is over', () => {
+  const at = (hk, d, type = 'event') => phase(type, { start_date: '2027-12-24', start_time: '19:30', ...d }, hk), end = { end_time: '21:30' };
+  assert.deepEqual([at('2027-12-24T21:29', end), at('2027-12-24T21:30', end), at('2027-12-24T21:30', end, 'outside')], ['live', 'past', 'past']);
+  assert.deepEqual([at('2027-12-24T23:59', {}), at('2027-12-25T00:00', {})], ['live', 'past']);
+  assert.deepEqual([at('2027-12-25T22:00', { ...end, end_date: '2027-12-26' }), at('2027-12-26T21:30', { ...end, end_date: '2027-12-26' }), at('2027-12-26T23:59', { end_date: '2027-12-26' })], ['live', 'past', 'live']);
+  assert.equal(at(hkNow(Date.UTC(2027, 11, 24, 13, 29)), end), 'live'); assert.equal(at(hkNow(Date.UTC(2027, 11, 24, 13, 30)), end), 'past');
 });
 
 test('field rules', () => {

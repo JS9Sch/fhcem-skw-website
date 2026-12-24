@@ -96,6 +96,16 @@ test('週刊 only: 講道 and 月訊 stay read-only for that person', async () =
   assert.equal((await c('GET', `file/${draft}/x.pdf`)).status, 404, 'an unsaved upload is seen only by the person who sent it');
   const mine = await send(c, 'pdf', 'c.pdf', pdf('c')); assert.equal((await c('GET', `file/${mine}/x.pdf`)).status, 200); const made = await c('POST', 'item', issue('weekly', '2026-12-20', [mine])); assert.equal(made.status, 201); assert.equal(made.data.item.updated_by, '週刊員');
 });
+test('週刊: names the 講道 of the same day; an editor is told which kinds may be added', async () => {
+  const { env, as, member, editor } = await setup(), talk = async (day, title, more) => (await editor('POST', 'item', issue('sermon', day, [], { title, ...more }))).data.item;
+  for (const day of ['2026-12-20', '2026-12-13', '2026-12-06']) assert.equal((await editor('POST', 'item', issue('weekly', day, [await send(editor, 'pdf', day + '.pdf', pdf(day))]))).status, 201);
+  await talk('2026-12-20', '甲篇'); await talk('2026-12-20', '乙篇'); await talk('2026-12-05', '週六講座'); const gone = await talk('2026-12-13', '已刪除的'); assert.equal((await editor('DELETE', 'item', { id: gone.id, version: gone.version })).status, 200);
+  const seen = (await member('GET', 'list?type=weekly')).data; assert.deepEqual(seen.items.map(i => i.sermons), [['乙篇', '甲篇'], undefined, undefined], 'the same order as in 講道'); assert.deepEqual(seen.can, { edit: false, admin: false }); assert.equal(seen.files_ready, undefined);
+  assert.equal((await member('GET', 'list?type=sermon')).data.items[0].sermons, undefined); assert.equal((await editor('GET', 'list?type=weekly&deleted=1')).data.items.length, 0);
+  assert.deepEqual((await editor('GET', 'list?type=photos')).status, 400); assert.deepEqual((await editor('GET', 'list?type=sermon')).data.can.types, ['sermon', 'weekly', 'monthly']);
+  env.ATT_DB.raw.exec(`INSERT INTO cms_editors (id, email_key, email, name, role, perms, created_at) VALUES (3, 'c@example.org', 'c@example.org', '週刊員', 'staff', '["weekly"]', '2026-12-01')`);
+  const only = (await (await as('google', 3))('GET', 'list?type=sermon')).data; assert.deepEqual([only.can, only.files_ready], [{ edit: false, admin: false, types: ['weekly'] }, true]);
+});
 test('週刊: upload, show, replace with the old file kept, delete and restore', async () => {
   const { env, member, editor } = await setup(), a = await send(editor, 'pdf', '示範.pdf', pdf('one'));
   assert.equal((await member('GET', `file/${a}/x.pdf`)).status, 404, 'not visible before 發佈');

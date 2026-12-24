@@ -45,6 +45,12 @@ def context(browser, base, **options):
     return ctx
 
 
+# The links in the open phone menu that something else lies over (or that are off the screen).
+COVERED = '''() => { const m = document.querySelector('.menu'); if (!m?.checkVisibility()) return []; scrollTo(0, 0); m.open = true;
+  const under = [...m.querySelectorAll('li a')].filter(a => { const r = a.getBoundingClientRect(); return !a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }).map(a => a.textContent.trim());
+  m.open = false; return under; }'''
+
+
 def check_page(page, label, failures):
     over = page.evaluate('document.documentElement.scrollWidth - innerWidth')
     if over > 0: failures.append(f'{label}: horizontal overflow {over}px')
@@ -52,6 +58,8 @@ def check_page(page, label, failures):
     if broken: failures.append(f'{label}: broken images {broken}')
     wrapped = page.evaluate(WRAPPED)
     if wrapped: failures.append(f'{label}: short links/buttons wrap {wrapped}')
+    covered = page.evaluate(COVERED)
+    if covered: failures.append(f'{label}: covered links in the open 選單 {covered}')
 
 
 def main(base, shots, members):

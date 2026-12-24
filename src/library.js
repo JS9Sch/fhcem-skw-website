@@ -50,8 +50,14 @@ async function list(ctx) {
   if (words.length) for (const w of words) { where.push("instr(lower(i.day || ' ' || i.title || ' ' || i.speaker || ' ' || i.passage || ' ' || i.points || ' ' || i.category || ' ' || i.label), ?) > 0"); args.push(w); }
   else if (!deleted) { year = years.some(y => y.year === p.get('year')) ? p.get('year') : years[0]?.year || today(ctx).slice(0, 4); where.push('i.day BETWEEN ? AND ?'); args.push(year + '-01-01', year + '-12-31'); }
   const rows = (await ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE ${where.join(' AND ')} ORDER BY i.day DESC, i.id DESC LIMIT 201`).bind(...args).all()).results;
-  return [{ can: { edit: mine, admin: ctx.can.admin }, today: today(ctx), years, year, more: rows.length > 200, items: rows.slice(0, 200).map(r => out(ctx, r)),
-    ...(mine ? { files_ready: await driveReady(ctx.env) } : {}), ...(ctx.can.admin ? { backup: await libraryBackupStatus(ctx.env, ctx.now) } : {}) }];
+  const items = rows.slice(0, 200).map(r => out(ctx, r));
+  // A 週刊 leads to the 講道 of the same day (seldom more than one).
+  if (type === 'weekly' && !deleted && items.length) {
+    const { results } = await ctx.db.prepare("SELECT day, title, category FROM library_items WHERE type = 'sermon' AND state = 'active' AND day BETWEEN ? AND ? ORDER BY id DESC").bind(items.at(-1).day, items[0].day).all();
+    for (const i of items) { const same = results.filter(s => s.day === i.day); if (same.length) i.sermons = same.map(s => s.title || s.category); }
+  }
+  return [{ can: { edit: mine, admin: ctx.can.admin, ...(ctx.can.edit ? { types: ctx.can.types } : {}) }, today: today(ctx), years, year, more: rows.length > 200, items,
+    ...(ctx.can.edit ? { files_ready: await driveReady(ctx.env) } : {}), ...(ctx.can.admin ? { backup: await libraryBackupStatus(ctx.env, ctx.now) } : {}) }];
 }
 const one = async ctx => { const item = await get(ctx, Number(ctx.url.searchParams.get('id'))); return [{ can: { edit: ctx.can.types.includes(item.type) }, item: out(ctx, item) }]; };
 

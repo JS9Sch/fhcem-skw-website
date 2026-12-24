@@ -5,12 +5,13 @@ Fresh data first (needs ffmpeg for the test recording):
   npx wrangler d1 migrations apply ATT_DB --local
   python3 scripts/check-library.py --seed > /tmp/library-seed.sql
   npx wrangler d1 execute ATT_DB --local --file /tmp/library-seed.sql
-usage: python3 scripts/check-library.py https://localhost:8787 [--shots DIR] [--part editor|member]
-Reads the member and the local admin password hidden (getpass). The two parts need nothing from
-each other, so they may run side by side against two local sites, each with fresh data. Covers: 會友 see no editing and may
+usage: python3 scripts/check-library.py https://localhost:8787 [--shots DIR] [--part editor|several|member]
+Reads the member and the local admin password hidden (getpass). The parts need nothing from
+each other: run each against a local site with fresh data, side by side if you like. Covers: 會友 see no editing and may
 not write; 週刊 upload with the date taken from the file name, replacing, 舊版, deleting, 還原;
 月訊; 講道 with a recording in parts over a broken connection, playing and seeking, opening the
 recording's address refused, 講義, field errors, search, years; 加入舊週刊; 內容管理 link;
+一次過加入多項 (four at once, what is missing, 講道 that is there already, partly refused); 週刊 → 講道 and back;
 no overflow and controls of at least 44px at 320, 390 and 1440.
 """
 import base64, getpass, subprocess, sys, tempfile, time, uuid
@@ -132,12 +133,44 @@ def editor(b, tmp):
     first.get_by_role('link', name='修改').click(); a.locator('#lib-note').fill('未儲存')
     a.get_by_role('link', name='取消').click(); answer(a, '有未儲存的內容', '留在這裏'); expect(a.locator('#lib-note')).to_have_value('未儲存')
     a.get_by_role('link', name='取消').click(); answer(a, '有未儲存的內容', '離開'); expect(a.locator('.lib-sermon').first).to_be_visible(); ok('leaving with unsaved words asks first')
-    a.goto(BASE + '/members/edit/'); expect(a.locator('.cms-work a[href="/members/resources/"]')).to_be_visible(); a.locator('[data-lib]').click(); expect(a.locator('.ui-menu li')).to_have_text(['新增講道', '上載週刊', '上載月訊', '上載奉獻明細表']); a.locator('.ui-menu').get_by_text('上載奉獻明細表').click(); expect(a.get_by_role('heading', name='上載奉獻明細表')).to_be_visible(); ok('講道 published and changed; 內容管理 leads here'); c.close()
+    a.goto(BASE + '/members/edit/'); expect(a.locator('.cms-work a[href="/members/resources/"]')).to_be_visible(); a.locator('[data-lib]').click(); expect(a.locator('.ui-menu li')).to_have_text(['一次過加入多項', '新增講道', '上載週刊', '上載月訊', '上載奉獻明細表']); a.locator('.ui-menu').get_by_text('上載奉獻明細表').click(); expect(a.get_by_role('heading', name='上載奉獻明細表')).to_be_visible(); ok('講道 published and changed; 內容管理 leads here'); c.close()
     # the same work on a phone
     c, m = session(b, admin_pw, 390, 844)
     for q, n in [('?new=1', 'sermon-form'), ('?tab=monthly&new=1', 'monthly-form'), ('', 'sermons-editor'), ('?tab=weekly', 'weekly-editor'), ('?tab=weekly&import=1', 'import')]: m.goto(PAGE + q); expect(m.locator('#lib-root .panel').first).to_be_visible(); layout(m, n + '-390')
     m.goto(PAGE); expect(m.locator('.lib-sermon').first).to_be_visible(); expect(m.locator('.top')).to_be_hidden(); m.get_by_role('button', name='功能').click(); expect(m.locator('.ui-menu [aria-current]')).to_have_text('講道及資源')
     m.locator('.ui-menu').get_by_role('link', name='詩歌庫').click(); expect(m.locator('main h1')).to_have_text('詩歌庫'); expect(m.locator('.ui-menu')).to_have_count(0); c.close(); ok('editing screens and the menu on a phone')
+
+
+def several(b, tmp):
+    f = {n: tmp / n for n in ['12月27日 主日報告與程序.pdf', '月訊(26年12月份).pdf', '奉獻明細表.pdf', '程序.docx', '示範錄音.mp3']}
+    for n in f: f[n].write_bytes(pdf(n))
+    sound(f['示範錄音.mp3'], 20, '64k'); c, a = session(b, admin_pw, 1440, 1000); at, tag = (lambda k: a.locator('#lib-' + k)), lambda t: a.locator(f'[data-part={t}] .ui-tag')
+    bar = a.locator('.lib-bar'); go = bar.locator('[type=submit]')
+    a.goto(PAGE + '?tab=weekly'); a.get_by_role('link', name='一次過加入多項').click(); expect(a.locator('.lib-part h3')).to_have_text(['週刊', '講道', '月訊', '奉獻明細表'])
+    go.click(); expect(bar).to_contain_text('未有可發佈的項目'); at('weekly-pdf').set_input_files(f['12月27日 主日報告與程序.pdf']); expect(tag('weekly')).to_have_text('會發佈'); assert at('weekly-day').input_value()[5:] == '12-27'
+    # the 講道 is on the day of the 週刊, or the Sunday before it; one that is there already is named
+    at('weekly-day').fill('2026-12-13'); expect(at('sermon-day')).to_have_value('2026-12-13'); a.locator('[data-when=before]').click(); expect(at('sermon-day')).to_have_value('2026-12-06'); expect(at('found')).to_contain_text('已有講道「在等候中盼望」')
+    at('weekly-day').fill('2026-12-27'); expect(at('sermon-day')).to_have_value('2026-12-20'); a.locator('[data-when=same]').click(); expect(at('sermon-day')).to_have_value('2026-12-27'); expect(at('found')).to_be_empty()
+    at('sermon-speaker').fill('示範講員甲'); go.click(); expect(at('sermon-title-e')).to_have_text('請填寫講題。'); at('sermon-title').fill('新年的盼望'); at('sermon-title').press('Enter')
+    at('monthly-pdf').set_input_files(f['月訊(26年12月份).pdf']); at('offering-pdf').set_input_files(f['奉獻明細表.pdf']); expect(go).to_have_text('發佈 4 項'); expect(tag('offering')).to_have_text('未選月份'); expect(bar).to_contain_text('奉獻明細表（未選月份）'); layout(a, 'several-1440'); assert at('monthly-day').input_value() + at('monthly-day-m').input_value() == '202612'
+    go.click(); expect(at('offering-day-e')).to_have_text('請選擇月份。'); at('offering-day-m').select_option('10'); go.click(); expect(a.get_by_role('heading', name='已發佈 4 項')).to_be_visible(); expect(a.locator('.lib-issue')).to_have_count(4); layout(a, 'several-done-1440'); ok('four items with one press; the empty month and 講題 are asked for')
+    a.get_by_role('link', name='查看講道').click(); expect(a.locator('.lib-sermon[open]')).to_contain_text('新年的盼望'); c.close()
+    # the same week again on a phone: 週刊 is there already, 講道 is completed with its recording
+    c, a = session(b, admin_pw, 390, 844); bar = a.locator('.lib-bar'); go = bar.locator('[type=submit]')
+    a.goto(PAGE + '?tab=weekly&new=all'); at('weekly-pdf').set_input_files(f['12月27日 主日報告與程序.pdf']); expect(tag('weekly')).to_have_text('會發佈'); at('weekly-day').fill('2026-12-27'); at('sermon-title').fill('重複的'); a.get_by_role('button', name='補充這一篇').click(); answer(a, '改為補充這一篇', '繼續')
+    expect(at('sermon-speaker')).to_have_value('示範講員甲'); expect(tag('sermon')).to_have_text('未填寫'); layout(a, 'several-complete-390'); a.locator('.lib-more summary').click(); expect(at('sermon-category')).to_have_value('崇拜講道'); at('sermon-points').fill('一、盼望'); at('sermon-youtube').fill('https://youtu.be/x')
+    at('monthly-pdf').set_input_files(f['程序.docx']); expect(at('monthly-pdf-e')).to_contain_text('Word 檔請先另存為 PDF'); go.click(); answer(a, '月訊有檔案未能上載', '取消'); expect(at('monthly-pdf-e')).to_contain_text('Word 檔'); go.click(); answer(a, '月訊有檔案未能上載', '先發佈其他內容')
+    late = a.evaluate("new Date(Date.now()+8*36e5).toISOString().slice(0,10)") < '2026-12-27'  # before that Sunday a recording is unlikely
+    if late: answer(a, '12 月 27 日還未到', '日期正確')
+    answer(a, '已有週刊', '不更換'); expect(bar).to_contain_text('週刊、講道未能發佈'); expect(at('weekly-form-e')).to_contain_text('沒有更換'); expect(at('sermon-youtube-e')).to_contain_text('YouTube'); layout(a, 'several-refused-390')
+    at('sermon-youtube').fill(''); at('sermon-audio').set_input_files(f['示範錄音.mp3']); expect(a.locator('[data-slot=audio] li').first).to_contain_text('示範錄音.mp3'); go.click(); answer(a, '月訊有檔案未能上載', '先發佈其他內容')
+    if late: answer(a, '12 月 27 日還未到', '日期正確')
+    answer(a, '已有週刊', '用新檔案更換'); expect(a.get_by_role('heading', name='已發佈 2 項')).to_be_visible(); layout(a, 'several-done-390'); assert len(api(c, 'GET', 'list?type=sermon&q=2026-12-27')['items']) == 1, 'completed, not added twice'; ok('an issue that is there already, a Word file and a wrong link: the rest is published, nothing twice')
+    a.goto(PAGE + '?new=all'); at('sermon-title').fill('未儲存'); a.get_by_role('link', name='取消').click(); answer(a, '有未儲存的內容', '離開'); expect(a.locator('.lib-sermon').first).to_be_visible(); c.close()
+    c, a = session(b, admin_pw, 320, 700)
+    for q, n in [('?tab=weekly&new=all', 'several-320'), ('?tab=weekly', 'weekly-editor-320')]: a.goto(PAGE + q); expect(a.locator('#lib-root .panel').first).to_be_visible(); layout(a, n)
+    a.goto(PAGE + '?tab=weekly&new=all'); assert a.locator('.lib-when button').first.bounding_box()['height'] < 75, 'a date breaks into four lines at 320 pixels'  # two lines; three with a wide fallback font
+    c.close(); ok('leaving asks first; 320 wide')
 
 
 def member(b, tmp):
@@ -167,8 +200,11 @@ def member(b, tmp):
             if tab in ('weekly', 'monthly'): expect(m.locator('#lib-old .panel')).to_be_visible()
             if tab in ('monthly', 'offering'): expect(m.locator('.lib-issue, .lib-newest')).to_have_count(3)
             layout(m, f'{tab}-{w}')
+        m.goto(PAGE + '?tab=weekly'); expect(m.locator('.lib-newest').get_by_role('link', name='的講道：道成肉身的盼望')).to_be_visible(); expect(m.locator('[data-sermon]')).to_have_count(3)  # none on 12 月 13 日
+        m.locator('.lib-issue', has_text='11 月 29 日').get_by_role('link', name='的講道').click(); expect(m.locator('.lib-sermon[open]')).to_contain_text('同心建立教會'); expect(m.locator('.lib-body iframe')).to_be_in_viewport()
+        m.go_back(); expect(m.locator('.lib-issue', has_text='11 月 29 日')).to_be_in_viewport()
         if w == 390:
-            m.goto(PAGE + '?tab=weekly'); href = m.locator('.lib-newest').get_by_role('link', name='開啟').get_attribute('href'); r = c.request.get(BASE + href); assert r.ok and r.headers['content-type'] == 'application/pdf' and r.body() == pdf('weekly2026-12-20')
+            ok('週刊 leads to the 講道 of that day; 「上一頁」 returns to the row'); m.goto(PAGE + '?tab=weekly'); href = m.locator('.lib-newest').get_by_role('link', name='開啟').get_attribute('href'); r = c.request.get(BASE + href); assert r.ok and r.headers['content-type'] == 'application/pdf' and r.body() == pdf('weekly2026-12-20')
             assert 'attachment' in c.request.get(BASE + href + '?download').headers['content-disposition']
             look = lambda: [c.request.get(u) for u in (BASE + href, play[2])]
             assert [(r.status, r.headers['cache-control']) for r in look()] == [(200, 'private, no-store')] * 2
@@ -178,7 +214,7 @@ def member(b, tmp):
 
 with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     b = p.chromium.launch()
-    for name, part in [('editor', editor), ('member', member)]:
+    for name, part in [('editor', editor), ('several', several), ('member', member)]:
         if PART in (None, name): part(b, Path(tmp))
     b.close()
 assert not errors, errors

@@ -116,7 +116,7 @@ root.addEventListener('click', async e => {
 function facts(type) {
   const all = items(type), t = S.types[type];
   if (t.single) return all[0] ? `上次修改：${when(all[0].updated_at)}` : '';
-  if (type === 'event') { const next = sorted('event', 'live')[0]; if (next) return `${next.data.start_date < hk().slice(0, 10) ? '進行中' : '下一個'}：${day(next.data.start_date)} ${next.name}`; }
+  if (type === 'event') { const next = sorted('event', 'live')[0]; if (next) return `${`${next.data.start_date}T${next.data.start_time || '24:00'}` <= hk() ? '進行中' : '下一個'}：${day(next.data.start_date)} ${next.name}`; }
   if (PHASES[type]) return PHASES[type].map(([p, n]) => [n, all.filter(i => i.phase === p).length]).filter(x => x[1]).map(x => x.join(' ')).join('・') || '未有內容，網站不會顯示這部分';
   return all.length ? `${all.length} ${type === 'staff' ? '位' : '項'}` : '未有內容，網站不會顯示這部分';
 }
@@ -134,7 +134,11 @@ function home() {
     ${draftCard(drafts())}${c.urgent && S.types.notice ? `<p class="cms-bar"><a class="ui-b danger" href="#/notice/urgent">${icon('bang')}發出緊急通告</a></p>` : ''}
     ${work.length ? `<ul class="ui-rows cms-work">${work.join('')}</ul>` : ''}<h2>設定及紀錄</h2><ul class="ui-rows cms-work">${tools}</ul><p class="cms-out"><button type="button" class="ui-b" data-logout>登出</button></p>`);
   $$('[data-lower]').forEach(b => b.addEventListener('click', () => lower(S.items.find(i => i.id === Number(b.dataset.lower)), b)));
-  $('[data-lib]')?.addEventListener('click', e => { const list = S.library.flatMap(x => x.type === 'monthly' ? [x.type, 'offering'] : [x.type]).map(t => ({ icon: 'plus', label: LIB[t][1], href: `/members/resources/?${LIB[t][2] ? `tab=${LIB[t][2]}&` : ''}new=1` })); if (list.length > 1) menu(e.currentTarget, '上載', list); else location.href = list[0].href; });
+  $('[data-lib]')?.addEventListener('click', e => {
+    const kinds = S.library.flatMap(x => x.type === 'monthly' ? [x.type, 'offering'] : [x.type]), to = (t, what) => `/members/resources/?${LIB[t][2] ? `tab=${LIB[t][2]}&` : ''}new=${what}`, list = kinds.map(t => ({ icon: 'plus', label: LIB[t][1], href: to(t, 1) }));
+    if (list.length < 2) { location.href = list[0].href; return; }
+    menu(e.currentTarget, '上載', [{ icon: 'library', label: '一次過加入多項', href: to(kinds.includes('weekly') ? 'weekly' : kinds[0], 'all') }, ...list]);
+  });
   $('[data-logout]').addEventListener('click', e => { const b = e.currentTarget; memberNav.logout(b, () => { b.textContent = '登出未完成，請再試'; }); });
 }
 // One tap takes the banner off every page; the notice itself stays.
@@ -154,7 +158,7 @@ async function restoreItem(v, name, at) {
   const r = await api('POST', '/restore', { id: v.item_id, to: v.version, version: v.current });
   await done({ to: location.hash, title: `已還原「${r.item.name}」`, text: saved(r.item), item: r.item, undo: at ? undoSave(r.item, v.now_state === 'removed' ? 'create' : 'edit') : undoSave(r.item, 'create') });
 }
-const saved = i => i.banner ? '緊急橫額現正在每一頁頂部顯示。' : i.phase === 'soon' ? `會在 ${day(i.data.starts)} 開始顯示。` : i.phase === 'past' ? (i.type === 'event' ? '日期已過，會放在活動頁的「過往活動」。' : '日期已過，網站現時不會顯示。') : '網站已更新。';
+const saved = i => i.banner ? '緊急橫額現正在每一頁頂部顯示。' : i.phase === 'soon' ? `會在 ${day(i.data.starts)} 開始顯示。` : i.phase === 'past' ? (i.type === 'event' ? '活動已完結，會放在活動頁的「過往活動」。' : '日期已過，網站現時不會顯示。') : '網站已更新。';
 
 // ---- 清單 ----
 const views = {}, view = type => views[type] ||= { phase: 'live', q: '', shown: 30 };
@@ -534,6 +538,7 @@ function person(p, extra = '') {
 }
 
 // ---- 使用指南: only what this person may do. The pictures are made by scripts/make-guide.py. ----
+// A step is its words, or [words, number of its picture] where some people do not have every step.
 const GUIDE = [
   ['publish', '發佈通告、活動或其他內容', t => t.some(x => !x.single), () => ['在主頁按那一行右邊的「＋」。', '填寫標題和內容。有「必填」的一定要填；右邊是已用字數。', '按「誰可以看及顯示日期」，可以設為只限會友，或定下顯示日期。', '手機先按「預覽」看看，再按「發佈」，網站便會即時更新。']],
   ['files', '加入海報、相片或 PDF', t => t.some(x => x.fields.some(f => ['images', 'files'].includes(f.type))), () => ['按「加入圖片」或「加入 PDF」，再選檔案。用電腦可以把檔案拖進方格。', '等候上載完成。相片會自動縮小，不用先處理。', '有多張圖片時，按「放最前」選擇首頁用的一張；按垃圾桶可以移除。']],
@@ -541,12 +546,15 @@ const GUIDE = [
   ['restore', '改錯了，怎樣還原', t => t.length, () => ['剛剛發佈的：按訊息內的「復原」。', '較早前修改的：在清單按「⋯」，再按「修改紀錄」。', '找出要用回的版本，按「還原到這個版本」。現在的內容仍會留在紀錄。', '已移除的：在清單底部按「已移除」，再按「⋯」，選「還原」。']],
   ['order', '改次序', t => t.some(x => x.ordered) || S.types.notice || S.types.event, () => ['首頁：在主頁按「首頁消息次序」。聚會時間、同工名單等：在清單按「改次序」。', '按箭嘴移動，或按住左邊的點拖動。', '完成後按「儲存次序」。']],
   ['copy', '用上一次的活動再發佈', () => S.types.event || S.types.notice, () => ['在清單按「⋯」，選「複製為新活動」。', '填上新日期，重新加入海報，再按「發佈」。原有的活動不會改變。']],
-  ['library', '上載週刊、月訊或講道', () => S.library, () => [`在主頁按「${libName()}」右邊的「＋」。`, '選擇要上載的類別。', '選擇檔案。週刊和月訊的日期會按檔名填上，請核對。', '按「發佈」，會友即時可以看到。']],
+  ['library', '加入週刊、講道或月訊', () => S.library, () => {
+    const has = t => S.library.some(x => x.type === t), files = has('weekly') || has('monthly'), many = S.library.length > 1 || files && !has('weekly');
+    return [`在主頁按「${libName()}」右邊的「＋」。`, many && ['按「一次過加入多項」。只加一項時，按該項便可。', 2], files && ['選擇檔案。日期會按檔名填上，請核對。', 3], has('sermon') && [`填寫講道的日期和講題。${many ? '留空的部分不會加入。' : ''}`, 4], ['按「發佈」，會友即時可以看到。', 5]].filter(Boolean);
+  }],
   ['people', '加入 Google 帳戶', () => S.can.people, () => ['在主頁按「准許名單」右邊的「＋」。', '填寫稱呼，以及對方的 Google 帳戶電郵。', '選擇範本，可以多選，例如「詩歌」加「點名」。需要時再逐項開關。', '按「加入名單」，然後通知對方在登入頁按「用 Google 帳戶登入」。']],
 ];
 function guide(open) {
   const mine = GUIDE.filter(g => g[2](Object.values(S.types)));
-  shell('使用指南', `<p class="lead">按題目展開。紅框是要按或要看的位置；圖中的內容只作示範。</p>${mine.map(([key, name, , steps]) => `<details class="cms-sec" id="g-${key}"${key === open || mine.length === 1 ? ' open' : ''}><summary><b>${name}</b></summary><ol class="cms-steps">${steps().map((x, i) => `<li><p>${esc(x)}</p><img src="/assets/guide/${key}-${i + 1}.webp" alt="" width="390" height="280" loading="lazy"></li>`).join('')}</ol></details>`).join('')}`, ['#/', '']);
+  shell('使用指南', `<p class="lead">按題目展開。紅框是要按或要看的位置；圖中的內容只作示範。</p>${mine.map(([key, name, , steps]) => `<details class="cms-sec" id="g-${key}"${key === open || mine.length === 1 ? ' open' : ''}><summary><b>${name}</b></summary><ol class="cms-steps">${steps().map((x, i) => [].concat(x, i + 1)).map(([x, n]) => `<li><p>${esc(x)}</p><img src="/assets/guide/${key}-${n}.webp" alt="" width="390" height="280" loading="lazy"></li>`).join('')}</ol></details>`).join('')}`, ['#/', '']);
   $('#g-' + open)?.scrollIntoView();
 }
 

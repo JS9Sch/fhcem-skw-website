@@ -72,10 +72,11 @@ export function whenText(e) {
   if (end) return `${first} 至 ${dayText(end, end.slice(0, 4) !== e.start_date.slice(0, 4))}${e.end_time ? ' ' + e.end_time : ''}`;
   return first + (e.end_time ? `–${e.end_time}` : '');
 }
-// 'soon' | 'live' | 'past' for one item at this Hong Kong time.
+// 'soon' | 'live' | 'past' for one item at this Hong Kong time. An event is over at its end time;
+// without one, when its last day is over.
 export function phase(type, d, hk) {
   const day = hk.slice(0, 10);
-  if (type === 'event' || type === 'outside') return (d.end_date || d.start_date) < day ? 'past' : 'live';
+  if (type === 'event' || type === 'outside') return `${d.end_date || d.start_date}T${d.end_time || '24:00'}` <= hk ? 'past' : 'live';
   if (d.starts && d.starts > day) return 'soon';
   if (d.ends && d.ends < day) return 'past';
   return 'live';

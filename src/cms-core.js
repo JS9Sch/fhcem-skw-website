@@ -10,8 +10,8 @@ const imgs = (label = '圖片', max = 6) => ({ key: 'images', label, type: 'imag
 const pdfs = { key: 'files', label: '附件 PDF', type: 'files', max: 5 };
 const youtube = { key: 'youtube', label: 'YouTube 短片連結', type: 'youtube', help: '先把短片上載到教會 YouTube 頻道，再貼上連結。' };
 const dates = [
-  { key: 'start_date', label: '開始日期', type: 'date', required: true, half: true }, { key: 'start_time', label: '開始時間', type: 'time', half: true },
-  { key: 'end_date', label: '結束日期', type: 'date', half: true, help: '只有一天可留空。' }, { key: 'end_time', label: '結束時間', type: 'time', half: true },
+  { key: 'start_date', label: '開始日期', type: 'date', required: true, half: true }, { key: 'start_time', label: '開始時間', type: 'time', half: true, help: '香港時間。' },
+  { key: 'end_date', label: '結束日期', type: 'date', half: true, help: '只有一天可留空。' }, { key: 'end_time', label: '結束時間', type: 'time', half: true, help: '到時自動收起；留空則在最後一日完結後收起。' },
   { key: 'place', label: '地點', type: 'text', max: 80 },
 ];
 const shownDates = [
@@ -27,7 +27,7 @@ const home = [
 export const TYPES = {
   notice: { name: '最新消息及通告', one: '通告', page: '/notices/', sections: [
     ['通告內容', [title, body(), imgs(), pdfs, { key: 'url', label: '相關連結', type: 'url' }]], ['誰可以看及顯示日期', [VISIBILITY, ...shownDates]], ['首頁', home],
-    ['緊急橫額', [{ key: 'urgent', label: '在全站頂部顯示紅色橫額', type: 'bool', help: '橫額會寫上這項通告的標題，時間到自動消失。' }, { key: 'urgent_until', label: '橫額消失時間', type: 'datetime', when: 'urgent' }]]] },
+    ['緊急橫額', [{ key: 'urgent', label: '在全站頂部顯示紅色橫額', type: 'bool', help: '橫額會寫上這項通告的標題，時間到自動消失。' }, { key: 'urgent_until', label: '橫額消失時間', type: 'datetime', when: 'urgent', help: '香港時間。' }]]] },
   event: { name: '活動', one: '活動', page: '/activities/', sections: [['活動資料', [title, ...dates, body('簡介')]], ['海報、短片及附件', [imgs('海報'), youtube, pdfs, { key: 'signup', label: '報名連結', type: 'url' }]], ['誰可以看及首頁', [VISIBILITY, ...home]]] },
   spare: { name: '其他消息（備用區域）', one: '消息', page: '/', ordered: true, sections: [['內容', [title, body()]], ['圖片、短片及附件', [imgs(), youtube, pdfs]], ['誰可以看及顯示日期', [VISIBILITY, ...shownDates]]] },
   outside: { name: '堂外聚會推介', one: '堂外聚會', page: '/activities/', sections: [['聚會資料', [title, { key: 'host', label: '主辦機構', type: 'text', max: 60 }, ...dates, body('簡介', 1000)]], ['海報及連結', [{ key: 'url', label: '詳情連結', type: 'url' }, imgs('海報', 2)]], ['誰可以看', [VISIBILITY]]] },

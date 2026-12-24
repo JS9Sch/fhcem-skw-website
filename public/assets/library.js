@@ -1,5 +1,5 @@
 // 講道及資源 in 肢體專區 (/members/resources/): 講道, 週刊, 月訊, 奉獻明細表 and 相片集. Everyone signed in reads
-// and listens; editors also upload. Drawn inside the member app (src/member-app.txt), which gives
+// and listens; editors also upload, one item at a time or several on one page. Drawn inside the member app (src/member-app.txt), which gives
 // $, title, workShell, toast, go, routeSequence and sgLoadPicker; the boxes, bars and questions are
 // in ui.js. No church data is in this file.
 window.library = (() => {
@@ -10,11 +10,13 @@ const ERR = { offline: '網絡未連接。恢復網絡後再試。', forbidden: 
 const FINAL = ['not_pdf', 'not_audio', 'empty_file', 'too_large', 'forbidden', 'login', 'drive_not_connected', 'invalid_slot'];
 const WEEK = '日一二三四五六', esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-const weekday = d => WEEK[new Date(d + 'T00:00:00Z').getUTCDay()];
-const dayText = (d, year) => `${year ? Number(d.slice(0, 4)) + ' 年 ' : ''}${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日（${weekday(d)}）`;
+const weekday = d => WEEK[dow(d)];
+const dayText = (d, year) => `${year ? Number(d.slice(0, 4)) + ' 年 ' : ''}${dateOnly(d)}（${weekday(d)}）`;
 const monthText = d => `${Number(d.slice(0, 4))} 年 ${Number(d.slice(5, 7))} 月`;
 const issueName = i => byMonth(i.type) ? monthText(i.day) : dayText(i.day, true);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const dow = d => new Date(d + 'T00:00:00Z').getUTCDay(), coming = d => addDays(d, (7 - dow(d)) % 7); // coming: the next Sunday, or that day itself
+const dateOnly = d => `${Number(d.slice(5, 7))} 月 ${Number(d.slice(8, 10))} 日`;
 const url = p => { const q = new URLSearchParams(Object.entries(p).filter(([, v]) => v)); return '/members/resources/' + (String(q) ? '?' + q : ''); };
 const params = () => Object.fromEntries(new URLSearchParams(location.search));
 let S = null; // the last list answer, with .type
@@ -78,6 +80,7 @@ async function load(sequence) {
     if (p.edit) { const d = await api('GET', 'item?id=' + Number(p.edit)); if (!here()) return; if (d.can.edit) return form(root, d.item.type, d.item); }
     S = { type: tab, ...await api('GET', 'list?' + new URLSearchParams({ type: tab, year: p.year || '', q: p.q || '', deleted: p.deleted || '' })) };
     if (!here()) return;
+    if (p.new === 'all' && kinds().length > 1) return together(root, tab);
     if (wants && S.can.edit) return p.new ? form(root, tab) : p.import && OLD.includes(tab) ? importer(root, tab) : deleted(root, tab);
     list(root, tab, p);
   } catch (e) {
@@ -88,7 +91,7 @@ async function load(sequence) {
   }
 }
 const yearPick = (tab, y) => S.years.length > 1 && !S.query ? `<label class="att-pick lib-year">年份<select id="lib-year">${S.years.map(x => `<option value="${x.year}"${x.year === y ? ' selected' : ''}>${x.year} 年（${x.n}）</option>`).join('')}</select></label>` : '';
-const editBar = tab => S.can.edit ? `<div class="att-actions lib-tools"><a class="att-btn primary" href="${url({ tab, new: 1 })}">${tab === 'sermon' ? '新增講道' : '上載' + ONE[tab]}</a>${!OLD.includes(tab) ? '' : `<a class="att-btn" href="${url({ tab, import: 1 })}">加入舊${ONE[tab]}</a>`}<a class="att-btn" href="${url({ tab, deleted: 1 })}">已刪除</a></div>${S.files_ready ? '' : `<p class="lib-warn">${ERR.drive_not_connected}</p>`}${S.backup && (S.backup.error || (S.backup.late && S.backup.ok)) ? `<p class="lib-warn"><b>每晚備份需要處理。</b>${esc(S.backup.error || '超過兩日沒有成功備份。')}</p>` : ''}` : '';
+const editBar = tab => S.can.edit ? `<div class="att-actions lib-tools">${kinds().length > 1 ? `<a class="att-btn primary" href="${url({ tab: tab === 'sermon' ? '' : tab, new: 'all' })}">一次過加入多項</a>` : ''}<a class="att-btn${kinds().length > 1 ? '' : ' primary'}" href="${url({ tab, new: 1 })}">${tab === 'sermon' ? '新增講道' : '上載' + ONE[tab]}</a>${!OLD.includes(tab) ? '' : `<a class="att-btn" href="${url({ tab, import: 1 })}">加入舊${ONE[tab]}</a>`}<a class="att-btn" href="${url({ tab, deleted: 1 })}">已刪除</a></div>${S.files_ready ? '' : `<p class="lib-warn">${ERR.drive_not_connected}</p>`}${S.backup && (S.backup.error || (S.backup.late && S.backup.ok)) ? `<p class="lib-warn"><b>每晚備份需要處理。</b>${esc(S.backup.error || '超過兩日沒有成功備份。')}</p>` : ''}` : '';
 
 function list(root, tab, p) {
   S.query = p.q || '';
@@ -110,12 +113,18 @@ function list(root, tab, p) {
     box.innerHTML = sermonBody(i); bindAudio(box, i);
   }));
   if (OLD.includes(tab)) oldFolder(tab);
+  // From a 週刊 to its 講道 (?day=), and with 「上一頁」 back to the same row.
+  root.querySelectorAll('[data-sermon]').forEach(a => a.addEventListener('click', () => history.replaceState(null, '', url({ tab, year: S.year, day: a.dataset.sermon }))));
+  const there = /^\d{4}-\d\d-\d\d$/.test(p.day || '') ? root.querySelectorAll(`[data-day="${p.day}"]`) : [];
+  if (!there.length) return;
+  if (tab === 'sermon' && there.length === 1) there[0].open = true;
+  there[0].scrollIntoView(); $('summary,[data-sermon]', there[0])?.focus({ preventScroll: true });
 }
 const audioOf = i => i.files.find(f => f.slot === 'audio'), handouts = i => i.files.filter(f => f.slot === 'handout');
 const tag = t => `<span class="lib-tag">${t}</span>`;
 function sermonRow(i) {
   const has = [i.youtube && '影片', audioOf(i) && '錄音', i.link && '錄音連結', handouts(i).length && '講義'].filter(Boolean);
-  return `<li><details class="lib-sermon" data-id="${i.id}"><summary><time datetime="${i.day}">${dayText(i.day, !!S.query)}</time><span class="lib-main"><b>${esc(i.title || i.category || '（沒有講題）')}</b><small>${[i.speaker, i.passage].filter(Boolean).map(esc).join('・')}</small></span><span class="lib-tags">${has.map(tag).join('')}</span></summary><div class="lib-body"></div></details></li>`;
+  return `<li><details class="lib-sermon" data-id="${i.id}" data-day="${i.day}"><summary><time datetime="${i.day}">${dayText(i.day, !!S.query)}</time><span class="lib-main"><b>${esc(i.title || i.category || '（沒有講題）')}</b><small>${[i.speaker, i.passage].filter(Boolean).map(esc).join('・')}</small></span><span class="lib-tags">${has.map(tag).join('')}</span></summary><div class="lib-body"></div></details></li>`;
 }
 function sermonBody(i) {
   const a = audioOf(i), none = !i.youtube && !a && !i.link, extra = [i.category && i.category !== '崇拜講道' ? ['類別', i.category] : 0, i.points ? ['內容重點', i.points] : 0].filter(Boolean);
@@ -123,7 +132,7 @@ function sermonBody(i) {
     ${a ? `<audio class="lib-audio" aria-label="${esc(i.title)}錄音" controls preload="metadata" controlslist="nodownload" src="${esc(a.url)}">這個瀏覽器不能播放錄音。</audio><p class="error" role="alert"></p>` : ''}
     ${i.youtube ? `<div class="lib-video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(i.youtube)}" title="${esc(i.title)}影片" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : ''}
     ${i.link ? `<p><a class="att-btn" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">在 Google Drive 開啟錄音</a></p>` : ''}
-    ${none ? `<p class="att-help">${i.ended ? '錄音的開放日期已過。' : '這一篇沒有錄音。'}</p>` : ''}${i.note ? `<p class="att-help">${esc(i.note)}</p>` : ''}
+    ${none ? `<p class="att-help">${i.ended ? '錄音的開放日期已過。' : '未有錄音。'}</p>` : ''}${i.note ? `<p class="att-help">${esc(i.note)}</p>` : ''}
     ${S.can.edit && i.until ? `<p class="att-help">錄音只開放至 ${dayText(i.until, true)}${i.until < S.today ? '，會友現在看不到。' : '。'}</p>` : ''}
     ${handouts(i).length || S.can.edit ? `<div class="att-actions">${handouts(i).map((f, n, all) => `<a class="att-btn" href="${esc(f.url)}" target="_blank" rel="noopener">開啟講義${all.length > 1 ? n + 1 : ''}（${size(f.size)}）</a>`).join('')}${S.can.edit ? `<a class="att-btn" href="${url({ edit: i.id })}">修改</a>` : ''}</div>` : ''}`;
 }
@@ -133,8 +142,8 @@ function bindAudio(box, i) {
   a.addEventListener('error', () => { $('.error', box).textContent = '未能播放錄音。請檢查網絡，或重新開啟這一頁再試。'; });
   a.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: i.title, artist: i.speaker, album: '信望愛福音會筲箕灣堂' }); });
 }
-const issueButtons = (i, main) => `<div class="att-actions">${i.files.map(f => `<a class="att-btn${main ? ' primary' : ''}" href="${esc(f.url)}" target="_blank" rel="noopener" aria-label="開啟 ${issueName(i)}${ONE[i.type]}">開啟</a><a class="att-btn" href="${esc(f.url)}?download" aria-label="下載 ${issueName(i)}${ONE[i.type]}，${size(f.size)}">下載</a>`).join('')}${S.can.edit ? `<a class="att-btn" href="${url({ tab: i.type, edit: i.id })}" aria-label="修改 ${issueName(i)}${ONE[i.type]}">修改</a>` : ''}</div>`;
-const issueRow = i => `<li class="lib-issue"><span class="lib-main"><b>${byMonth(i.type) ? monthText(i.day) : dayText(i.day)}</b>${i.label ? `<small>${esc(i.label)}</small>` : ''}</span>${issueButtons(i)}</li>`;
+const issueButtons = (i, main) => `<div class="att-actions">${i.files.map(f => `<a class="att-btn${main ? ' primary' : ''}" href="${esc(f.url)}" target="_blank" rel="noopener" aria-label="開啟 ${issueName(i)}${ONE[i.type]}">開啟</a><a class="att-btn" href="${esc(f.url)}?download" aria-label="下載 ${issueName(i)}${ONE[i.type]}，${size(f.size)}">下載</a>`).join('')}${S.can.edit ? `<a class="att-btn lib-fix" href="${url({ tab: i.type, edit: i.id })}" aria-label="修改 ${issueName(i)}${ONE[i.type]}">修改</a>` : ''}${i.sermons ? `<a class="att-btn" data-sermon="${i.day}" href="${url({ year: i.day.slice(0, 4), day: i.day })}" aria-label="${issueName(i)}的講道：${esc(i.sermons.join('；'))}">講道</a>` : !main && S.items.some(x => x.sermons) ? '<span class="att-btn lib-gap" aria-hidden="true">講道</span>' : ''}</div>`;
+const issueRow = i => `<li class="lib-issue" data-day="${i.day}"><span class="lib-main"><b>${byMonth(i.type) ? monthText(i.day) : `<span>${dateOnly(i.day)}</span>${dow(i.day) ? `（${weekday(i.day)}）` : '<i>（日）</i>'}`}</b>${i.label ? `<small>${esc(i.label)}</small>` : ''}</span>${issueButtons(i)}</li>`;
 
 // The church's own Google folders: older issues not yet on the website, and 相片集.
 let sources = null;
@@ -148,98 +157,223 @@ const row = (id, label, control, help = '') => `<div class="lib-f" data-f="${id}
 const text = (id, v, max, extra = '') => `<input id="lib-${id}" value="${esc(v)}" maxlength="${max}" autocomplete="off" aria-describedby="lib-${id}-e" ${extra}>`;
 const monthPick = (id, day, today, unknown) => { const y = Number(day.slice(0, 4)), last = Number(today.slice(0, 4)) + 1; return `<span class="lib-month"><select id="lib-${id}" aria-label="年份">${Array.from({ length: Math.max(last - 2000, last - y) + 1 }, (_, n) => last - n).map(n => `<option value="${n}"${n === y ? ' selected' : ''}>${n} 年</option>`).join('')}</select><select id="lib-${id}-m" aria-label="月份">${unknown ? '<option value="">月份</option>' : ''}${Array.from({ length: 12 }, (_, n) => `<option value="${String(n + 1).padStart(2, '0')}"${!unknown && n + 1 === Number(day.slice(5, 7)) ? ' selected' : ''}>${n + 1} 月</option>`).join('')}</select></span>`; };
 const readMonth = id => $(`#lib-${id}-m`).value && `${$('#lib-' + id).value}-${$(`#lib-${id}-m`).value}-01`;
-const PICK = { pdf: '選擇 PDF 檔案', audio: '選擇錄音檔', handout: '選擇講義' };
-function form(root, type, item) {
-  const today = S?.today || new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10), i = item || {}, dow = new Date(today + 'T00:00:00Z').getUTCDay();
+const WORDS = ['title', 'speaker', 'passage', 'points', 'youtube', 'link', 'until', 'note', 'category'];
+
+// One item: its fields and files, how it is checked and saved. The page of one item has one part;
+// 一次過加入多項 has up to four (brief), with `p` in front of every id so that they do not mix.
+function part(type, item, today, { p = '', brief = false } = {}) {
+  const i = item || {}, sermon = type === 'sermon', key = crypto.randomUUID(), need = brief ? '' : ' <i>必填</i>';
   // A new 週刊 is for the coming Sunday, a new 講道 for the last one.
-  const day = i.day || (byMonth(type) ? today.slice(0, 8) + '01' : addDays(today, type === 'weekly' ? (7 - dow) % 7 : -dow));
-  const files = { pdf: [], audio: [], handout: [] }, state = { busy: 0, dirty: false, dayTouched: !!item, key: crypto.randomUUID() };
+  const day = i.day || (byMonth(type) ? today.slice(0, 8) + '01' : type === 'weekly' ? coming(today) : addDays(today, -dow(today)));
+  const files = { pdf: [], audio: [], handout: [] }, state = { busy: 0, dirty: false, dayTouched: !!item, failed: new Map() };
   for (const f of i.files || []) files[f.slot].push(f);
-  const back = url({ tab: type === 'sermon' ? '' : type, year: i.day?.slice(0, 4) });
-  const upload = (slot, label, accept, help) => `<div class="lib-f lib-up" data-slot="${slot}" role="group" aria-labelledby="lib-${slot}-l"><b id="lib-${slot}-l">${label}</b><ul></ul>${ui.drop({ attrs: `id="lib-${slot}" accept="${accept}" aria-describedby="lib-${slot}-e"`, title: PICK[slot], hint: help, far: '可以把檔案拖到這裏。' })}<div class="lib-progress" hidden></div><p class="error" id="lib-${slot}-e" role="alert"></p></div>`;
-  const s = type === 'sermon' ? `${row('title', '講題 <i>必填</i>', text('title', i.title, 80, 'required'))}
-      <div class="lib-two">${row('speaker', '講員', text('speaker', i.speaker, 40))}${row('passage', '經文', text('passage', i.passage, 120, 'placeholder="例如：約 3:16-21"'))}</div>
-      ${row('points', '內容重點', `<textarea id="lib-points" rows="4" maxlength="1500">${esc(i.points)}</textarea>`)}
-      <fieldset class="lib-rec"><legend>錄音</legend><p class="lib-notice">兩種方法可選一種。YouTube 連結可以被轉寄；講員不想外傳的，請上載錄音檔，不要貼 YouTube。</p>
-      ${row('youtube', '方法一：YouTube 連結', text('youtube', i.youtube ? 'https://youtu.be/' + i.youtube : '', 200, 'type="url" inputmode="url" autocapitalize="off" placeholder="https://"'))}
+  const at = k => $(`#lib-${p}${k}`), R = (k, ...a) => row(p + k, ...a), T = (k, ...a) => text(p + k, ...a);
+  const pick = slot => slot === 'audio' ? '選擇錄音檔' : slot === 'handout' ? '選擇講義' : brief ? `選擇${ONE[type]} PDF` : '選擇 PDF 檔案';
+  const upload = (slot, label, accept, help) => `<div class="lib-f lib-up" data-slot="${slot}" role="group" aria-labelledby="lib-${p}${slot}-l"><b id="lib-${p}${slot}-l"${brief && slot === 'pdf' ? ' class="vh"' : ''}>${label}</b><ul></ul>${ui.drop({ attrs: `id="lib-${p}${slot}" accept="${accept}" aria-describedby="lib-${p}${slot}-e"`, title: pick(slot), hint: help, far: '可以把檔案拖到這裏。' })}<div class="lib-progress" hidden></div><p class="error" id="lib-${p}${slot}-e" role="alert"></p></div>`;
+  const date = `<input type="date" id="lib-${p}day" value="${day}" required aria-describedby="lib-${p}day-e">`;
+  const issue = () => `${upload('pdf', `${ONE[type]} PDF${need}`, '.pdf,application/pdf', 'PDF，最大 20 MB。Word 檔請先另存為 PDF。')}
+    ${byMonth(type) ? R('day', '月份' + need, monthPick(p + 'day', day, today, brief && type === 'offering')) : R('day', '日期' + need, date, '週刊所屬的主日。')}
+    ${brief || type === 'offering' ? '' : R('label', '附加名稱（通常留空）', T('label', i.label, 30), '同一期有多於一份檔案時才填，例如「附件」。')}`;
+  const talk = () => {
+    const title = R('title', '講題' + need, T('title', i.title, 80, brief ? '' : 'required')), points = R('points', '內容重點', `<textarea id="lib-${p}points" rows="4" maxlength="1500">${esc(i.points)}</textarea>`);
+    const who = `<div class="lib-two">${R('speaker', '講員', T('speaker', i.speaker, 40))}${R('passage', '經文', T('passage', i.passage, 120, 'placeholder="例如：約 3:16-21"'))}</div>`;
+    const sound = `<p class="lib-notice">兩種方法可選一種。YouTube 連結可以被轉寄；講員不想外傳的，請上載錄音檔，不要貼 YouTube。</p>
+      ${R('youtube', '方法一：YouTube 連結', T('youtube', i.youtube ? 'https://youtu.be/' + i.youtube : '', 200, 'type="url" inputmode="url" autocapitalize="off" placeholder="https://"'))}
       ${upload('audio', '方法二：上載錄音檔', '.mp3,.m4a,audio/mpeg,audio/mp4,audio/x-m4a', 'MP3 或 M4A，最大 300 MB。會友只可在網站收聽，不設下載按鈕。')}
-      ${i.link ? row('link', '舊有的 Google Drive 連結', text('link', i.link, 500, 'type="url"')) : ''}
-      <div class="lib-two">${row('until', '錄音只開放至（可留空）', `<input type="date" id="lib-until" value="${esc(i.until)}">`, '過了這一天，會友便看不到錄音。')}${row('note', '錄音備註（可留空）', text('note', i.note, 80), '例如沒有錄音的原因。')}</div></fieldset>
-      ${upload('handout', '講義或簡報（可留空）', '.pdf,application/pdf', 'PDF，每份最大 20 MB，最多 3 份。')}
-      ${row('category', '類別', text('category', item ? i.category : '崇拜講道', 20, 'list="lib-cats"') + '<datalist id="lib-cats"><option>崇拜講道<option>差傳年會<option>聖經講座<option>見證分享</datalist>')}`
-    : `${upload('pdf', `${ONE[type]} PDF <i>必填</i>`, '.pdf,application/pdf', 'PDF，最大 20 MB。Word 檔請先另存為 PDF。')}`;
-  const dayRow = byMonth(type) ? row('day', '月份 <i>必填</i>', monthPick('day', day, today)) : row('day', '日期 <i>必填</i>', `<input type="date" id="lib-day" value="${day}" required aria-describedby="lib-day-e">`, type === 'weekly' ? '週刊所屬的主日。' : '');
-  const label = type === 'sermon' || type === 'offering' ? '' : row('label', '附加名稱（通常留空）', text('label', i.label, 30), '同一期有多於一份檔案時才填，例如「附件」。');
-  root.innerHTML = `${backLink(back, type)}<section class="panel"><h2 class="att-h2">${item ? `修改${ONE[type]}` : type === 'sermon' ? '新增講道' : '上載' + ONE[type]}</h2><form class="lib-form" novalidate>${type === 'sermon' ? dayRow + s : s + dayRow + label}
-    <p class="error" id="lib-form-e" role="alert"></p><div class="att-actions lib-save"><button class="att-btn primary" type="submit">${item ? '儲存' : '發佈'}</button><a class="att-btn" href="${back}">取消</a>${item ? '<button type="button" class="att-btn sg-danger" id="lib-delete">刪除</button>' : ''}</div><p class="att-help">${item ? `上次修改：${esc(i.updated_by)}，${new Date(i.updated_at).toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false, dateStyle: 'medium', timeStyle: 'short' })}` : '發佈後，會友即時可以看到。'}</p></form></section>`;
-  const f = $('.lib-form', root), submit = $('[type=submit]', f), err = (k, m) => { const e = $(`#lib-${k}-e`) || $('#lib-form-e'); e.textContent = m; };
-  const alive = () => f.isConnected;
-  const paint = slot => {
-    const box = $(`[data-slot=${slot}]`, f), all = files[slot], old = (i.old || []).filter(o => o.slot === slot && !all.some(x => x.id === o.id));
-    $('ul', box).innerHTML = all.map((x, n) => `<li><span>${esc(x.name)}<small>${size(x.size)}</small></span>${slot === 'audio' ? '' : `<a class="att-btn" href="${esc(x.url)}" target="_blank" rel="noopener">開啟</a>`}<button type="button" class="att-btn" data-drop="${n}" aria-label="移除 ${esc(x.name)}">移除</button></li>${slot === 'audio' ? `<li><audio controls preload="metadata" controlslist="nodownload" src="${esc(x.url)}"></audio></li>` : ''}`).join('')
-      + (old.length ? `<li class="lib-olds"><details><summary>舊檔（${old.length}）</summary>${old.map(x => `<p><span>${esc(x.name)}<small>${size(x.size)}</small></span><button type="button" class="att-btn" data-use="${x.id}">用回這個</button></p>`).join('')}</details></li>` : '');
-    $('.ui-drop b', box).textContent = !all.length ? PICK[slot] : slot === 'handout' ? '加入另一份講義' : '更換檔案'; $('.ui-drop', box).hidden = slot === 'handout' && all.length >= 3;
-    box.querySelectorAll('[data-drop]').forEach(b => b.addEventListener('click', () => { all.splice(Number(b.dataset.drop), 1); state.dirty = true; paint(slot); }));
-    box.querySelectorAll('[data-use]').forEach(b => b.addEventListener('click', () => { const x = old.find(o => o.id === b.dataset.use); if (slot === 'handout') all.push(x); else files[slot] = [x]; state.dirty = true; paint(slot); }));
+      ${i.link ? R('link', '舊有的 Google Drive 連結', T('link', i.link, 500, 'type="url"')) : ''}`;
+    const limits = `<div class="lib-two">${R('until', '錄音只開放至（可留空）', `<input type="date" id="lib-${p}until" value="${esc(i.until)}">`, '過了這一天，會友便看不到錄音。')}${R('note', '錄音備註（可留空）', T('note', i.note, 80), '例如沒有錄音的原因。')}</div>`;
+    const handout = upload('handout', '講義或簡報（可留空）', '.pdf,application/pdf', 'PDF，每份最大 20 MB，最多 3 份。');
+    const category = R('category', '類別', T('category', item ? i.category : '崇拜講道', 20, `list="lib-${p}cats"`) + `<datalist id="lib-${p}cats"><option>崇拜講道<option>差傳年會<option>聖經講座<option>見證分享</datalist>`);
+    return brief ? `${title}${who}<fieldset class="lib-rec"><legend>錄音</legend>${sound}</fieldset><details class="lib-more"><summary>更多：內容重點、講義、開放日期、備註、類別</summary><div class="lib-form">${points}${handout}${limits}${category}</div></details>`
+      : `${R('day', '日期' + need, date)}${title}${who}${points}<fieldset class="lib-rec"><legend>錄音</legend>${sound}${limits}</fieldset>${handout}${category}`;
   };
-  const setBusy = n => { state.busy += n; submit.disabled = state.busy > 0; submit.textContent = state.busy ? '上載中，請稍候' : item ? '儲存' : '發佈'; };
-  f.querySelectorAll('.lib-up').forEach(box => {
-    const slot = box.dataset.slot, bar = $('.lib-progress', box), input = $('input', box), zone = $('.ui-drop', box); paint(slot);
-    input.addEventListener('change', async () => {
-      const file = input.files[0]; input.value = ''; if (!file) return;
-      err(slot, ''); if (slot === 'handout' && files.handout.length >= 3) return err(slot, '最多 3 份講義。');
-      if (type !== 'sermon' && !state.dayTouched) { const d = guessDay(file.name, type, today.slice(0, 4)); if (d) setDay(d); }
-      state.dirty = true; setBusy(1); zone.hidden = true; bar.hidden = false; bar.innerHTML = ui.bar(`${file.name}（${size(file.size)}）`);
-      const show = (part, tries) => ui.setBar(bar, part, tries ? `連線中斷，正在重試（${Math.floor(part * 100)}%）` : part < 1 ? '' : '正在存到 Drive…');
-      try { const x = await send(slot, file, show, alive); if (slot === 'handout') files.handout.push(x); else files[slot] = [x]; }
-      catch (e) { err(slot, FINAL.includes(e.code) ? e.message : `${e.message}再選擇同一個檔案，會由中斷的位置繼續。`); }
-      if (!alive()) return;
-      bar.hidden = true; zone.hidden = false; setBusy(-1); paint(slot); if (document.activeElement === document.body) input.focus({ preventScroll: true });
+  const html = `${sermon ? talk() : issue()}<p class="error" id="lib-${p}form-e" role="alert"></p>`;
+
+  let box = null, tell = () => {}; // set by start(); tell: something changed
+  const alive = () => box.isConnected, err = (k, m) => { (at(k + '-e') || at('form-e')).textContent = m; };
+  // Goes to a field that needs attention (also one inside 「更多」).
+  const show = k => { const x = at(k === 'day' && byMonth(type) ? 'day-m' : k) || at('form-e'); x.closest('details')?.setAttribute('open', ''); if (x.matches('p')) x.tabIndex = -1; x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); };
+  const setDay = d => { if (byMonth(type)) { const y = at('day'); if ([...y.options].some(o => o.value === d.slice(0, 4))) y.value = d.slice(0, 4); at('day-m').value = d.slice(5, 7); } else at('day').value = d; };
+  const busy = n => { state.busy += n; tell(); };
+  const paint = slot => {
+    const up = $(`[data-slot=${slot}]`, box), all = files[slot], old = (i.old || []).filter(o => o.slot === slot && !all.some(x => x.id === o.id));
+    $('ul', up).innerHTML = all.map((x, n) => `<li><span>${esc(x.name)}<small>${size(x.size)}</small></span>${slot === 'audio' ? '' : `<a class="att-btn" href="${esc(x.url)}" target="_blank" rel="noopener">開啟</a>`}<button type="button" class="att-btn" data-drop="${n}" aria-label="移除 ${esc(x.name)}">移除</button></li>${slot === 'audio' ? `<li><audio controls preload="metadata" controlslist="nodownload" src="${esc(x.url)}"></audio></li>` : ''}`).join('')
+      + (old.length ? `<li class="lib-olds"><details><summary>舊檔（${old.length}）</summary>${old.map(x => `<p><span>${esc(x.name)}<small>${size(x.size)}</small></span><button type="button" class="att-btn" data-use="${x.id}">用回這個</button></p>`).join('')}</details></li>` : '');
+    $('.ui-drop b', up).textContent = !all.length ? pick(slot) : slot === 'handout' ? '加入另一份講義' : '更換檔案'; $('.ui-drop', up).hidden = slot === 'handout' && all.length >= 3;
+    const changed = () => { state.dirty = true; paint(slot); tell(); };
+    up.querySelectorAll('[data-drop]').forEach(b => b.addEventListener('click', () => { all.splice(Number(b.dataset.drop), 1); changed(); }));
+    up.querySelectorAll('[data-use]').forEach(b => b.addEventListener('click', () => { const x = old.find(o => o.id === b.dataset.use); if (slot === 'handout') all.push(x); else files[slot] = [x]; changed(); }));
+  };
+  function start(el, changed) {
+    box = el; tell = changed;
+    el.querySelectorAll('.lib-up').forEach(up => {
+      const slot = up.dataset.slot, bar = $('.lib-progress', up), input = $('input', up), zone = $('.ui-drop', up); paint(slot);
+      input.addEventListener('change', async () => {
+        const file = input.files[0]; input.value = ''; if (!file) return;
+        err(slot, ''); state.failed.delete(slot); if (slot === 'handout' && files.handout.length >= 3) return err(slot, '最多 3 份講義。');
+        if (!sermon && !state.dayTouched) { const d = guessDay(file.name, type, today.slice(0, 4)); if (d) setDay(d); }
+        state.dirty = true; busy(1); zone.hidden = true; bar.hidden = false; bar.innerHTML = ui.bar(`${file.name}（${size(file.size)}）`);
+        const how = (done, tries) => ui.setBar(bar, done, tries ? `連線中斷，正在重試（${Math.floor(done * 100)}%）` : done < 1 ? '' : '正在存到 Drive…');
+        try { const x = await send(slot, file, how, alive); if (slot === 'handout') files.handout.push(x); else files[slot] = [x]; }
+        catch (e) { const m = FINAL.includes(e.code) ? e.message : `${e.message}再選擇同一個檔案，會由中斷的位置繼續。`; state.failed.set(slot, m); if (alive()) err(slot, m); }
+        if (!alive()) return;
+        bar.hidden = true; zone.hidden = false; busy(-1); paint(slot); if (document.activeElement === document.body) input.focus({ preventScroll: true });
+      });
     });
-  });
-  const setDay = d => { if (byMonth(type)) { const y = $('#lib-day'); if ([...y.options].some(o => o.value === d.slice(0, 4))) y.value = d.slice(0, 4); $('#lib-day-m').value = d.slice(5, 7); } else $('#lib-day').value = d; };
-  f.addEventListener('input', e => {
-    state.dirty = true; if (e.target.id?.startsWith('lib-day')) state.dayTouched = true;
-    const box = e.target.closest('[data-f]'); if (box) $('.error', box).textContent = '';
-  });
-  const values = () => ({ day: byMonth(type) ? readMonth('day') : $('#lib-day').value, ...Object.fromEntries((type === 'sermon' ? ['title', 'speaker', 'passage', 'points', 'youtube', 'link', 'until', 'note', 'category'] : ['label']).map(k => [k, $('#lib-' + k)?.value ?? ''])), files: Object.values(files).flat().map(x => x.id) });
-  f.addEventListener('submit', async e => {
-    e.preventDefault(); if (state.busy) return;
-    f.querySelectorAll('.error').forEach(x => { x.textContent = ''; });
-    const miss = [type === 'sermon' ? !$('#lib-title').value.trim() && ['title', '請填寫講題。'] : !files.pdf.length && ['pdf', '請選擇 PDF 檔案。'], !values().day && ['day', byMonth(type) ? '請選擇月份。' : '請選擇日期。']].filter(Boolean);
-    for (const [k, m] of miss) err(k, m);
-    if (miss.length) { const x = $('#lib-' + miss[0][0]); x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); return; }
-    submit.disabled = true;
-    try {
-      let r;
-      try { r = item ? await api('PATCH', 'item', { ...values(), id: item.id, version: item.version }) : await api('POST', 'item', { ...values(), type, key: state.key }); }
-      catch (x) {
-        if (x.code !== 'exists' || item) throw x;
-        if (!await ui.ask({ title: `${issueName(x.item)}已有${ONE[type]}`, text: '要用新檔案更換嗎？舊檔會保留。', ok: '用新檔案更換' })) { submit.disabled = false; return; }
-        r = await api('PATCH', 'item', { ...values(), id: x.item.id, version: x.item.version });
-      }
-      state.dirty = false; toast(item ? '已儲存' : `已發佈${type === 'sermon' ? `「${r.item.title}」` : ` ${issueName(r.item)}${ONE[type]}`}，會友現在可以看到。`, 'good'); go(url({ tab: type === 'sermon' ? '' : type, year: r.item.day.slice(0, 4) }));
-    } catch (x) {
-      submit.disabled = false; err(x.field || 'form', x.code === 'exists' ? `${issueName(x.item)}已有${ONE[type]}，請改日期或附加名稱。` : x.message);
-      (x.field && $('#lib-' + x.field) || $('#lib-form-e')).scrollIntoView({ block: 'center' }); if (x.field) $('#lib-' + x.field)?.focus({ preventScroll: true });
+    el.addEventListener('input', e => {
+      state.dirty = true; if (e.target.id?.startsWith(`lib-${p}day`)) state.dayTouched = true;
+      const f = e.target.closest('[data-f]'); if (f) $('.error', f).textContent = '';
+      tell();
+    });
+  }
+  const values = () => ({ day: byMonth(type) ? readMonth(p + 'day') : at('day').value, ...Object.fromEntries((sermon ? WORDS : ['label']).map(k => [k, at(k)?.value ?? ''])), files: Object.values(files).flat().map(x => x.id) });
+  // → [[field, what to do, the same in a few words]]
+  const missing = () => [sermon ? !at('title').value.trim() && ['title', '請填寫講題。', '未填講題'] : !files.pdf.length && ['pdf', '請選擇 PDF 檔案。', '未選檔案'], !values().day && ['day', ...byMonth(type) ? ['請選擇月份。', '未選月份'] : ['請選擇日期。', '未選日期']]].filter(Boolean);
+  const used = () => item ? state.dirty : Object.values(files).some(x => x.length) || sermon && WORDS.some(k => k !== 'category' && at(k)?.value.trim());
+  // The saved item, or null when the 週刊 already there is not to be replaced.
+  async function save() {
+    try { return (item ? await api('PATCH', 'item', { ...values(), id: item.id, version: item.version }) : await api('POST', 'item', { ...values(), type, key })).item; }
+    catch (x) {
+      if (x.code !== 'exists' || item) throw x;
+      if (!await ui.ask({ title: `${issueName(x.item)}已有${ONE[type]}`, text: '要用新檔案更換嗎？舊檔會保留。', ok: '用新檔案更換', cancel: brief ? '不更換' : '取消' })) return null;
+      return (await api('PATCH', 'item', { ...values(), id: x.item.id, version: x.item.version })).item;
     }
+  }
+  const refuse = x => { err(x.field || 'form', x.code === 'exists' ? `${issueName(x.item)}已有${ONE[type]}，請改日期或附加名稱。` : x.message); show(x.field || 'form'); };
+  return { item, html, files, state, start, values, missing, used, save, err, show, refuse, setDay };
+}
+// Leaving with something not saved: ask, both inside the website and when closing the page.
+function guard(el, dirty) {
+  let off = false;
+  const leave = e => {
+    if (!el.isConnected) { removeEventListener('beforeunload', leave); removeEventListener('click', leave, true); return; }
+    const a = e.type === 'click' && e.target.closest?.('a[href]');
+    if (off || !dirty() || (e.type === 'click' && (!a || a.target === '_blank' || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey))) return;
+    e.preventDefault(); if (!a) return;
+    e.stopPropagation(); const to = a.getAttribute('href'); a.closest('dialog')?.close(); // the phone menu
+    ui.ask({ title: '有未儲存的內容', text: '離開這一頁，未儲存的內容便會失去。', ok: '離開', cancel: '留在這裏' }).then(yes => { if (!yes) return; off = true; if (a.isConnected) a.click(); else location.assign(to); });
+  };
+  addEventListener('beforeunload', leave); addEventListener('click', leave, true);
+}
+const clear = f => f.querySelectorAll('.error').forEach(x => { x.textContent = ''; });
+const headline = root => { const h = $('h2', root); h.tabIndex = -1; h.focus({ preventScroll: true }); };
+
+function form(root, type, item) {
+  const i = item || {}, one = part(type, item, S?.today || new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10)), back = url({ tab: type === 'sermon' ? '' : type, year: i.day?.slice(0, 4) });
+  root.innerHTML = `${backLink(back, type)}<section class="panel"><h2 class="att-h2">${item ? `修改${ONE[type]}` : type === 'sermon' ? '新增講道' : '上載' + ONE[type]}</h2><form class="lib-form" novalidate>${one.html}
+    <div class="att-actions lib-save"><button class="att-btn primary" type="submit">${item ? '儲存' : '發佈'}</button><a class="att-btn" href="${back}">取消</a>${item ? '<button type="button" class="att-btn sg-danger" id="lib-delete">刪除</button>' : ''}</div><p class="att-help">${item ? `上次修改：${esc(i.updated_by)}，${new Date(i.updated_at).toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong', hour12: false, dateStyle: 'medium', timeStyle: 'short' })}` : '發佈後，會友即時可以看到。'}</p></form></section>`;
+  const f = $('.lib-form', root), submit = $('[type=submit]', f); let saving = false;
+  const button = () => { submit.disabled = saving || one.state.busy > 0; submit.textContent = one.state.busy ? '上載中，請稍候' : item ? '儲存' : '發佈'; };
+  one.start(f, button); guard(f, () => one.state.dirty);
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); if (saving || one.state.busy) return;
+    clear(f); const miss = one.missing(); for (const m of miss) one.err(...m);
+    if (miss.length) return one.show(miss[0][0]);
+    saving = true; button();
+    try {
+      const r = await one.save(); saving = false; if (!r) return button();
+      one.state.dirty = false; toast(item ? '已儲存' : `已發佈${type === 'sermon' ? `「${r.title}」` : ` ${issueName(r)}${ONE[type]}`}，會友現在可以看到。`, 'good'); go(url({ tab: type === 'sermon' ? '' : type, year: r.day.slice(0, 4) }));
+    } catch (x) { saving = false; button(); one.refuse(x); }
   });
   $('#lib-delete')?.addEventListener('click', async e => {
     if (!await ui.ask({ title: `刪除${type === 'sermon' ? `「${i.title || dayText(i.day, true)}」` : issueName(i) + ONE[type]}？`, text: '會友將看不到，但可以在「已刪除」還原。', ok: '刪除' })) return;
     e.target.disabled = true;
-    try { await api('DELETE', 'item', { id: i.id, version: i.version }); state.dirty = false; toast('已刪除，可在「已刪除」還原。', 'good'); go(back); } catch (x) { e.target.disabled = false; err('form', x.message); }
+    try { await api('DELETE', 'item', { id: i.id, version: i.version }); one.state.dirty = false; toast('已刪除，可在「已刪除」還原。', 'good'); go(back); } catch (x) { e.target.disabled = false; one.err('form', x.message); }
   });
-  // Leaving with something not saved: ask, both inside the website and when closing the page.
-  const leave = e => {
-    if (!alive()) { removeEventListener('beforeunload', leave); removeEventListener('click', leave, true); return; }
-    const a = e.type === 'click' && e.target.closest?.('a[href]');
-    if (!state.dirty || (e.type === 'click' && (!a || a.target === '_blank' || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey))) return;
-    e.preventDefault(); if (!a) return;
-    e.stopPropagation(); const to = a.getAttribute('href'); a.closest('dialog')?.close(); // the phone menu
-    ui.ask({ title: '有未儲存的內容', text: '離開這一頁，未儲存的內容便會失去。', ok: '離開', cancel: '留在這裏' }).then(yes => { if (!yes) return; state.dirty = false; if (a.isConnected) a.click(); else location.assign(to); });
-  };
-  addEventListener('beforeunload', leave); addEventListener('click', leave, true);
-  $('h2', root).tabIndex = -1; $('h2', root).focus({ preventScroll: true });
+  headline(root);
+}
+
+// ---- 一次過加入多項: 週刊, 講道, 月訊 and 奉獻明細表 on one page ----
+// One press publishes every part with something in it. Each is saved by itself, so what is refused
+// stays on the page and the rest is done.
+const kinds = () => ['weekly', 'sermon', 'monthly', 'offering'].filter(t => S.can.types?.includes(t === 'offering' ? 'monthly' : t));
+function together(root, tab) {
+  const today = S.today, back = url({ tab: tab === 'sermon' ? '' : tab }), parts = kinds().map(type => ({ type, one: null, done: null })), of = t => parts.find(x => x.type === t);
+  let saving = false, when = 'same', looked = '', turn = 0;
+  root.innerHTML = `${backLink(back, tab)}<section class="panel"><h2 class="att-h2">一次過加入多項</h2><p class="att-help">選擇檔案、填寫講道，再按一次「發佈」。留空的部分不會加入。</p>${S.files_ready ? '' : `<p class="lib-warn">${ERR.drive_not_connected}</p>`}
+    <form class="lib-all" novalidate>${parts.map(x => `<section class="lib-part" data-part="${x.type}" aria-labelledby="lib-${x.type}-h"><div class="lib-part-head"><h3 id="lib-${x.type}-h">${ONE[x.type]}</h3><span class="ui-tag"></span></div><div class="lib-part-in"></div></section>`).join('')}
+    <div class="att-savebar lib-bar"><p><span role="status"></span><span class="error" role="alert"></span></p><div class="att-actions"><a class="att-btn" href="${back}">取消</a><button class="att-btn primary" type="submit"></button></div></div></form></section>`;
+  const f = $('.lib-all', root), submit = $('[type=submit]', f), box = x => $(`[data-part=${x.type}]`, f), todo = () => parts.filter(x => !x.done && x.one.used());
+  const set = (el, t) => { if (el.textContent !== t) el.textContent = t; }; // so that a screen reader hears it once
+  const lack = x => x.one.state.busy ? '' : x.one.missing()[0]?.[2] || '';
+  const named = x => { const d = x.one.values().day; return ONE[x.type] + (d ? ` ${byMonth(x.type) ? monthText(d) : dayText(d)}` : '') + (x.one.item ? '補充' : '') + (lack(x) && `（${lack(x)}）`); };
+  function update() {
+    dates();
+    const busy = parts.some(x => x.one.state.busy), list = todo();
+    for (const x of parts) { const t = $('.ui-tag', box(x)), on = list.includes(x), not = on && lack(x); set(t, x.done ? '已發佈' : x.one.state.busy ? '上載中' : on ? not || (x.one.item ? '會儲存' : '會發佈') : '未填寫'); t.classList.toggle('on', !!x.done || on && !not); t.classList.toggle('due', !!not); }
+    submit.disabled = saving || busy; set(submit, busy ? '上載中，請稍候' : saving ? '正在發佈…' : list.length > 1 ? `發佈 ${list.length} 項` : '發佈');
+    set($('.lib-bar [role=status]', f), list.length ? '會發佈：' + list.map(named).join('、') : ''); if (list.length) set($('.lib-bar .error', f), '');
+  }
+  function draw(x, item = null) {
+    const el = document.createElement('div'); el.className = 'lib-form'; x.one = part(x.type, item, today, { p: x.type + '-', brief: true });
+    el.innerHTML = (x.type === 'sermon' ? dayOf(item) : '') + x.one.html; $('.lib-part-in', box(x)).replaceChildren(el); x.one.start(el, update);
+  }
+
+  // The date of the 講道: usually that of the 週刊 beside it, or the Sunday before when its
+  // recording is added now. A 講道 already there on that day can be completed instead.
+  const week = () => { const w = of('weekly'); return w && (w.done?.day || w.one.values().day) || coming(today); };
+  const choices = () => { const d = week(), before = addDays(d, -(dow(d) || 7)); return [['same', `${dateOnly(d)}\n${of('weekly') ? '與週刊同日' : '這個主日'}`, d], ['before', `${dateOnly(before)}\n上一個主日`, before], ['other', '其他日期']]; };
+  const dayOf = item => item ? `<div class="lib-f lib-old-one"><p>正在補充 ${dayText(item.day, true)}的講道「${esc(item.title || item.category)}」。</p><button type="button" class="att-btn" id="lib-fresh">改為新增一篇</button><input type="hidden" id="lib-sermon-day" value="${item.day}"><p class="error" id="lib-sermon-day-e"></p></div>`
+    : `<div class="lib-f lib-when" data-f="sermon-day"><b>日期</b>${ui.seg('講道日期', 'when', choices(), when)}<input type="date" id="lib-sermon-day" aria-label="講道日期" aria-describedby="lib-sermon-day-e" hidden><p class="error" id="lib-sermon-day-e"></p><div id="lib-found" role="status"></div></div>`;
+  function dates() {
+    const s = of('sermon'), seg = $('.lib-when .ui-seg', f); if (!seg) return;
+    const list = choices(), n = list.findIndex(c => c[0] === when); seg.style.setProperty('--at', n);
+    seg.querySelectorAll('button').forEach((b, k) => { set(b, list[k][1]); b.setAttribute('aria-pressed', k === n); });
+    $('#lib-sermon-day').hidden = when !== 'other'; if (list[n][2]) s.one.setDay(list[n][2]);
+    look(s.one.values().day);
+  }
+  async function look(d) {
+    if (d === looked) return;
+    looked = d; const now = ++turn, el = $('#lib-found'); el.innerHTML = ''; if (!d) return;
+    let had; try { had = (await api('GET', 'list?type=sermon&q=' + d)).items.filter(i => i.day === d); } catch { return; }
+    if (now !== turn || !el.isConnected) return;
+    el.innerHTML = had.map(i => `<p><span>${dateOnly(d)}已有講道「${esc(i.title || i.category)}」${i.youtube || i.link || audioOf(i) ? '' : '，未有錄音'}。</span><button type="button" class="att-btn" data-old="${i.id}">補充這一篇</button></p>`).join('');
+    el.querySelectorAll('[data-old]').forEach(b => b.addEventListener('click', () => swap(had.find(i => i.id === Number(b.dataset.old)))));
+  }
+  async function swap(item) {
+    const s = of('sermon');
+    if ((s.one.used() || s.one.state.busy) && !await ui.ask({ title: item ? '改為補充這一篇？' : '改為新增一篇？', text: '剛才在「講道」填寫的內容會失去。', ok: '繼續' })) return;
+    looked = ''; draw(s, item); update(); $(item ? '#lib-sermon-title' : '.lib-when [aria-pressed=true]', f).focus();
+  }
+  f.addEventListener('click', e => {
+    const b = e.target.closest('[data-when],#lib-fresh'); if (!b) return;
+    if (b.id) return swap(null);
+    when = b.dataset.when; update(); if (when === 'other') $('#lib-sermon-day').focus();
+  });
+
+  // Enter in a field must not publish the whole page.
+  f.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input:not([type=file])')) e.preventDefault(); });
+
+  const place = i => url({ tab: i.type === 'sermon' ? '' : i.type, year: i.day.slice(0, 4), day: i.type === 'sermon' ? i.day : '' });
+  const said = i => i.type === 'sermon' ? `講道「${i.title || i.category}」` : issueName(i) + ONE[i.type];
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); if (saving || parts.some(x => x.one.state.busy)) return;
+    clear(f); const list = todo(), say = t => set($('.lib-bar .error', f), t);
+    if (!list.length) return say('未有可發佈的項目。請選擇檔案，或填寫講題。');
+    const miss = list.flatMap(x => x.one.missing().map(m => [x, ...m])); for (const [x, ...m] of miss) x.one.err(...m);
+    if (miss.length) return miss[0][0].one.show(miss[0][1]);
+    const failed = parts.filter(x => !x.done && x.one.state.failed.size), s = of('sermon'), talk = list.includes(s) && s.one.values();
+    if (failed.length && !await ui.ask({ title: `${failed.map(x => ONE[x.type]).join('、')}有檔案未能上載`, text: '那個檔案不會加入。要先發佈其他內容嗎？', ok: '先發佈其他內容' })) {
+      for (const x of failed) for (const [slot, m] of x.one.state.failed) x.one.err(slot, m);
+      return failed[0].one.show([...failed[0].one.state.failed.keys()][0]);
+    }
+    if (talk && talk.day > today && (s.one.files.audio.length || talk.youtube.trim()) && !await ui.ask({ title: `${dateOnly(talk.day)}還未到`, text: '已有錄音的講道，日期通常是過去的主日。日期正確嗎？', ok: '日期正確', cancel: '更改日期' })) return $('.lib-when [aria-pressed=true]', f)?.focus();
+    saving = f.inert = true; update();
+    let first = null; const wrong = (x, go) => { first ||= [x, go]; };
+    for (const x of list) {
+      try {
+        const r = await x.one.save();
+        if (!r) { x.one.err('form', `沒有更換。這一期已有${ONE[x.type]}；如要另加附件，請用「上載${ONE[x.type]}」。`); wrong(x, () => x.one.show('form')); continue; }
+        x.done = r; $('.lib-part-in', box(x)).innerHTML = ui.message({ title: `已${x.one.item ? '更新' : '發佈'}${said(r)}`, actions: [{ label: '查看', href: place(r) }] });
+      } catch (z) { wrong(x, () => x.one.refuse(z)); x.one.err(z.field || 'form', z.message); if (['login', 'offline', 'forbidden', 'drive_not_connected'].includes(z.code)) break; }
+    }
+    saving = f.inert = false; if (!f.isConnected) return;
+    if (first) { update(); const n = list.filter(x => x.done).length; say(`${n ? `已發佈 ${n} 項。` : ''}${todo().map(x => ONE[x.type]).join('、')}未能發佈，請看該部分的說明。`); return first[1](); }
+    const made = parts.filter(x => x.done).map(x => x.done);
+    root.innerHTML = `${backLink(back, tab)}<section class="panel"><h2 class="att-h2">已發佈 ${made.length} 項</h2><p class="att-help">會友現在可以看到。</p><ul class="lib-list">${made.map(i => `<li class="lib-issue"><span class="lib-main"><b>${i.type === 'sermon' ? esc(said(i)) : ONE[i.type]}</b><small>${[byMonth(i.type) ? monthText(i.day) : dayText(i.day, true), i.speaker, i.passage].filter(Boolean).map(esc).join('・')}</small></span><div class="att-actions"><a class="att-btn" href="${place(i)}" aria-label="查看${esc(said(i))}">查看</a></div></li>`).join('')}</ul><div class="att-actions lib-after"><a class="att-btn primary" href="${back}">返回${NAMES[tab]}</a><a class="att-btn" href="${url({ tab: tab === 'sermon' ? '' : tab, new: 'all' })}">再加入</a></div></section>`;
+    headline(root); scrollTo(0, 0);
+  });
+  parts.forEach(x => draw(x)); update(); guard(f, () => parts.some(x => !x.done && (x.one.used() || x.one.state.busy))); headline(root);
 }
 
 // ---- 已刪除 ----

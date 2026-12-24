@@ -34,6 +34,10 @@
 #lib-root .lib-video{max-width:720px;aspect-ratio:16/9;background:var(--ink)}
 #lib-root .lib-video iframe{width:100%;height:100%;border:0;display:block}
 #lib-root .lib-issue{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 18px;padding:12px 4px}
+#lib-root .lib-issue b>span{white-space:nowrap}
+#lib-root .lib-issue b>i{font-style:normal}
+#lib-root .lib-gap{visibility:hidden}  /* no 講道 that day: the other buttons stay in line */
+#lib-root :is(.lib-sermon,.lib-issue){scroll-margin-top:84px}
 #lib-root .resource-entry{padding:0;border:0}
 #lib-root .text-link{text-decoration:none}
 #lib-root h2:focus{outline:none}
@@ -44,7 +48,7 @@
 #lib-root .lib-f i{font-style:normal;font-weight:500;font-size:13px;color:var(--red);margin-left:4px}
 #lib-root .lib-f :is(input:not([type=date]):not([type=file]),textarea){width:100%}
 #lib-root .lib-f small{font-size:14px;line-height:1.6;color:var(--ink-soft)}
-#lib-root .lib-f .error,#lib-form-e{font-size:15px;font-weight:700;min-height:0}
+#lib-root .lib-f .error,#lib-root .lib-form>.error{font-size:15px;font-weight:700;min-height:0}
 #lib-root .lib-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px}
 #lib-root .lib-rec{border:0;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);padding:18px 0 22px;display:grid;gap:22px;min-width:0}
 #lib-root .lib-rec legend{padding-right:12px;font-size:18px}
@@ -60,6 +64,36 @@
 #lib-root :is(.lib-progress,.ui-drop){width:100%;max-width:560px}
 #lib-root .lib-progress[hidden]{display:none}
 #lib-root .lib-save .att-btn.primary{min-width:110px}
+/* 一次過加入多項 */
+#lib-root .lib-all{display:grid;grid-template-columns:minmax(0,1fr);margin-top:18px}
+#lib-root .lib-part{min-width:0;padding:12px 0 28px;border-top:2px solid var(--ink)}
+#lib-root .lib-part .lib-form>.error:empty{display:none}
+#lib-root .lib-part-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+#lib-root .lib-part h3{font-family:var(--sung);font-weight:700;font-size:21px;line-height:1.4}
+#lib-root .lib-part .ui-tag{margin:0;font-size:13px}
+#lib-root .lib-part .ui-tag.due{border-color:#8A5A12;color:#7A4C08}
+#lib-root .lib-part .lib-form{margin-top:10px}
+#lib-root .lib-part .ui-msg{margin:10px 0 0}
+#lib-root .lib-part .lib-rec{border:0;border-top:1px solid var(--tile-light);padding:16px 0 0;gap:18px}
+#lib-root .lib-when .ui-seg{width:100%;margin:0}
+#lib-root .lib-when .ui-seg button{white-space:pre-line}
+#lib-root .lib-when>input[hidden]{display:none}
+#lib-root :is(#lib-found,.lib-old-one){width:100%}
+#lib-root #lib-found p,#lib-root .lib-old-one{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-left:4px solid #8A5A12;background:#F8EFDD;font-size:15px;line-height:1.6}
+#lib-root #lib-found p{margin-top:8px}
+#lib-root :is(#lib-found span,.lib-old-one p:first-child){flex:1 1 12em;min-width:0;overflow-wrap:anywhere}
+#lib-root .lib-old-one .error:empty{display:none}
+#lib-root .lib-more>summary{min-height:44px;display:flex;align-items:center;font-size:16px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+#lib-root .lib-bar{grid-column:1/-1;margin-top:0}
+#lib-root .lib-bar p{flex:1 1 260px;min-width:0;font-size:15px;line-height:1.6}
+#lib-root .lib-bar p .error{display:block;min-height:0;font-weight:700}
+#lib-root .lib-bar .att-actions{flex-wrap:nowrap}
+#lib-root .lib-after{margin-top:22px}
+#lib-root .error:focus{outline:0}
+@media(min-width:1000px){
+ #lib-root .lib-all{grid-template:"weekly sermon" auto "monthly sermon" auto "offering sermon" auto ". sermon" 1fr/minmax(0,5fr) minmax(0,7fr);column-gap:40px}
+ #lib-root [data-part=weekly]{grid-area:weekly}#lib-root [data-part=sermon]{grid-area:sermon}#lib-root [data-part=monthly]{grid-area:monthly}#lib-root [data-part=offering]{grid-area:offering}
+}
 /* 加入舊週刊／月訊 */
 #lib-root .lib-steps{padding-left:1.4em;display:grid;gap:8px;margin:14px 0 20px;max-width:44em;line-height:1.7}
 #lib-root .lib-pick{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
@@ -79,7 +113,23 @@
  #lib-root .resource-entry .att-btn{margin-top:14px}
  #lib-root .lib-issue{gap:8px 10px}
  #lib-root .lib-issue b{font-size:17px}
+ #lib-root .lib-up li:not(.lib-olds)>span{flex-basis:100%}
+ #lib-root .lib-bar{gap:8px}
+ #lib-root .lib-bar p{flex:1 1 100%}
+ #lib-root .lib-bar .att-actions{flex:1}
+ #lib-root .lib-bar .att-btn.primary{flex:1 1 auto}
 }
-/* the same layout on every row: buttons go below the date when three do not fit beside it */
-@media(max-width:480px){#lib-root .lib-issue:has(.att-actions>:nth-child(3)){grid-template-columns:minmax(0,1fr)}}
-@media(max-width:374px){#lib-root .lib-issue{grid-template-columns:minmax(0,1fr)}#lib-root .lib-newest .att-h2{font-size:20px}}
+/* the same layout on every row: an editor's buttons go below the date; those of a 會友 stay beside it */
+@media(max-width:480px){
+ #lib-root .lib-issue:has(.lib-fix){grid-template-columns:minmax(0,1fr)}
+ #lib-root .lib-issue:has(.lib-fix) .lib-gap{display:none}
+ #lib-root .lib-issue:has([data-sermon],.lib-gap) .att-actions{gap:4px}
+ #lib-root .lib-issue:has([data-sermon],.lib-gap) .att-btn{padding-inline:8px}
+}
+@media(min-width:375px) and (max-width:400px){#lib-root .lib-issue:has([data-sermon],.lib-gap):not(:has(.lib-fix)) b>i{display:none}}  /* one line: 「（日）」 goes, any other day stays */
+@media(max-width:374px){
+ #lib-root .lib-issue{grid-template-columns:minmax(0,1fr)}
+ #lib-root .lib-newest .att-h2{font-size:20px}
+ #lib-root .lib-newest .att-btn{padding-inline:9px}
+ #lib-root .lib-when .ui-seg button{font-size:13px}
+}
