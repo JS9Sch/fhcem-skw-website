@@ -5,8 +5,9 @@ import editHTML from './edit-index.txt';
 import newsHTML from './news-index.txt';
 import { respond } from './router.js';
 import { cmsNightly } from './cms.js';
+import { songsBackup, SONGS_CRON } from './songs-backup.js';
 export { PreviewSession } from './session-store.js';
 export default {
   fetch: (request, env, ctx) => respond(request, env, { memberScript, memberHTML, editScript, editHTML, newsHTML, waitUntil: ctx ? p => ctx.waitUntil(p) : undefined }),
-  scheduled: (event, env) => cmsNightly(env),
+  scheduled: (event, env) => event.cron === SONGS_CRON ? songsBackup(env) : cmsNightly(env),
 };

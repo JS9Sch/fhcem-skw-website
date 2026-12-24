@@ -137,3 +137,9 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 ## 歌詞 (詩歌庫)
 
 `song_lyrics` (migration 0006) keeps lyrics as text; a song can have several (中文, 國語, 粵語, English). `[主歌 Verse 1]` starts a section, an empty line starts the next slide, and `（推斷）` at the end of a heading marks a section name that is not printed on the score. `/api/songs/lyrics` (POST／PATCH／DELETE) is for 同工 and 管理員; any signed-in 會友 can read. PATCH and DELETE send the `version` they loaded, so nobody overwrites newer text. Every wording is kept in `song_lyric_versions`. The 詩歌庫 search also looks inside the lyrics (`search` column, 祢＝你).
+
+### 每晚備份
+
+每日 03:30（香港時間，`SONGS_CRON`）把 `songs`、`song_files`、`song_originals`、`song_lyrics`、`song_lyric_versions` 備份到教會 Drive「網站／詩歌庫備份」；沒有改動就不新增檔案。樂譜 PDF 本身已在 Drive，備份只記錄檔案編號。狀態及「立即備份」（只限網站管理員）在詩歌庫的「管理」頁。這些資料表加入新欄位時，要同時加到 `src/songs-backup.js` 的 `TABLES`（測試會檢查）。
+
+還原（會取代目標資料庫的全部詩歌及歌詞）：`node scripts/songs-restore.mjs <詩歌庫備份.jsonl> > /tmp/songs-restore.sql`，先用 `--local` 試，再用 `--remote`。

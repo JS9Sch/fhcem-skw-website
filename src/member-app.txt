@@ -476,7 +476,7 @@ function attSettings(view){
 // (a PDF, or up to 10 phone photos joined into one PDF in this browser), replace, delete
 // (moved to 已刪除 on Drive, never erased) and match files found by 重新掃描 Drive.
 const SONG_API='/api/songs/',SONG_NOTICE='只供本堂聚會及練習使用，請勿外傳。';
-const SONG_ERR={authentication_required:'登入已過期，請重新登入。',forbidden:'只有傳道同工或網站管理員可以修改詩歌庫。',song_not_found:'找不到這首歌。',file_not_found:'找不到這個檔案。',title_required:'請填寫中文歌名或英文歌名。',invalid_title_zh:'中文歌名要有中文字；只有英文歌名請填在「英文歌名」。',invalid_title_en:'英文歌名太長。',duplicate_title:'詩歌庫已有這首歌。',invalid_key:'調不正確。',invalid_kind:'請選樂譜或鼓譜。',invalid_version:'版本名稱不正確（最多 16 字，不可有斜線）。',invalid_tags:'標籤不正確：最多 5 個，每個 1 至 12 字。',not_pdf:'檔案不是 PDF。',not_image:'相片格式不支援（可用 JPEG、PNG、HEIC）。',too_large:'檔案超過 20 MB 上限。',too_many_photos:'最多 10 張相片。',drive_not_connected:'網站未連接教會的 Google Drive，請網站管理員到「管理」連接。',drive_unavailable:'Google Drive 暫時未能使用，請稍後再試。',drive_file_missing:'Google Drive 上找不到這個檔案。',already_filed:'這個檔案已在詩歌庫。',lyrics_not_found:'找不到這份歌詞，可能已被刪除。',lyrics_changed:'其他人剛更新了這份歌詞。請先複製你的修改，再重新整理頁面。',duplicate_label:'這首歌已有同名的歌詞，請改用另一個名稱。',invalid_label:'請填寫歌詞名稱（最多 40 字），例如「中文」。',invalid_lyrics:'請填寫歌詞（最多 8000 字）。',invalid_sequence:'唱的次序不正確：最多 40 段，每段名稱最多 40 字。',invalid_credits:'出處資料太長。',invalid_note:'備註最多 300 字。',picker_not_configured:'未設定 Google Picker。',unavailable:'詩歌庫暫時未能使用，請稍後再試。',offline:'網絡未連接，請稍後再試。'};
+const SONG_ERR={backup_failed:'未能備份到教會 Google Drive，請稍後再試。',authentication_required:'登入已過期，請重新登入。',forbidden:'只有傳道同工或網站管理員可以修改詩歌庫。',song_not_found:'找不到這首歌。',file_not_found:'找不到這個檔案。',title_required:'請填寫中文歌名或英文歌名。',invalid_title_zh:'中文歌名要有中文字；只有英文歌名請填在「英文歌名」。',invalid_title_en:'英文歌名太長。',duplicate_title:'詩歌庫已有這首歌。',invalid_key:'調不正確。',invalid_kind:'請選樂譜或鼓譜。',invalid_version:'版本名稱不正確（最多 16 字，不可有斜線）。',invalid_tags:'標籤不正確：最多 5 個，每個 1 至 12 字。',not_pdf:'檔案不是 PDF。',not_image:'相片格式不支援（可用 JPEG、PNG、HEIC）。',too_large:'檔案超過 20 MB 上限。',too_many_photos:'最多 10 張相片。',drive_not_connected:'網站未連接教會的 Google Drive，請網站管理員到「管理」連接。',drive_unavailable:'Google Drive 暫時未能使用，請稍後再試。',drive_file_missing:'Google Drive 上找不到這個檔案。',already_filed:'這個檔案已在詩歌庫。',lyrics_not_found:'找不到這份歌詞，可能已被刪除。',lyrics_changed:'其他人剛更新了這份歌詞。請先複製你的修改，再重新整理頁面。',duplicate_label:'這首歌已有同名的歌詞，請改用另一個名稱。',invalid_label:'請填寫歌詞名稱（最多 40 字），例如「中文」。',invalid_lyrics:'請填寫歌詞（最多 8000 字）。',invalid_sequence:'唱的次序不正確：最多 40 段，每段名稱最多 40 字。',invalid_credits:'出處資料太長。',invalid_note:'備註最多 300 字。',picker_not_configured:'未設定 Google Picker。',unavailable:'詩歌庫暫時未能使用，請稍後再試。',offline:'網絡未連接，請稍後再試。'};
 const songErr=code=>SONG_ERR[code]||'未能完成，請稍後再試。';
 const SONG_KEYS=['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B','Cm','C♯m','Dm','Em','Fm','F♯m','Gm','Am','B♭m','Bm'];
 const SONG_VERSIONS=['簡譜','鋼琴','前奏','和弦','和音'],SONG_TAGS=['只有鼓譜','其他'];
@@ -492,6 +492,7 @@ async function sgFetch(path,{method='GET',body,raw,type}={}){
 const sgTitle=s=>s.title_zh||s.title_en;
 const sgSub=s=>s.title_zh&&s.title_en?`<span class="sg-en" lang="en">${esc(s.title_en)}</span>`:'';
 const sgSize=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+const sgTime=t=>`${sgDay(t)} ${new Date(new Date(t).getTime()+8*3600e3).toISOString().slice(11,16)}`;
 const sgDay=t=>{const d=new Date(new Date(t).getTime()+8*3600e3);return `${d.getUTCFullYear()} 年 ${d.getUTCMonth()+1} 月 ${d.getUTCDate()} 日`};
 // Same as the Drive file name: 樂譜（G調）, 樂譜（簡譜）（G調）. 版本 '' is 標準.
 const sgVersion=v=>{const t=String(v||'').normalize('NFKC').replace(/\s+/g,' ').trim();return t==='標準'?'':t};
@@ -522,7 +523,7 @@ async function sgList(root,sequence){
  if(sequence!==routeSequence||!root.isConnected)return;
  if(!r.ok){root.innerHTML=sgProblem(r.data.error);return}
  sg.list=r.data;
- root.innerHTML=`${sgTabs(r.data.can,'')}<p class="sg-notice">${SONG_NOTICE}</p>
+ root.innerHTML=`${sgTabs(r.data.can,'')}${r.data.backup_problem?`<p class="ly-note"><b>每晚備份需要處理：</b><a class="text-link" href="${sgUrl({tab:'admin'})}">查看詳情</a></p>`:''}<p class="sg-notice">${SONG_NOTICE}</p>
  <div class="toolbar sg-toolbar">${memberSearch('song-search','搜尋詩歌','輸入歌名或一句歌詞','清除詩歌搜尋')}</div>
  <div class="status-select sg-show" role="group" aria-label="顯示"><button type="button" data-sg-show="all" aria-pressed="${sg.show==='all'}">全部（${r.data.total}）</button><button type="button" data-sg-show="recent" aria-pressed="${sg.show==='recent'}">最近加入</button></div>
  ${sgTagFilter(r.data.tags||[])}
@@ -816,6 +817,10 @@ function sgBuildPdf(pages){
  return new Blob(parts,{type:'application/pdf'});
 }
 // ----- 管理：Google Drive 連接、重新掃描 -----
+function sgBackup(b){
+ const c=b.counts,problem=b.error||(b.late?(b.ok?'超過兩日沒有成功備份。':'未有成功的備份。'):'');
+ return `${problem?`<p class="ly-note"><b>需要處理：</b>${esc(problem)}</p>`:''}<dl class="att-settings"><div><dt>上次檢查</dt><dd>${b.ok?sgTime(b.ok):'—'}</dd></div><div><dt>最新備份檔</dt><dd>${b.saved?`${sgTime(b.saved)}${c?`<small>${c.songs} 首詩歌、${c.song_files} 個檔案紀錄、${c.song_lyrics} 份歌詞（包括已刪除的紀錄）</small>`:''}`:'—'}</dd></div></dl>`;
+}
 async function sgAdmin(root,sequence){
  const r=await sgFetch('drive');
  if(sequence!==routeSequence||!root.isConnected)return;
@@ -830,11 +835,15 @@ async function sgAdmin(root,sequence){
  <div><dt>位置</dt><dd>網站／詩歌庫／歌名／樂譜（X調）.pdf、樂譜（簡譜）（X調）.pdf、鼓譜.pdf、原檔、舊版；刪除的檔案在「網站／詩歌庫／已刪除」。</dd></div></dl>
  ${admin?`<p class="att-help">用教會 Google 帳戶按一次「允許」，網站就可以在教會 Drive 存取詩歌庫的檔案（只限網站建立或選取的檔案）。授權會加密保存在網站資料庫。</p>${d.canConnect?`<p><a class="att-btn primary" href="/api/google/connect" id="sg-connect">${d.source==='d1'?'重新連接 Google Drive':'連接 Google Drive'}</a></p>`:'<p class="att-help">未能連接：網站未設定 Google client。</p>'}`:'<p class="att-help">只有網站管理員可以連接或重新連接 Google Drive。</p>'}
  </section>
+ <section class="panel" aria-labelledby="sg-backup-title"><h2 class="att-h2" id="sg-backup-title">每晚備份</h2>
+ <p class="att-help">每日 03:30 把歌曲資料、檔案紀錄及歌詞（包括修改紀錄）備份到教會 Google Drive「網站／詩歌庫備份」；沒有改動就不會新增備份檔。樂譜 PDF 本身已存於 Google Drive。</p>
+ <div id="sg-backup" aria-live="polite">${sgBackup(d.backup)}</div>${admin?'<div class="att-actions"><button type="button" class="att-btn" id="sg-backup-now">立即備份</button></div>':''}</section>
  <section class="panel" aria-labelledby="sg-scan-title"><h2 class="att-h2" id="sg-scan-title">重新掃描 Drive</h2>
  <p class="att-help">網站只看到自己建立、或用 Google Picker 選取的檔案。直接放在「網站／詩歌庫」的 PDF，或用 Picker 選取的 PDF，會在這裏列出，選歌後歸入詩歌庫。</p>
  <div class="att-actions"><button type="button" class="att-btn" id="sg-scan">重新掃描 Drive</button><button type="button" class="att-btn" id="sg-picker">${fake?'從 Drive 選取檔案（示範）':'從 Drive 選取檔案'}</button></div>
  <p class="att-help" id="sg-picker-note"${fake||d.picker?' hidden':''}>${fake||d.picker?'':'未設定 Google Picker：網站管理員要在 Worker 設定 GOOGLE_PICKER_API_KEY 及 GOOGLE_PROJECT_NUMBER。'}</p>
  <div id="sg-scan-result" aria-live="polite"></div></section>`;
+ $('#sg-backup-now')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;const x=await sgFetch('backup',{method:'POST',body:{}});b.disabled=false;if(!x.ok){toast(songErr(x.data.error));return}$('#sg-backup').innerHTML=sgBackup(x.data.backup);toast('已備份')});
  $('#sg-scan').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;const x=await sgFetch('scan');b.disabled=false;if(!x.ok){toast(songErr(x.data.error));return}sgScanList(x.data.files,'掃描完成')});
  $('#sg-picker').addEventListener('click',async()=>{
   if(!fake){sgGooglePicker($('#sg-picker'));return}
