@@ -11,7 +11,7 @@
 - 臨時密碼的驗證雜湊與 session 簽署金鑰只存於 Cloudflare Secrets，不在前端或此 repo。
 - `.env`、`.dev.vars`、API 金鑰、登入 cookies、盤點原檔、上傳壓縮檔、私人講道／會友文件及測試證據不納入版本控制。
 - 真正私人資料將來需使用受後端權限保護的儲存空間。`.gitignore` 不能刪除已上傳的秘密，也不能代替資料授權。
-- 團契點名存於 Cloudflare D1（只存團內稱呼）；詩歌庫的歌曲資料存於同一個 D1，樂譜 PDF 存於教會的 Google Drive（網站代讀寫）；房間預約及簡報仍是示範資料，只存在當前瀏覽器 localStorage。
+- 團契點名存於 Cloudflare D1（只存團內稱呼）；詩歌庫的歌曲資料存於同一個 D1，樂譜 PDF 存於教會的 Google Drive（網站代讀寫）；詩歌簡報的草稿只存在當前瀏覽器；房間預約仍是示範資料，只存在當前瀏覽器 localStorage。
 
 ## 臨時登入
 
@@ -149,3 +149,12 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 每日 05:00–05:59（香港時間，`ATTENDANCE_CRON`）用同一分段程式把 `groups`、`members`、`meetings`、`attendance` 備份到教會 Drive「網站／點名備份／<日期時間>」；沒有改動就不新增，舊備份不會自動刪除。點名連結（`link_hash`、`link_secret`、`link_version`）及 `settings` 內的密碼**不備份**。狀態在團契點名的「設定」頁（同工可看，只有網站管理員可「立即備份」）。加入新欄位時，要同時加到 `src/attendance-backup.js` 的 `TABLES`（測試會檢查）。備份有團友的團內稱呼，不可放進 repo 或分享「點名備份」資料夾；會友要求刪除自己的記錄時，要同時處理舊備份。
 
 還原（會取代目標資料庫的全部名單、聚會及點名）：從 Drive 下載已完成的資料夾並解壓，`node scripts/attendance-restore.mjs <資料夾> > /tmp/attendance-restore.sql`，先用 `--local` 試，再用 `--remote`，之後刪除本機檔案。目標資料庫原有的點名連結會保留；空的資料庫要由同工重新建立連結。
+
+## 詩歌簡報
+
+`/members/ppt/`：所有已登入會友可用。從詩歌庫選歌（或在歌頁按「加入詩歌簡報」），按「唱的次序」逐頁展開，在瀏覽器製成可修改的 PPTX；伺服器不處理也不儲存簡報。分頁、字級、頁底資料、內置背景及 PPTX 在 `public/assets/slides-core.js`（只有程式，沒有歌詞；這個檔案是公開的），畫面在 `src/member-app.txt` 的「詩歌簡報」一段。
+
+- 每頁最多 4 行；字級是上限，長句的歌自動縮小，最小 32 pt。背景是每頁一張普通圖片（檔案內同一張只存一份），貼到其他簡報時不會因佈景主題而消失。
+- 草稿（歌詞副本及修改）在 localStorage `fhcem-slides-v1`，自選相片在 IndexedDB `fhcem-slides`，不會上載；按「登出」清除。同工其後修改了歌詞，頁面會提示可改用最新歌詞。
+- 「未核對」的歌詞可以用，下載前列出提醒；投影頁不顯示。
+- 測試：`scripts/slides.test.mjs`（`npm test`）及 `scripts/check-slides.py`（只限本機，全新 D1）。

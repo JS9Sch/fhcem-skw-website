@@ -1,6 +1,6 @@
 from playwright.sync_api import sync_playwright, expect
 from pathlib import Path
-import json, zipfile, re, sys, getpass
+import json, re, sys, getpass
 from browser_target import browser_target, browser_context, require_page_origin
 BASE,LOCAL_TLS=browser_target(sys.argv[1] if len(sys.argv)>1 else 'https://localhost:8787')
 OUT=Path(__file__).resolve().parents[1]/'evidence'
@@ -34,21 +34,6 @@ with sync_playwright() as p:
  page.reload();expect(page.locator('.booking-item')).to_contain_text('示範聚會')
  page.locator('[data-cancel]').click();expect(page.locator('.booking-item')).to_have_count(0)
  results.append('Local booking conflict/save/reload/cancel')
- page.goto(BASE+'/members/songs/');page.locator('#song-search').fill('感恩');expect(page.locator('.song-row')).to_have_count(1)
- page.locator('[data-song="grace"]').check();page.locator('#songs-to-ppt').click()
- expect(page.locator('#slide-counter')).to_have_text('1 / 4')
- page.locator('#ppt-lyrics').fill('第一頁示範\n可以修改歌詞\n\n第二頁示範')
- page.locator('#ppt-title').fill('驗收簡報');page.locator('[data-color="#294e43"]').click();page.locator('#ppt-align').select_option('left')
- page.locator('#ppt-font').fill('36');page.locator('#ppt-font').dispatch_event('input')
- page.locator('#slide-next').click();expect(page.locator('#slide-content')).to_have_text('第二頁示範')
- with page.expect_download(timeout=20000) as download:page.locator('#export-ppt').click()
- path=OUT/'test-editable.pptx';download.value.save_as(path)
- with zipfile.ZipFile(path) as z:
-  names=[n for n in z.namelist() if re.fullmatch(r'ppt/slides/slide\d+.xml',n)]
-  assert len(names)==2
-  xml=z.read('ppt/slides/slide1.xml').decode()
-  assert '第一頁示範' in xml and '294E43' in xml and '3600' in xml
- results.append('Song filtering/selection; edited 2-slide PPTX downloaded with editable text, size and background')
  page.goto(BASE+'/contact/')
  sent=[];page.on('request',lambda r:sent.append(r.method) if r.method!='GET' else None)
  page.locator('#contact-form button[type=submit]').click()

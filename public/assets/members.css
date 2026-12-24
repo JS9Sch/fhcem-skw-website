@@ -432,3 +432,33 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .workspace .ly-credits{font-size:13px;line-height:1.6;margin:4px 0 14px;display:grid;gap:2px}.workspace .ly-credits div{display:flex;gap:10px}.workspace .ly-credits dt{font-weight:700;flex:none;min-width:2.2em}.workspace .ly-credits dd{margin:0;overflow-wrap:anywhere;min-width:0}
 .workspace .ly-form{display:grid;gap:14px;max-width:640px}.workspace .ly-form .att-help{margin:0}.workspace .ly-form textarea{width:100%;resize:vertical}.workspace .ly-credit-in{display:grid;gap:12px;margin-top:10px}
 .workspace .sg-tags em.sg-hit{border-color:var(--green);color:var(--green)}
+/* 詩歌簡報. A .sl-page is a 16:9 slide; its sizes come from slides-core.js in cqw (1/9.6 of a point). */
+.workspace .sl-found{list-style:none;margin:12px 0 0;padding:0}
+.workspace .sl-found li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--tile-light)}
+.workspace .sl-found .sg-name{min-width:0}.workspace .sl-found .sg-hit{margin-left:8px}.workspace .sl-found small{flex:none;color:var(--ink-soft)}.workspace .sl-found .att-btn{flex:none}
+.workspace .sl-grid{display:grid;gap:24px;margin-top:28px}
+.workspace .sl-grid>*{min-width:0}
+.workspace .sl-songs{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:18px}
+.workspace .sl-song{margin:0}.workspace .sl-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-bottom:12px}.workspace .sl-head .att-h3{margin:0;flex:1 1 100%}.workspace .sl-head small{color:var(--ink-soft)}
+.workspace .sl-song summary,.workspace .sl-all summary{min-height:44px;display:list-item;padding:10px 0;font-weight:700;cursor:pointer}
+.workspace .sl-song>details{border-top:1px solid var(--tile-light);margin-top:12px}
+.workspace .sl-bgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-bottom:12px}
+.workspace .sl-bg{font:inherit;font-size:14px;color:var(--ink);background:#fff;border:1.5px solid var(--tile);border-radius:3px;padding:4px 4px 6px;min-height:44px;cursor:pointer}
+.workspace .sl-bg span{display:block;aspect-ratio:16/9;background:var(--tile-light) center/cover;margin-bottom:4px}
+.workspace .sl-bg[aria-pressed=true]{border-color:var(--red);box-shadow:0 0 0 2px var(--red);font-weight:700}
+.workspace .sl-bg:focus-visible,.workspace .sl-thumbs button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.workspace .sl-song .att-pick{margin:4px 0 14px}.workspace .sl-song .att-pick:empty{display:none}
+.workspace .sl-blocks{list-style:none;margin:0 0 14px;padding:0}.workspace .sl-blocks>li{border-top:1px solid var(--tile-light);padding:8px 0}
+.workspace .sl-block{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.workspace .sl-block small{color:var(--ink-soft)}.workspace .sl-block .att-actions{margin-left:auto}
+.workspace .sl-blocks summary{font-weight:500;font-size:14px}.workspace .sl-blocks textarea{display:block;width:100%;font:inherit;font-size:16px;line-height:1.7;padding:10px;border:1.5px solid var(--ink-soft);border-radius:3px;resize:vertical}
+.workspace .sl-songs-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px}
+.workspace #sl-view{margin-top:14px}.workspace #sl-pages{margin-top:8px}
+.workspace .sl-page{position:relative;text-align:left;container-type:inline-size;aspect-ratio:16/9;background:#000 center/cover;overflow:hidden}
+.workspace .sl-page p{position:absolute;margin:0;line-height:1.33;font-family:'Microsoft JhengHei','PingFang HK',var(--hei);overflow-wrap:anywhere;letter-spacing:0;color:inherit}
+.workspace .sl-page .sl-words{font-weight:700}.workspace .sl-page .sl-foot,.workspace .sl-page .sl-count{font-size:1.4583cqw!important;display:flex;flex-direction:column;justify-content:flex-end}.workspace .sl-page .sl-count{text-align:right}
+.workspace .sl-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}.workspace .sl-nav p{margin:0;text-align:center;font-size:14px;min-width:0}.workspace .sl-nav small{display:block;color:var(--ink-soft)}.workspace .sl-nav .att-btn{flex:none;padding:8px 12px}
+.workspace .sl-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:16px}
+.workspace .sl-thumbs button{padding:0;border:0;background:none;cursor:pointer;font:inherit}.workspace .sl-thumbs [aria-current]{outline:3px solid var(--red);outline-offset:1px}
+.workspace .sl-set{display:grid;gap:14px;margin:18px 0 4px}.workspace .sl-set input[type=range]{width:100%;min-height:44px;accent-color:var(--red);border:0;padding:0}
+.workspace .sl-dialog{border:0;border-top:4px solid var(--red);border-radius:3px;padding:24px;max-width:min(520px,calc(100vw - 32px));color:var(--ink);line-height:1.8}.workspace .sl-dialog::backdrop{background:rgba(26,25,24,.6)}
+@media(min-width:1100px){.workspace #sl-jump{display:none}.workspace .sl-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}.workspace .sl-side{position:sticky;top:16px;margin:0;max-height:calc(100vh - 32px);overflow:auto}}

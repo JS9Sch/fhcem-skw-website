@@ -14,6 +14,6 @@ export function memberIndex() {
 </form></dialog>`;
   return page({
     path: '/members/', title: '肢體專區', description: '信望愛福音會筲箕灣堂肢體專區。', body, bodyClass: 'members-page',
-    head: '<link rel="stylesheet" href="/assets/members.css">\n<script src="/assets/pptxgen.bundle.js" defer></script>\n<script src="/assets/member-nav.js" defer></script>\n<script src="/members/app.js" defer></script>\n',
+    head: '<link rel="stylesheet" href="/assets/members.css">\n<script src="/assets/pptxgen.bundle.js" defer></script>\n<script src="/assets/slides-core.js" defer></script>\n<script src="/assets/member-nav.js" defer></script>\n<script src="/members/app.js" defer></script>\n',
   });
 }

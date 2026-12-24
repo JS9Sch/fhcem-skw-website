@@ -58,12 +58,13 @@ const fileOut = f => ({ id: f.id, kind: f.kind, kind_name: KINDS[f.kind], key: f
 async function listSongs(ctx) {
   const rows = (await db(ctx.env).prepare(`SELECT s.id, s.title_zh, s.title_en, s.tags, s.created_at,
       (SELECT json_group_array(json_object('kind', f.kind, 'key', f.song_key, 'version', f.version)) FROM song_files f WHERE f.song_id = s.id AND f.state = 'current') AS files,
-      (SELECT max(f.created_at) FROM song_files f WHERE f.song_id = s.id AND f.state = 'current') AS added
+      (SELECT max(f.created_at) FROM song_files f WHERE f.song_id = s.id AND f.state = 'current') AS added,
+      EXISTS (SELECT 1 FROM song_lyrics l WHERE l.song_id = s.id AND l.state = 'active') AS lyrics
     FROM songs s WHERE s.state = 'active'`).all()).results;
   const summary = r => {
     const files = JSON.parse(r.files || '[]');
     return { id: r.id, title_zh: r.title_zh, title_en: r.title_en, tags: parseTags(r.tags), keys: [...new Set(files.filter(f => f.kind === 'score').map(f => f.key).filter(Boolean))],
-      versions: [...new Set(files.map(f => f.version).filter(Boolean))], score: files.some(f => f.kind === 'score'), drum: files.some(f => f.kind === 'drum'), added: r.added || r.created_at };
+      versions: [...new Set(files.map(f => f.version).filter(Boolean))], score: files.some(f => f.kind === 'score'), drum: files.some(f => f.kind === 'drum'), lyrics: !!r.lyrics, added: r.added || r.created_at };
   };
   const all = rows.map(summary), q = ctx.url.searchParams.get('q') || '';
   const recent = [...all].sort((a, b) => (b.added > a.added ? 1 : b.added < a.added ? -1 : b.id - a.id)).slice(0, 20);

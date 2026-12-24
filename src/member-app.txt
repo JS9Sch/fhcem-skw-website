@@ -9,9 +9,6 @@ data.unit ||= '大衛團';if(data.unit==='本人')data.unit='網站管理員';if
 data.bookings.forEach(b=>{if(b.unit==='本人')b.unit='網站管理員'});
 try{localStorage.setItem(KEY,JSON.stringify(data))}catch{}
 let selectedSlot=null;
-// Original sample lyrics for the 詩歌簡報 demo (not church songs).
-const songs=[{id:'welcome',title:'同心頌讚',category:'敬拜',note:'原創排版示範 · 兩段',lyrics:'我們在這裡相聚\n一起安靜，一起聆聽\n\n願今天的每一步\n都帶著盼望與愛'}, {id:'grace',title:'恩典的記號',category:'感恩',note:'原創排版示範 · 兩段',lyrics:'回望走過的路\n記得同行的人\n\n在平凡的日子\n學習感恩與分享'}, {id:'send',title:'帶著祝福出發',category:'差遣',note:'原創排版示範 · 兩段',lyrics:'從這裡出發\n走進每天的生活\n\n以真誠相待\n以行動關心身邊的人'}];
-let ppt={title:songs[0].title,lyrics:songs[0].lyrics,color:'#163f5b',size:40,index:0};
 let toastTimer;function toast(t){$('#toast').textContent=t;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3500)}
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch{toast('此瀏覽器無法儲存示範紀錄。請容許本機儲存後再試。');return false}}
 function download(content,name,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
@@ -20,9 +17,9 @@ $('#enter-demo').addEventListener('click',()=>{data.unit=$('#unit').value;persis
 $('#entry').addEventListener('click',e=>{if(e.target===$('#entry'))$('#entry').close()});
 let cmsEdit=false,cmsChanges=0;
 const actionArrow=()=>'<svg class="arr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
-function workShell(view,content){const item=navItems.find(x=>x[0]===view);return `<div class="workspace"><div class="member-head"><nav class="crumbs" aria-label="位置"><ol><li><a href="/">主頁</a></li>${view==='home'?'<li aria-current="page">肢體專區</li>':`<li><a href="/members/">肢體專區</a></li><li aria-current="page">${item[1]}</li>`}</ol></nav><div class="work-actions">${view==='rooms'?`<span class="unit-label">示範單位：${esc(data.unit)}</span><button class="link-button" type="button" data-enter>切換單位</button>`:''}<button id="member-logout" class="logout-button" type="button">登出</button></div></div><div class="work-grid"><aside class="sidebar"><nav class="side-nav" aria-label="肢體專區功能">${memberNav.links(view,{edit:cmsEdit,changes:cmsChanges})}</nav><div class="sidebar-note"><p>團契點名存在教會網站的資料庫；詩歌庫的樂譜存在教會的 Google Drive（試行）。房間及簡報兩個工具仍在開發中，使用示範資料，紀錄只存在這部裝置的瀏覽器。講道及資源連接教會原有的 Google 資料。</p><button class="link-button" type="button" id="reset">重設示範資料</button></div></aside><div class="work-main">${DEV.includes(view)?'<p class="dev-note"><span class="wip" title="這項功能仍在開發中">WIP・開發中</span>這個工具仍在開發中：現時用示範資料，請勿輸入真實會友資料；紀錄只存在這部裝置的瀏覽器。</p>':''}${content}</div></div></div>`}
+function workShell(view,content){const item=navItems.find(x=>x[0]===view);return `<div class="workspace"><div class="member-head"><nav class="crumbs" aria-label="位置"><ol><li><a href="/">主頁</a></li>${view==='home'?'<li aria-current="page">肢體專區</li>':`<li><a href="/members/">肢體專區</a></li><li aria-current="page">${item[1]}</li>`}</ol></nav><div class="work-actions">${view==='rooms'?`<span class="unit-label">示範單位：${esc(data.unit)}</span><button class="link-button" type="button" data-enter>切換單位</button>`:''}<button id="member-logout" class="logout-button" type="button">登出</button></div></div><div class="work-grid"><aside class="sidebar"><nav class="side-nav" aria-label="肢體專區功能">${memberNav.links(view,{edit:cmsEdit,changes:cmsChanges})}</nav><div class="sidebar-note"><p>團契點名存在教會網站的資料庫；詩歌庫的樂譜存在教會的 Google Drive（試行）。詩歌簡報的草稿只存在這部裝置的瀏覽器。房間預約仍在開發中，使用示範資料，紀錄只存在這部裝置的瀏覽器。講道及資源連接教會原有的 Google 資料。</p><button class="link-button" type="button" id="reset">重設示範資料</button></div></aside><div class="work-main">${DEV.includes(view)?'<p class="dev-note"><span class="wip" title="這項功能仍在開發中">WIP・開發中</span>這個工具仍在開發中：現時用示範資料，請勿輸入真實會友資料；紀錄只存在這部裝置的瀏覽器。</p>':''}${content}</div></div></div>`}
 function title(t,p,action=''){return `<div class="work-title"><div><h1>${t}</h1><p>${p}</p></div>${action}</div>`}
-function dashboard(){return workShell('home',title('歡迎回來','從今天要做的事開始。')+`<div class="quick-links">${navItems.filter(x=>x[0]==='attendance'||x[0]==='songs'||DEV.includes(x[0])).map(([i,t,u])=>`<a class="quick-card" href="${u}">${icon(i)}<strong>${t}${DEV.includes(i)?' <span class="wip" title="這項功能仍在開發中">WIP・開發中</span>':''}</strong><small>${{attendance:'記錄出席及查看統計',songs:'樂譜及鼓譜 PDF',rooms:'查空檔、安排聚會',ppt:'準備投影片、匯出PPT'}[i]}</small></a>`).join('')}</div><div class="dashboard-grid"><section class="panel"><div class="panel-title"><h2>本週聚會</h2><span class="wip" title="這項功能仍在開發中">WIP・開發中</span></div><div class="agenda-item"><span class="agenda-time">週六<br>14:30</span><div><h3>團契聚會</h3><p>一起查經與分享</p></div></div><div class="agenda-item"><span class="agenda-time">主日<br>10:30</span><div><h3>主日崇拜</h3><p>筲箕灣堂</p></div></div><a class="text-link ui-action" href="/members/attendance/">為聚會點名 ${actionArrow()}</a></section><section class="panel"><div class="panel-title"><h2>常用資源</h2><a href="/members/resources/" class="text-link ui-action">全部 ${actionArrow()}</a></div><a class="resource-link" href="/members/resources/">週刊及崇拜程序 <span>↗</span></a><a class="resource-link" href="/members/resources/">月訊 <span>↗</span></a><a class="resource-link" href="/members/resources/">講道集 <span>↗</span></a><a class="resource-link" href="/members/resources/">相片集 <span>↗</span></a><div class="outline-note">講道集可在站內閱讀；週刊、月訊及相片集沿用原有 Google 入口。</div></section></div><section class="panel up-recent" aria-labelledby="up-recent-title"><div class="panel-title"><h2 id="up-recent-title">最近網站更新</h2><a href="/members/updates/" class="text-link ui-action">全部 ${actionArrow()}</a></div><div id="up-recent" aria-live="polite"><p class="att-help">正在讀取…</p></div></section>`)}
+function dashboard(){return workShell('home',title('歡迎回來','從今天要做的事開始。')+`<div class="quick-links">${navItems.filter(x=>x[0]==='attendance'||x[0]==='songs'||x[0]==='ppt'||DEV.includes(x[0])).map(([i,t,u])=>`<a class="quick-card" href="${u}">${icon(i)}<strong>${t}${DEV.includes(i)?' <span class="wip" title="這項功能仍在開發中">WIP・開發中</span>':''}</strong><small>${{attendance:'記錄出席及查看統計',songs:'樂譜及鼓譜 PDF',rooms:'查空檔、安排聚會',ppt:'選歌製成 PowerPoint'}[i]}</small></a>`).join('')}</div><div class="dashboard-grid"><section class="panel"><div class="panel-title"><h2>本週聚會</h2><span class="wip" title="這項功能仍在開發中">WIP・開發中</span></div><div class="agenda-item"><span class="agenda-time">週六<br>14:30</span><div><h3>團契聚會</h3><p>一起查經與分享</p></div></div><div class="agenda-item"><span class="agenda-time">主日<br>10:30</span><div><h3>主日崇拜</h3><p>筲箕灣堂</p></div></div><a class="text-link ui-action" href="/members/attendance/">為聚會點名 ${actionArrow()}</a></section><section class="panel"><div class="panel-title"><h2>常用資源</h2><a href="/members/resources/" class="text-link ui-action">全部 ${actionArrow()}</a></div><a class="resource-link" href="/members/resources/">週刊及崇拜程序 <span>↗</span></a><a class="resource-link" href="/members/resources/">月訊 <span>↗</span></a><a class="resource-link" href="/members/resources/">講道集 <span>↗</span></a><a class="resource-link" href="/members/resources/">相片集 <span>↗</span></a><div class="outline-note">講道集可在站內閱讀；週刊、月訊及相片集沿用原有 Google 入口。</div></section></div><section class="panel up-recent" aria-labelledby="up-recent-title"><div class="panel-title"><h2 id="up-recent-title">最近網站更新</h2><a href="/members/updates/" class="text-link ui-action">全部 ${actionArrow()}</a></div><div id="up-recent" aria-live="polite"><p class="att-help">正在讀取…</p></div></section>`)}
 // Search treatment adapted from Uiverse / satyamchaudharydev (see credits.html).
 function memberSearch(id,label,placeholder,clearLabel){return `<div class="ui-search"><label for="${id}">${label}</label><div class="ui-search-field"><input type="search" id="${id}" placeholder="${placeholder}" autocomplete="off"><svg class="ui-search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><button type="button" class="ui-search-clear" data-clear-search="${id}" aria-label="${clearLabel}" hidden><span aria-hidden="true">×</span></button></div></div>`}
 function bindMemberSearch(id,update){
@@ -617,7 +614,7 @@ function sgLyricView(l,can){
  ${l.sequence.length?`<p class="ly-seq"><b>唱的次序</b> ${l.sequence.map(x=>`<span>${esc(x)}</span>`).join('<i aria-hidden="true">→</i>')}</p>`:''}
  <div class="ly-text"${en}>${l.sections.map(x=>`<section>${x.name?`<h4 lang="zh-Hant">${esc(x.name)}${x.inferred?' <small>推斷</small>':''}</h4>`:''}${x.slides.map(q=>`<p>${q.map(esc).join('<br>')}</p>`).join('')}</section>`).join('')}</div>
  ${credits.length?`<dl class="ly-credits">${credits.map(([k,t])=>`<div><dt>${t}</dt><dd>${esc(l.credits[k])}</dd></div>`).join('')}</dl>`:''}
- <div class="att-actions"><button type="button" class="att-btn" data-ly-copy="${l.id}">複製歌詞</button>${can.edit?`<button type="button" class="att-btn" data-ly-edit="${l.id}">修改</button>${l.checked?'':`<button type="button" class="att-btn" data-ly-check="${l.id}">標為已核對</button>`}`:''}</div></div></details>`;
+ <div class="att-actions"><button type="button" class="att-btn" data-ly-copy="${l.id}">複製歌詞</button><button type="button" class="att-btn" data-ly-slides="${l.id}">加入詩歌簡報</button>${can.edit?`<button type="button" class="att-btn" data-ly-edit="${l.id}">修改</button>${l.checked?'':`<button type="button" class="att-btn" data-ly-check="${l.id}">標為已核對</button>`}`:''}</div></div></details>`;
 }
 function sgLyricForm(l){const id='ly-'+(l?.id||'new'),c=l?.credits||{};return `<form class="ly-form up-text" id="${id}" novalidate>
  <label class="att-pick" for="${id}-label">歌詞名稱<input id="${id}-label" maxlength="40" list="${id}-hints" autocomplete="off" value="${esc(l?.label||'中文')}"></label><datalist id="${id}-hints">${['中文','國語','粵語','English'].map(x=>`<option value="${x}">`).join('')}</datalist>
@@ -644,7 +641,8 @@ function sgBindLyrics(root,s,list){
    const x=await sgFetch('lyrics',{method:'DELETE',body:{id:l.id,version:l.version}});if(!x.ok){error.textContent=songErr(x.data.error);return}toast('已刪除歌詞');loadSongs(routeSequence)});
  };
  box.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.lyCopy){const text=lyricPlain(of(b.dataset.lyCopy));try{await navigator.clipboard.writeText(text);toast('已複製歌詞')}catch{toast('未能複製，請選取文字後複製。')}}
+  if(b.dataset.lySlides){if(slAdd(s,of(b.dataset.lySlides)))toast(`已加入詩歌簡報（共 ${sl.draft.items.length} 首）`)}
+  else if(b.dataset.lyCopy){const text=lyricPlain(of(b.dataset.lyCopy));try{await navigator.clipboard.writeText(text);toast('已複製歌詞')}catch{toast('未能複製，請選取文字後複製。')}}
   else if(b.dataset.lyCheck){b.disabled=true;const x=await save(of(b.dataset.lyCheck),{checked:true});if(!x.ok){b.disabled=false;toast(songErr(x.data.error));return}toast('已標為已核對');loadSongs(routeSequence)}
   else if(b.dataset.lyEdit){const view=b.closest('.ly-view'),keep=[...view.childNodes];open(of(b.dataset.lyEdit),view,()=>{view.replaceChildren(...keep);b.focus()})}
   else if('lyAdd' in b.dataset){const place=b.closest('[data-ly-new]'),keep=[...place.childNodes];open(null,place,()=>{place.replaceChildren(...keep);b.focus()})}
@@ -941,9 +939,170 @@ let bookingDate='2026-11-01';let bookingRoom='示範房間 A';
 const roomNames=['示範房間 A','示範房間 B'];const hours=['10:00','12:00','14:00','16:00'];
 function existingBusy(room,time){return (room===roomNames[0]&&time==='10:00')||data.bookings.some(b=>b.date===bookingDate&&b.room===room&&b.time===time)}
 function rooms(){return workShell('rooms',title('房間預約','先查看空檔，再安排你的聚會。')+`<div class="skeleton-note">房間名稱、時段及預約均為示範；尚未連接教會的真實預約紀錄。</div><div class="room-layout"><section class="panel"><div class="panel-title"><h2>當日空檔</h2><label><span class="sr-only" style="font-size:12px">日期</span><input type="date" id="room-date" value="${bookingDate}" min="2020-01-01" max="2100-12-31"></label></div><small>每格兩小時 · 點選空檔填寫預約</small>${roomNames.map(room=>`<div class="room-row"><h3>${room}</h3><div class="slots">${hours.map(time=>`<button class="slot ${existingBusy(room,time)?'busy':''}" data-room="${room}" data-time="${time}" ${existingBusy(room,time)?'disabled':''}>${time}<br>${existingBusy(room,time)?'已佔用':'可預約'}</button>`).join('')}</div></div>`).join('')}<div class="booking-list"><h3>這個單位的示範預約</h3>${data.bookings.filter(x=>x.unit===data.unit).map(b=>`<div class="booking-item"><span>${esc(b.purpose)}<small>${esc(b.date)} · ${esc(b.room)} · ${esc(b.time)}</small></span><button class="button small" data-cancel="${b.id}">取消</button></div>`).join('')||'<p class="empty">暫時沒有預約。</p>'}</div></section><section class="panel" style="margin:0"><h2 style="font-family:var(--sans);font-size:18px;margin-bottom:20px">新增預約</h2><form class="booking-form" id="booking-form"><label>房間<select id="booking-room">${roomNames.map(x=>`<option ${x===bookingRoom?'selected':''}>${x}</option>`).join('')}</select></label><label>開始時間<select id="booking-time">${hours.map(x=>`<option ${x===selectedSlot?'selected':''}>${x}</option>`).join('')}</select></label><label>用途<input id="booking-purpose" maxlength="60" required placeholder="例如：團契查經（示範）"></label><small>單位：${esc(data.unit)} · 每次預約兩小時</small><p class="error" id="booking-error" role="alert"></p><button class="button primary" type="submit">確認示範預約 →</button></form></section></div>`)}
-function slides(){return ppt.lyrics.split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean)}
-function pptScreen(){return workShell('ppt',title('詩歌簡報','修改文字、字級與背景，再匯出可編輯的 PowerPoint。',`<button class="button primary" id="export-ppt">下載 PPTX ↓</button>`)+`<div class="ppt-grid"><section class="panel ppt-controls"><label>簡報名稱<input id="ppt-title" maxlength="80" value="${esc(ppt.title)}"></label><label>歌詞<textarea id="ppt-lyrics" maxlength="4000">${esc(ppt.lyrics)}</textarea></label><small>用空白行分隔投影片；每頁建議不超過四行。</small><label>字級 <span id="font-value">${ppt.size} pt</span><input id="ppt-font" type="range" min="20" max="60" value="${ppt.size}"></label><label>背景顏色</label><div class="swatches">${['#163f5b','#294e43','#483e53','#292f35'].map(c=>`<button class="swatch ${c===ppt.color?'active':''}" style="background:${c}" data-color="${c}" aria-label="背景 ${c}"></button>`).join('')}</div><label>文字對齊<select id="ppt-align"><option value="center">置中</option><option value="left">靠左</option></select></label></section><section><div class="slide" id="slide-preview"><div class="slide-content" id="slide-content"></div><span class="slide-label" id="slide-label"></span><span class="slide-counter" id="slide-counter"></span></div><div class="slide-toolbar"><button class="button small" id="slide-prev">← 上一頁</button><small>16:9 投影畫面</small><button class="button small" id="slide-next">下一頁 →</button></div><p class="error" id="slide-warning" role="status" style="margin-top:14px"></p><div class="outline-note">示範文字可自由修改。匯出後文字仍可編輯；實際字型與換行請在教會使用的 PowerPoint 核對。</div></section></div>`)}
-function renderSlide(){const all=slides();ppt.index=Math.min(ppt.index,Math.max(0,all.length-1));$('#ppt-align').value=ppt.align||'center';$('#slide-preview').style.background=ppt.color;$('#slide-content').style.fontSize=(ppt.size*$('#slide-preview').clientWidth/960)+'px';$('#slide-content').style.textAlign=ppt.align||'center';$('#slide-content').textContent=all[ppt.index]||'請輸入歌詞';$('#slide-label').textContent=ppt.title;$('#slide-counter').textContent=`${all.length?ppt.index+1:0} / ${all.length}`;$('#slide-prev').disabled=ppt.index===0;$('#slide-next').disabled=ppt.index>=all.length-1;$('#export-ppt').disabled=!all.length;$('#font-value').textContent=ppt.size+' pt';const long=all.some(x=>x.split('\n').length>4||x.split('\n').some(l=>l.length>24));$('#slide-warning').textContent=long?'文字較長，建議加空白行分頁或縮小字級。':''}
+// ----- 詩歌簡報: songs from the 詩歌庫 → an editable PPTX, made in the browser -----
+// Layout, backgrounds and the file itself: public/assets/slides-core.js. The draft (a copy of the
+// 歌詞, with any changes made here) stays in localStorage and chosen photos in IndexedDB, on this
+// device only; 登出 clears both (member-nav.js). Nothing here changes the 詩歌庫.
+const SL_KEY='fhcem-slides-v1',SL_MAX=20;
+const sl={draft:null,index:0,pictures:new Map(),looks:new Map(),timer:0,q:''};
+function slLoad(){
+ if(sl.draft)return sl.draft;
+ let d;try{d=JSON.parse(localStorage.getItem(SL_KEY)||'null')}catch{}
+ return sl.draft=d&&Array.isArray(d.items)?d:{name:'',size:54,align:'left',photos:[],items:[]};
+}
+function slSave(){try{localStorage.setItem(SL_KEY,JSON.stringify(sl.draft))}catch{toast('這部裝置未能儲存草稿，離開前請先下載。')}}
+const slDb=()=>new Promise((ok,no)=>{const r=indexedDB.open('fhcem-slides',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function slPhotos(mode,use){const db=await slDb();try{return await new Promise((ok,no)=>{const t=db.transaction('photos',mode),r=use(t.objectStore('photos'));t.oncomplete=()=>ok(r.result);t.onerror=()=>no(t.error)})}finally{db.close()}}
+const slImage=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('image'));i.src=src});
+const slItem=(song,l,old)=>({song:song.id,title:/^English/.test(l.label)&&song.title_en?song.title_en:sgTitle(song),lyric:l.id,label:l.label,version:l.version,checked:l.checked,credits:l.credits,sections:l.sections.filter(x=>x.slides.length).map(x=>({name:x.name,text:slidesCore.sectionText(x)})),blocks:slidesCore.blocksOf(l),bg:old?.bg||sl.draft.items.at(-1)?.bg||'night',shade:old?.shade??1});
+function slAdd(song,l){
+ const d=slLoad();if(d.items.length>=SL_MAX){toast(`一份簡報最多 ${SL_MAX} 首。`);return false}
+ d.items.push(slItem(song,l));slSave();return true;
+}
+// The picture behind a song: {data, ink}. Drawn once and kept; the PPTX uses the same picture.
+async function slLook(item){
+ const key=item.bg+(item.bg.startsWith('photo:')?':'+item.shade:'');if(sl.looks.has(key))return sl.looks.get(key);
+ const c=document.createElement('canvas');c.width=1600;c.height=900;const g=c.getContext('2d');let ink='FFFFFF';
+ const built=slidesCore.BACKGROUNDS.find(b=>b.id===item.bg);
+ if(built){built.draw(g,1600,900);ink=built.ink}
+ else{const id=item.bg.slice(6);if(!sl.pictures.has(id)){const saved=await slPhotos('readonly',s=>s.get(id)).catch(()=>null);if(!saved){item.bg='night';return slLook(item)}sl.pictures.set(id,await slImage(saved))}
+  slidesCore.cover(g,1600,900,sl.pictures.get(id));g.fillStyle=`rgba(0,0,0,${slidesCore.SHADES[item.shade][1]})`;g.fillRect(0,0,1600,900)}
+ const look={data:c.toDataURL('image/jpeg',.86),ink};sl.looks.set(key,look);return look;
+}
+const slDeck=()=>slidesCore.deckOf(sl.draft.items,sl.draft.size);
+const slBox=b=>`left:${b.x/9.6}%;top:${b.y/5.4}%;width:${b.w/9.6}%;height:${b.h/5.4}%;font-size:${(b.size||0)/9.6}cqw`;
+const slPage=(p,look)=>`<div class="sl-page" style="background-image:url(${look.data});color:#${look.ink}"><p class="sl-words" style="${slBox({...slidesCore.BOX,size:p.size})};text-align:${sl.draft.align}">${p.lines.map(esc).join('<br>')}</p><p class="sl-foot" style="${slBox(slidesCore.FOOT)}"><span>${p.foot.map(esc).join('<br>')}</span></p><p class="sl-count" style="${slBox(slidesCore.COUNT)}">${p.n} / ${p.of}</p></div>`;
+function slidesScreen(){return workShell('ppt',title('詩歌簡報','選幾首詩歌，按唱的次序製成可修改的 PowerPoint，再貼入崇拜簡報。')+'<div id="sl-root">'+attLoading()+'</div>')}
+async function loadSlides(sequence){
+ const root=$('#sl-root');if(!root)return;const d=slLoad();sl.index=0;
+ root.innerHTML=`<section class="panel" aria-labelledby="sl-add-title"><h2 class="att-h2" id="sl-add-title">加入詩歌</h2>${memberSearch('sl-search','搜尋詩歌','輸入歌名或一句歌詞','清除詩歌搜尋')}<ul class="sl-found" id="sl-found" aria-live="polite"></ul></section>
+ <div class="sl-grid"><div><div class="sl-songs-head"><h2 class="att-h2">已選詩歌</h2><button type="button" class="att-btn" id="sl-jump">預覽及下載 ↓</button></div><ol class="sl-songs" id="sl-songs"></ol></div>
+ <section class="panel sl-side" aria-labelledby="sl-view-title"><h2 class="att-h2" id="sl-view-title">預覽及下載</h2><div id="sl-view"></div>
+ <div class="att-actions"><button type="button" class="att-btn primary" id="sl-save">下載 PPTX</button><button type="button" class="att-btn" id="sl-clear">全部清除</button></div>
+ <div class="sl-set"><label class="att-pick" for="sl-size"><span>字級 <b id="sl-size-now">${d.size} pt</b></span><input id="sl-size" type="range" min="36" max="66" step="2" value="${d.size}"></label>
+ <div class="att-pick"><span id="sl-align-label">對齊</span><div class="status-select" role="group" aria-labelledby="sl-align-label"><button type="button" data-sl-align="left" aria-pressed="${d.align==='left'}">靠左</button><button type="button" data-sl-align="center" aria-pressed="${d.align==='center'}">置中</button></div></div>
+ <label class="att-pick" for="sl-name">檔案名稱<input id="sl-name" maxlength="60" autocomplete="off" value="${esc(d.name)}" placeholder="${esc(slName())}"></label></div>
+ <p class="att-help">字級是上限：歌詞句子較長的詩歌會自動縮小，盡量每句一行。</p>
+ <p class="att-help">歌詞在 PowerPoint 內仍可修改，字型為微軟正黑體。草稿及自選相片只留在這部裝置，按「登出」會清除。</p><div id="sl-pages"></div></section></div>
+ <dialog class="sl-dialog" id="sl-check" aria-labelledby="sl-check-title"></dialog><input type="file" id="sl-photo" accept="image/*" hidden>`;
+ bindMemberSearch('sl-search',()=>{clearTimeout(sl.timer);const q=$('#sl-search').value.trim();sl.q=q;if(!q){$('#sl-found').innerHTML='';return}sl.timer=setTimeout(()=>slSearch(q,sequence).catch(()=>{}),180)});
+ $('#sl-size').addEventListener('input',e=>{d.size=Number(e.target.value);$('#sl-size-now').textContent=d.size+' pt';slSave();slView()});
+ root.querySelectorAll('[data-sl-align]').forEach(b=>b.addEventListener('click',()=>{d.align=b.dataset.slAlign;root.querySelectorAll('[data-sl-align]').forEach(x=>x.setAttribute('aria-pressed',x===b));slSave();slView()}));
+ $('#sl-name').addEventListener('input',e=>{d.name=e.target.value;slSave()});
+ $('#sl-save').addEventListener('click',slAsk);$('#sl-jump').addEventListener('click',()=>$('.sl-side').scrollIntoView());
+ $('#sl-clear').addEventListener('click',()=>{if(!sl.draft.items.length||!confirm('清除全部已選詩歌、修改及自選相片？'))return;sl.draft.items=[];sl.draft.photos=[];sl.pictures.clear();sl.looks.clear();slPhotos('readwrite',s=>s.clear()).catch(()=>{});slSave();slSongs();slView()});
+ $('#sl-songs').addEventListener('click',slClick);$('#sl-songs').addEventListener('input',slInput);$('#sl-songs').addEventListener('change',slChange);
+ $('#sl-photo').addEventListener('change',slPhotoIn);
+ slSongs();slView();slFresh(sequence).catch(()=>{});
+}
+async function slSearch(q,sequence){
+ const r=await sgFetch('list?q='+encodeURIComponent(q)),box=$('#sl-found');if(sequence!==routeSequence||!box||sl.q!==q)return;
+ if(!r.ok){box.innerHTML=`<li class="empty">${esc(songErr(r.data.error))}</li>`;return}
+ const list=r.data.songs,more=list.length-20;
+ box.innerHTML=(list.slice(0,20).map(s=>`<li><span class="sg-name"><b>${esc(sgTitle(s))}</b>${sgSub(s)}${s.by_lyrics?'<em class="sg-hit">歌詞相符</em>':''}</span>${s.lyrics?`<button type="button" class="att-btn" data-sl-add="${s.id}" aria-label="加入《${esc(sgTitle(s))}》">加入</button>`:'<small>未有歌詞</small>'}</li>`).join('')||'<li class="empty">沒有符合的詩歌，請換個關鍵字。</li>')+(more>0?`<li class="empty">還有 ${more} 首，請輸入更多字。</li>`:'');
+ box.querySelectorAll('[data-sl-add]').forEach(b=>b.addEventListener('click',async()=>{
+  b.disabled=true;const x=await sgFetch('song?id='+b.dataset.slAdd).catch(()=>null);b.disabled=false;if(!x||!b.isConnected)return;
+  if(!x.ok||!x.data.lyrics.length){toast(x.ok?'這首歌未有歌詞。':songErr(x.data.error));return}
+  if(!slAdd(x.data.song,x.data.lyrics[0]))return;
+  sl.index=slDeck().findIndex(p=>p.song===sl.draft.items.length-1);slSongs();slView();toast(`已加入《${sgTitle(x.data.song)}》`);
+ }));
+}
+// 已選詩歌. open = songs whose details are open, kept while the list is drawn again.
+function slSongs(focus){
+ const box=$('#sl-songs');if(!box)return;const d=sl.draft,open=new Set([...box.querySelectorAll('details[open]')].map(x=>x.dataset.open));
+ box.innerHTML=d.items.map((it,i)=>{const pages=slidesCore.deckOf([it],d.size).length,t=esc(it.title),b=(act,label,text,off)=>`<button type="button" class="att-btn" data-sl="${act}" data-i="${i}" aria-label="${label}"${off?' disabled':''}>${text}</button>`;
+  return `<li class="panel sl-song"><div class="sl-head"><h3 class="att-h3">${i+1}. ${t}</h3><span class="ly-state${it.checked?' ok':''}">${it.checked?'歌詞已核對':'歌詞未核對'}</span><small>${esc(it.label)}・${pages} 頁</small></div>
+  ${it.stale?`<p class="ly-note">詩歌庫的歌詞已更新。<button type="button" class="link-button" data-sl="fresh" data-i="${i}">改用最新歌詞</button>（會取代你在這裏的改動）</p>`:''}
+  <div class="att-actions">${b('song-up',`把《${t}》移前`,'↑ 移前',!i)}${b('song-down',`把《${t}》移後`,'↓ 移後',i===d.items.length-1)}${b('song-drop',`移除《${t}》`,'移除')}</div>
+  <details data-open="bg${it.song}"${open.has('bg'+it.song)?' open':''}><summary>背景</summary><div class="sl-bgs" role="group" aria-label="《${t}》的背景">${[...slidesCore.BACKGROUNDS.map(x=>[x.id,x.name]),...d.photos.map((id,n)=>['photo:'+id,'相片 '+(n+1)])].map(([id,name])=>`<button type="button" class="sl-bg" data-sl="bg" data-i="${i}" data-bg="${id}" aria-pressed="${it.bg===id}"><span></span>${name}</button>`).join('')}</div>
+  ${it.bg.startsWith('photo:')?`<div class="att-pick"><span id="sl-shade-${i}">相片調暗（讓歌詞更清楚）</span><div class="status-select" role="group" aria-labelledby="sl-shade-${i}">${slidesCore.SHADES.map(([n],k)=>`<button type="button" data-sl="shade" data-i="${i}" data-shade="${k}" aria-pressed="${it.shade===k}">${n}</button>`).join('')}</div></div>`:''}
+  <div class="att-actions">${b('photo','加入自選相片','加入自選相片…')}${d.items.length>1?b('bg-all','把這個背景用於全部詩歌','用於全部詩歌'):''}</div></details>
+  <details data-open="ly${it.song}"${open.has('ly'+it.song)?' open':''}><summary>段落及歌詞</summary><div class="sl-lyric"><p class="att-help">按唱的次序排列。可以調動、重複或刪除段落；修改只影響這份簡報，不會改動詩歌庫。</p>
+  <div class="att-pick" data-sl-versions="${i}"></div>
+  <ol class="sl-blocks">${it.blocks.map((x,k)=>{const n=slidesCore.pagesOf(x.text).length,a=(act,label,text,off)=>`<button type="button" class="att-btn" data-sl="${act}" data-i="${i}" data-k="${k}" aria-label="${label}「${esc(x.name||'歌詞')}」（第 ${k+1} 段）"${off?' disabled':''}>${text}</button>`;
+   return `<li><div class="sl-block"><b>${esc(x.name||'歌詞')}</b><small>${n} 頁</small><span class="att-actions">${a('up','移前','↑',!k)}${a('down','移後','↓',k===it.blocks.length-1)}${a('copy','重複','重複')}${a('drop','刪除','刪除')}</span></div><details data-open="b${it.song}-${k}"${open.has(`b${it.song}-${k}`)?' open':''}><summary>看歌詞／改字</summary><textarea rows="${Math.min(12,x.text.split('\n').length+1)}" maxlength="2000" data-i="${i}" data-k="${k}" aria-label="「${esc(x.name||'歌詞')}」的歌詞">${esc(x.text)}</textarea><small>空一行代表下一頁；每頁最多 4 行，多出的會自動分頁。${it.blocks.some((y,j)=>j!==k&&y.name===x.name&&y.text===x.text)?'重複的相同段落會一併修改。':''}</small></details></li>`}).join('')}</ol>
+  <label class="att-pick" for="sl-more-${i}">加入段落<select id="sl-more-${i}" data-sl-more="${i}"><option value="">選擇段落…</option>${it.sections.map((x,k)=>`<option value="${k}">${esc(x.name||'歌詞')}</option>`).join('')}</select></label></div></details></li>`}).join('')||'<li class="panel att-empty">未選詩歌。請在上面搜尋歌名或一句歌詞，再按「加入」。</li>';
+ box.querySelectorAll('.sl-bg').forEach(async b=>{const it=d.items[b.dataset.i];try{const look=await slLook({bg:b.dataset.bg,shade:it.shade});b.firstChild.style.backgroundImage=`url(${look.data})`}catch{}});
+ box.querySelectorAll('details[data-open^="ly"]').forEach(x=>{const fill=()=>x.open&&slVersions(x.querySelector('[data-sl-versions]'));x.addEventListener('toggle',fill);fill()});
+ if(focus)(box.querySelector(focus+':not(:disabled)')||box.querySelector('button'))?.focus();
+}
+// 中文／國語／粵語／English: asked for only when the section is opened.
+async function slVersions(box){
+ if(!box||box.dataset.done)return;box.dataset.done='1';const i=Number(box.dataset.slVersions),it=sl.draft.items[i],r=await sgFetch('song?id='+it.song).catch(()=>null);
+ if(!r?.ok||!box.isConnected||r.data.lyrics.length<2)return;
+ box.innerHTML=`<label class="att-pick" for="sl-ver-${i}">歌詞版本<select id="sl-ver-${i}">${r.data.lyrics.map(l=>`<option value="${l.id}"${l.id===it.lyric?' selected':''}>${esc(l.label)}${l.checked?'':'（未核對）'}</option>`).join('')}</select></label>`;
+ box.querySelector('select').addEventListener('change',e=>{const l=r.data.lyrics.find(x=>x.id==e.target.value);if(slEdited(it)&&!confirm('轉換版本會取代你在這裏改過的段落及歌詞。繼續？')){e.target.value=it.lyric;return}sl.draft.items[i]=slItem(r.data.song,l,it);slSave();slSongs(`#sl-ver-${i}`);slView()});
+}
+const slEdited=it=>it.blocks.some(b=>!it.sections.some(s=>s.name===b.name&&s.text===b.text));
+// A draft may be days old: say so when 同工 have corrected the 歌詞 since.
+async function slFresh(sequence){
+ let changed=false;for(const it of [...sl.draft.items]){const r=await sgFetch('song?id='+it.song);if(sequence!==routeSequence)return;const l=r.ok&&r.data.lyrics.find(x=>x.id===it.lyric);if(!l)continue;
+  if(l.version!==it.version&&!it.stale){it.stale=true;changed=true}else if(l.version===it.version&&l.checked!==it.checked){it.checked=l.checked;changed=true}}
+ if(changed){slSave();slSongs()}
+}
+const slSwap=(list,a,b)=>{[list[a],list[b]]=[list[b],list[a]]};
+async function slClick(e){
+ const b=e.target.closest('[data-sl]');if(!b)return;const d=sl.draft,i=Number(b.dataset.i),k=Number(b.dataset.k),it=d.items[i],at=(act,x,y)=>`[data-sl="${act}"][data-i="${x}"]${y===undefined?'':`[data-k="${y}"]`}`;let focus=at(b.dataset.sl,i,b.dataset.k);
+ switch(b.dataset.sl){
+  case 'song-up':slSwap(d.items,i,i-1);focus=at('song-up',i-1);break;
+  case 'song-down':slSwap(d.items,i,i+1);focus=at('song-down',i+1);break;
+  case 'song-drop':if(slEdited(it)&&!confirm(`移除《${it.title}》？你在這裏的修改會一併清除。`))return;d.items.splice(i,1);focus=at('song-drop',Math.max(0,i-1));break;
+  case 'bg':it.bg=b.dataset.bg;focus=`[data-bg="${it.bg}"][data-i="${i}"]`;break;
+  case 'bg-all':d.items.forEach(x=>{x.bg=it.bg;x.shade=it.shade});toast('已用於全部詩歌');break;
+  case 'shade':it.shade=Number(b.dataset.shade);focus=`[data-shade="${it.shade}"][data-i="${i}"]`;break;
+  case 'photo':$('#sl-photo').dataset.i=i;$('#sl-photo').click();return;
+  case 'up':slSwap(it.blocks,k,k-1);focus=at('up',i,k-1);break;
+  case 'down':slSwap(it.blocks,k,k+1);focus=at('down',i,k+1);break;
+  case 'copy':it.blocks.splice(k+1,0,{...it.blocks[k]});focus=at('copy',i,k+1);break;
+  case 'drop':it.blocks.splice(k,1);focus=at('drop',i,Math.max(0,k-1));break;
+  case 'fresh':{b.disabled=true;const r=await sgFetch('song?id='+it.song).catch(()=>null),l=r?.ok&&r.data.lyrics.find(x=>x.id===it.lyric);if(!l){b.disabled=false;toast('未能讀取最新歌詞，請稍後再試。');return}d.items[d.items.indexOf(it)]=slItem(r.data.song,l,it);focus=null;break}
+ }
+ if(!['bg','bg-all','shade'].includes(b.dataset.sl)||slDeck()[sl.index]?.song!==i){const n=slDeck().findIndex(p=>p.song===Math.min(i,d.items.length-1)&&(isNaN(k)||p.block===k));if(n>=0)sl.index=n}
+ slSave();slSongs(focus);slView();
+}
+function slInput(e){
+ const t=e.target;if(t.tagName!=='TEXTAREA')return;const i=Number(t.dataset.i),k=Number(t.dataset.k),blocks=sl.draft.items[i].blocks,{name,text}=blocks[k];
+ blocks.forEach((b,j)=>{if(j===k||(b.name===name&&b.text===text)){b.text=t.value;const other=$(`textarea[data-i="${i}"][data-k="${j}"]`);if(j!==k&&other)other.value=t.value}});
+ const n=slDeck().findIndex(p=>p.song===i&&p.block===k);if(n>=0)sl.index=n;slSave();slView();
+}
+function slChange(e){
+ const s=e.target;if(s.tagName==='TEXTAREA'){slSongs();return}
+ if(!s.dataset.slMore||s.value==='')return;const i=Number(s.dataset.slMore),it=sl.draft.items[i];it.blocks.push({...it.sections[s.value]});slSave();slSongs(`[data-sl-more="${i}"]`);slView();toast('已加到這首歌的最後');
+}
+async function slPhotoIn(e){
+ const file=e.target.files[0],i=Number(e.target.dataset.i);e.target.value='';if(!file)return;const url=URL.createObjectURL(file);
+ try{const c=document.createElement('canvas');c.width=1600;c.height=900;slidesCore.cover(c.getContext('2d'),1600,900,await slImage(url));
+  const data=c.toDataURL('image/jpeg',.9),id=crypto.randomUUID();sl.pictures.set(id,await slImage(data));await slPhotos('readwrite',s=>s.put(data,id)).catch(()=>toast('相片只可在今次使用，重新開啟頁面後要再選。'));
+  sl.draft.photos.push(id);sl.draft.items[i].bg='photo:'+id;slSave();slSongs(`[data-bg="photo:${id}"][data-i="${i}"]`);sl.index=Math.max(0,slDeck().findIndex(p=>p.song===i));slView();
+ }catch{toast('未能開啟這張相片，請改用 JPG 或 PNG。')}finally{URL.revokeObjectURL(url)}
+}
+let slDrawing=0;
+async function slView(){
+ const box=$('#sl-view');if(!box)return;const turn=++slDrawing,deck=slDeck();$('#sl-save').disabled=!deck.length;
+ const more=$('#sl-pages');if(!deck.length){box.innerHTML='<p class="att-empty">加入詩歌後，這裏會顯示每一頁。</p>';more.innerHTML='';return}
+ sl.index=Math.max(0,Math.min(sl.index,deck.length-1));const looks=await Promise.all(sl.draft.items.map(slLook));if(turn!==slDrawing||!box.isConnected)return;
+ const p=deck[sl.index],it=sl.draft.items[p.song],all=more.querySelector('.sl-all')?.open,had=document.activeElement?.dataset?.slGo;
+ box.innerHTML=`${slPage(p,looks[p.song])}<div class="sl-nav"><button type="button" class="att-btn" data-sl-go="-1"${sl.index?'':' disabled'}>← 上一頁</button><p role="status">第 ${sl.index+1}／${deck.length} 頁<small>${esc(it.title)}・${esc(p.name||'歌詞')}</small></p><button type="button" class="att-btn" data-sl-go="1"${sl.index<deck.length-1?'':' disabled'}>下一頁 →</button></div>`;
+ more.innerHTML=`<details class="sl-all"${all?' open':''}><summary>看全部 ${deck.length} 頁</summary><div class="sl-thumbs"></div></details>`;
+ const fill=()=>{if(!more.querySelector('.sl-all').open)return;more.querySelector('.sl-thumbs').innerHTML=deck.map((q,n)=>`<button type="button" data-sl-to="${n}" aria-label="第 ${n+1} 頁：${esc(q.lines[0])}"${n===sl.index?' aria-current="true"':''}>${slPage(q,looks[q.song])}</button>`).join('');more.querySelectorAll('[data-sl-to]').forEach(b=>b.addEventListener('click',()=>{sl.index=Number(b.dataset.slTo);slView().then(()=>$('#sl-view').scrollIntoView({block:'nearest'}))}))};
+ more.querySelector('.sl-all').addEventListener('toggle',fill);fill();
+ box.querySelectorAll('[data-sl-go]').forEach(b=>b.addEventListener('click',()=>{sl.index+=Number(b.dataset.slGo);slView()}));
+ if(had)(box.querySelector(`[data-sl-go="${had}"]:not(:disabled)`)||box.querySelector('[data-sl-go]:not(:disabled)'))?.focus();
+}
+const slName=()=>'詩歌簡報 '+new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
+// 未核對 lyrics may be used, after the maker has been told which songs they are.
+function slAsk(){
+ const open=sl.draft.items.filter(x=>!x.checked&&x.blocks.length);if(!open.length){slDownload();return}
+ const box=$('#sl-check');box.innerHTML=`<h2 class="att-h2" id="sl-check-title">下載前請先看一次歌詞</h2><p>以下 ${open.length} 首的歌詞抄自樂譜，尚未由同工核對，可能有錯字：</p><ul>${open.map(x=>`<li>《${esc(x.title)}》</li>`).join('')}</ul><p class="att-help">如發現錯字，可在這裏改字後才下載，並請告訴傳道同工修正詩歌庫。投影頁上不會顯示「未核對」。</p><div class="att-actions"><button type="button" class="att-btn primary" data-ok>已看過，下載</button><button type="button" class="att-btn" data-back>返回檢查</button></div>`;
+ box.querySelector('[data-ok]').addEventListener('click',()=>{box.close();slDownload()});
+ box.querySelector('[data-back]').addEventListener('click',()=>{box.close();const all=$('.sl-all');if(all)all.open=true;$('#sl-view')?.scrollIntoView({block:'start'})});box.showModal();
+}
+async function slDownload(){
+ const b=$('#sl-save');b.disabled=true;b.textContent='正在製作…';
+ try{const d=sl.draft,name=(d.name.trim()||slName()).replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').trim()||slName(),file=await slidesCore.pptx(PptxGenJS,JSZip,{slides:slDeck(),looks:await Promise.all(d.items.map(slLook)),title:name,align:d.align});
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name+'.pptx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast('已製成簡報');
+ }catch(err){console.error(err);toast('未能製作簡報，請重新整理後再試。')}finally{b.disabled=false;b.textContent='下載 PPTX'}
+}
 function resources(){return workShell('resources',title('講道及資源','講道集、週刊、月訊及相片集，沿用教會原有的 Google 資料。')+'<div id="resource-content" aria-live="polite"><p class="resource-status" role="status"><span class="spinner" aria-hidden="true"></span>正在讀取資料入口…</p></div>')}
 async function loadResources(sequence){
  const root=$('#resource-content');if(!root)return;
@@ -976,7 +1135,7 @@ async function loadResources(sequence){
 }
 let routeSequence=0;
 // A phone that holds only a fellowship's roll-call link (no member login) gets the roll call alone.
-async function route(){const sequence=++routeSequence;try{const response=await fetch('/api/session',{cache:'no-store'});const session=await response.json();if(sequence!==routeSequence)return;att.linkOnly=false;cmsEdit=!!session.edit;cmsChanges=session.changes||0;try{if(cmsEdit)localStorage.setItem('fhcem-editor','1');else localStorage.removeItem('fhcem-editor')}catch{}if(!response.ok||!session.authenticated){if(response.ok&&session.link&&location.pathname==='/members/attendance/')att.linkOnly=true;else{location.replace('/login/?next='+encodeURIComponent(location.pathname));return}}}catch{$('#app').innerHTML='<div class="workspace member-error"><h1>暫時無法確認登入狀態</h1><p>請檢查網絡後重新整理。</p><a class="link" href="/">返回主頁</a></div>';return}clearTimeout(toastTimer);$('#toast').classList.remove('visible');const path=location.pathname;let view=path.split('/')[2]||'home';$('#app').innerHTML=({home:dashboard,attendance,songs:songScreen,rooms,ppt:pptScreen,resources,updates:updatesScreen}[view]||dashboard)();document.title=`${view==='home'?'肢體專區':(navItems.find(x=>x[0]===view)?.[1]||'肢體專區')+'・肢體專區'}・信望愛福音會筲箕灣堂`;bind();if(view==='resources')loadResources(sequence);if(view==='attendance')loadAttendance(sequence);if(view==='songs')loadSongs(sequence);if(view==='ppt')renderSlide();if(view==='updates')loadUpdates(sequence);if(view==='home')loadRecentUpdates(sequence);window.scrollTo({top:0,behavior:'instant'})}
+async function route(){const sequence=++routeSequence;try{const response=await fetch('/api/session',{cache:'no-store'});const session=await response.json();if(sequence!==routeSequence)return;att.linkOnly=false;cmsEdit=!!session.edit;cmsChanges=session.changes||0;try{if(cmsEdit)localStorage.setItem('fhcem-editor','1');else localStorage.removeItem('fhcem-editor')}catch{}if(!response.ok||!session.authenticated){if(response.ok&&session.link&&location.pathname==='/members/attendance/')att.linkOnly=true;else{location.replace('/login/?next='+encodeURIComponent(location.pathname));return}}}catch{$('#app').innerHTML='<div class="workspace member-error"><h1>暫時無法確認登入狀態</h1><p>請檢查網絡後重新整理。</p><a class="link" href="/">返回主頁</a></div>';return}clearTimeout(toastTimer);$('#toast').classList.remove('visible');const path=location.pathname;let view=path.split('/')[2]||'home';$('#app').innerHTML=({home:dashboard,attendance,songs:songScreen,rooms,ppt:slidesScreen,resources,updates:updatesScreen}[view]||dashboard)();document.title=`${view==='home'?'肢體專區':(navItems.find(x=>x[0]===view)?.[1]||'肢體專區')+'・肢體專區'}・信望愛福音會筲箕灣堂`;bind();if(view==='resources')loadResources(sequence);if(view==='attendance')loadAttendance(sequence);if(view==='songs')loadSongs(sequence);if(view==='ppt')loadSlides(sequence);if(view==='updates')loadUpdates(sequence);if(view==='home')loadRecentUpdates(sequence);window.scrollTo({top:0,behavior:'instant'})}
 // ----- 網站更新: internal log of website changes. Every 會友 reads; only 網站管理員 writes. -----
 // 「新」 marks entries added since this browser last opened the page (localStorage, this device only).
 const UP_API='/api/updates',UP_SEEN='fhcem-updates-seen';
@@ -1073,11 +1232,9 @@ function bind(){ $('#member-logout')?.addEventListener('click',e=>memberNav.logo
 
 
 $('#room-date')?.addEventListener('change',e=>{if(!e.target.value)return;bookingDate=e.target.value;selectedSlot=null;route()});document.querySelectorAll('[data-time]').forEach(b=>b.addEventListener('click',()=>{bookingRoom=b.dataset.room;selectedSlot=b.dataset.time;$('#booking-room').value=bookingRoom;$('#booking-time').value=selectedSlot;document.querySelectorAll('[data-time]').forEach(x=>x.classList.toggle('chosen',x===b));$('#booking-purpose').focus()}));$('#booking-form')?.addEventListener('submit',e=>{e.preventDefault();const room=$('#booking-room').value,time=$('#booking-time').value,purpose=$('#booking-purpose').value.trim();if(!purpose){$('#booking-error').textContent='請填寫示範預約用途。';return}if(existingBusy(room,time)){$('#booking-error').textContent='這個時段已被佔用，請選擇其他空檔。';return}data.bookings.push({id:crypto.randomUUID(),unit:data.unit,date:bookingDate,room,time,purpose});if(persist()){route();toast('示範預約已記錄在此瀏覽器')}});document.querySelectorAll('[data-cancel]').forEach(b=>b.addEventListener('click',()=>{data.bookings=data.bookings.filter(x=>x.id!==b.dataset.cancel);if(persist()){route();toast('示範預約已取消')}}));
-$('#ppt-title')?.addEventListener('input',e=>{ppt.title=e.target.value;renderSlide()});$('#ppt-lyrics')?.addEventListener('input',e=>{ppt.lyrics=e.target.value;renderSlide()});$('#ppt-font')?.addEventListener('input',e=>{ppt.size=Number(e.target.value);renderSlide()});$('#ppt-align')?.addEventListener('change',e=>{ppt.align=e.target.value;renderSlide()});document.querySelectorAll('[data-color]').forEach(b=>b.addEventListener('click',()=>{ppt.color=b.dataset.color;document.querySelectorAll('[data-color]').forEach(x=>x.classList.toggle('active',x===b));renderSlide()}));$('#slide-prev')?.addEventListener('click',()=>{ppt.index--;renderSlide()});$('#slide-next')?.addEventListener('click',()=>{ppt.index++;renderSlide()});$('#export-ppt')?.addEventListener('click',exportPpt);$('#contact-demo')?.addEventListener('submit',e=>{e.preventDefault();toast('欄位檢查完成。這是展示版，沒有送出訊息。')});}
-async function exportPpt(){const btn=$('#export-ppt');btn.disabled=true;btn.textContent='正在準備…';try{const deck=new PptxGenJS();deck.layout='LAYOUT_WIDE';deck.author='筲箕灣堂新站提案';deck.subject='原創排版示範';deck.title=ppt.title;deck.lang='zh-HK';slides().forEach((text,i)=>{const slide=deck.addSlide();slide.background={color:ppt.color.slice(1)};slide.addText(text,{x:.8,y:1,w:11.73,h:5,fontFace:'Microsoft JhengHei',fontSize:ppt.size,color:'FFFFFF',align:ppt.align||'center',valign:'mid',breakLine:false,margin:0,fit:'shrink'});slide.addText(`${ppt.title} · ${i+1}`,{x:.4,y:7,w:12,h:.2,fontSize:9,color:'CDDCE6',fontFace:'Microsoft JhengHei'});});await deck.writeFile({fileName:(ppt.title.replace(/[^\p{L}\p{N}\s_-]/gu,'').slice(0,60)||'示範簡報')+'.pptx'});toast('已下載可編輯的示範簡報')}catch{toast('匯出未完成，請重新整理後再試。')}finally{btn.disabled=false;btn.textContent='下載 PPTX ↓'}}
+$('#contact-demo')?.addEventListener('submit',e=>{e.preventDefault();toast('欄位檢查完成。這是展示版，沒有送出訊息。')});}
 $('.skip').addEventListener('click',e=>{e.preventDefault();const main=$('#main');main.tabIndex=-1;main.focus();main.scrollIntoView()});
-window.addEventListener('resize',()=>{if($('#slide-preview'))renderSlide()});
-// Member views switch in place so choices (for example songs sent to the slide tool) are kept.
+// Member views switch in place, without loading the page again.
 function go(url){history.pushState(null,'',url);if(!attInPlace())route()}
 // Inside 點名, switching tab / group / month only redraws the view: no new login check, no new 'me'.
 function attInPlace(){

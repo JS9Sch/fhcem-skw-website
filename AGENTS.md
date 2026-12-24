@@ -20,7 +20,7 @@ npm run check:public # Verify no private/secret files leak into public/
 npm run dev          # Local HTTPS preview at https://localhost:8787
 ```
 
-Playwright checks against `https://localhost:8787` (Python + Playwright + Chromium): `scripts/check-pages.py --members`, `check-auth.py`, `check-session-revocation.py`, `check-resources.py`, `check-doc-layout.py`, `check-ui-controls.py`, `check-walks.py`, `check-songs.py`, `check-updates.py`, `check-cms.py`, `check-preview.py`.
+Playwright checks against `https://localhost:8787` (Python + Playwright + Chromium): `scripts/check-pages.py --members`, `check-auth.py`, `check-session-revocation.py`, `check-resources.py`, `check-doc-layout.py`, `check-ui-controls.py`, `check-walks.py`, `check-songs.py`, `check-slides.py`, `check-updates.py`, `check-cms.py`, `check-preview.py`.
 
 ## Hard Guardrails
 
