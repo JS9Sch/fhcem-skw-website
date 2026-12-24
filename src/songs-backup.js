@@ -41,8 +41,8 @@ export async function backupStatus(env, now = Date.now()) {
   return { ok: s.ok || null, saved: s.saved || null, counts: s.counts || null, error: s.error || null, late: !s.ok || now - Date.parse(s.ok) > 2 * 86400e3 };
 }
 
-// One short step: start a copy if something changed, upload the next piece, or finish. Never throws:
-// a problem is kept for the 管理員 and the same step is tried again next time.
+// One short step: start a copy if something changed, upload the next piece, or finish. Throws
+// only when D1 itself cannot be read; any other problem is kept for the 管理員 and the same step is tried again next time.
 // Status in settings.songs_backup: ok (last check), saved, counts, signature, error, and run = the
 // unfinished copy {signature, counts, at, name, folder, next, rows}. force = 「立即備份」.
 export async function songsBackup(env, { now = Date.now(), drive, force = false } = {}) {
