@@ -136,9 +136,11 @@ async function pptx(PptxGenJS, JSZip, { slides, looks, title, align = 'left', nu
   if (number === 'auto') for (const name of slideNames(zip)) await edit(name, x => x.replace(/<a:r>((?:(?!<\/a:r>).)*)<a:t>\[\[(\d+)\]\]<\/a:t><\/a:r>(?!.*\[\[)/s, '<a:fld id="{F7021451-1387-4CA6-816F-3879F97B5CBC}" type="slidenum">$1<a:t>$2</a:t></a:fld>'));
   const sheet = fill => `<p:sp><p:nvSpPr><p:cNvPr id="9001" name="背景"><a:extLst><a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext></a:extLst></p:cNvPr><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noMove="1" noResize="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="6858000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-HK"/></a:p></p:txBody></p:sp>`;
   for (const name of slideNames(zip)) await edit(name, x => x.replace('</p:grpSpPr>', all => all + sheet(/<p:bgPr>(<a:(blipFill|solidFill)[\s\S]*?<\/a:\2>)/.exec(x)[1])));
-  for (const name of Object.keys(zip.files)) if (zip.files[name].dir) delete zip.files[name]; // folder entries can stop a file from opening in the cloud
+  noFolders(zip);
   return zip.generateAsync({ type, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
 }
+// JSZip adds folder entries when it writes a file; they can stop a deck from opening in the cloud.
+const noFolders = zip => { for (const name of Object.keys(zip.files)) if (zip.files[name].dir) delete zip.files[name]; };
 const slideNames = zip => Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n));
 
 // ---- 1 / 7 again after the slides were changed or pasted in PowerPoint ----
@@ -159,6 +161,7 @@ async function renumber(JSZip, file, type = 'blob') {
   }
   const tag = (x, t) => new RegExp(`<a:${t}\\b[^>]*/>|<a:${t}\\b[^>]*>[\\s\\S]*?</a:${t}>`).exec(x)?.[0] || '';
   for (const { pages } of runs) pages.forEach(([name, xml], i) => zip.file(name, xml.replace(SHAPE, sp => !named(sp, '頁數') ? sp : sp.replace(/<a:p>([\s\S]*?)<\/a:p>/, (all, p) => `<a:p>${/^\s*<a:pPr/.test(p) ? tag(p, 'pPr') : ''}<a:r>${tag(p, 'rPr')}<a:t>${i + 1} / ${pages.length}</a:t></a:r>${tag(p, 'endParaRPr')}</a:p>`))));
+  noFolders(zip);
   return { songs: runs.length, pages: runs.reduce((n, r) => n + r.pages.length, 0), file: runs.length ? await zip.generateAsync({ type, compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }) : null };
 }
 return { NUMBERS, numberOf, GOOD, behind, contrastOn, inksFor, renumber, BOX, FOOT, COUNT, BACKGROUNDS, SHADES, cover, width, pagesOf, blocksOf, sectionText, sizeFor, footer, deckOf, pptx };

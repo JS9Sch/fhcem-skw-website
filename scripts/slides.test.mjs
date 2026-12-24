@@ -66,7 +66,7 @@ test('1 / 7 is written again after slides were moved, added or hidden in PowerPo
     const other = (await zip.file(one(12)).async('string')).replace('name="詩歌資料"', 'name="其他"'); zip.file(one(12), other); zip.file(one(11), (await zip.file(one(11)).async('string')).replace('<p:sld ', '<p:sld show="0" '));
     const list = [ids[0], ...ids.slice(2, 10), ids[11], ids[10]]; zip.file(P, pres.replace(/<p:sldIdLst>.*?<\/p:sldIdLst>/s, `<p:sldIdLst>${list.join('')}</p:sldIdLst>`));
     const before = await zip.file(one(12)).async('string'), r = await C.renumber(box.Z, await zip.generateAsync({ type: 'uint8array' }), 'uint8array'); assert.deepEqual([r.songs, r.pages], [2, 9]);
-    const after = await box.Z.loadAsync(r.file), got = await numbers(after); assert.deepEqual(got.slice(0, 9), ['1 / 5', '2 / 5', '3 / 5', '4 / 5', '5 / 5', '1 / 4', '2 / 4', '3 / 4', '4 / 4']); assert.equal(await after.file(one(12)).async('string'), before, 'other slides are left alone');
+    const after = await box.Z.loadAsync(r.file); assert.ok(!Object.keys(after.files).some(n => n.endsWith('/')), 'no folder entries'); const got = await numbers(after); assert.deepEqual(got.slice(0, 9), ['1 / 5', '2 / 5', '3 / 5', '4 / 5', '5 / 5', '1 / 4', '2 / 4', '3 / 4', '4 / 4']); assert.equal(await after.file(one(12)).async('string'), before, 'other slides are left alone');
     const x = await after.file(one(1)).async('string'); assert.ok(!x.includes('slidenum') && x.includes('第一行')); assert.match(x, /name="頁數".*algn="r".*<a:r><a:rPr [^>]*sz="1400".*?<\/a:rPr><a:t>1 \/ 5<\/a:t><\/a:r>/s);
   }
   const empty = new box.Z(); empty.file('a.txt', 'a'); await assert.rejects(C.renumber(box.Z, await empty.generateAsync({ type: 'uint8array' })), /not_pptx/);
