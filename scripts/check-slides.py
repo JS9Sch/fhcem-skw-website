@@ -89,9 +89,15 @@ with sync_playwright() as p:
         page.locator('.sl-song').nth(0).locator('[data-sl="photo"]').click()
     fc.value.set_files({'name': 'photo.png', 'mimeType': 'image/png', 'buffer': base64.b64decode(photo)}); expect(one.locator('[data-bg^="photo:"]')).to_have_attribute('aria-pressed', 'true')
     one.locator('[data-shade="2"]').click(); expect(one.locator('[data-shade="2"]')).to_have_attribute('aria-pressed', 'true'); assert not sent, sent
+    page.wait_for_selector('[data-sl-inks="0"] [data-ink]'); inks = one.locator('[data-ink]'); assert 1 <= inks.count() <= 6 and inks.nth(0).get_attribute('aria-pressed') == 'true', inks.count()
+    one.locator('[data-shade="3"]').click(); expect(one.locator('[data-shade="3"]')).to_have_attribute('aria-pressed', 'true'); expect(one.locator('[data-ink="1A1918"]')).to_have_attribute('aria-pressed', 'true')  # a light photo, not darkened: dark words
+    one.locator('input[type=color]').evaluate("e=>{e.value='#e0c870';e.dispatchEvent(new Event('change',{bubbles:true}))}"); expect(one.locator('[data-sl-inks] .ly-note')).to_contain_text('不夠分明'); expect(one.locator('label.sl-ink')).to_have_class(re.compile(r'\bon\b'))
+    one.locator('[data-shade="2"]').click(); expect(one.locator('[data-sl-inks] .ly-note')).to_be_hidden(); page.wait_for_function("getComputedStyle(document.querySelector('#sl-view .sl-page')).color==='rgb(224, 200, 112)'")
+    pick = one.locator('[data-ink]').nth(1); chosen = pick.get_attribute('data-ink'); pick.click(); expect(pick).to_have_attribute('aria-pressed', 'true'); expect(pick).to_be_focused(); assert not sent, sent
     con = page.evaluate(CONTRAST); print('  contrast', con); assert min(con.values()) >= 4.5, con
-    ok('backgrounds: built-in and an own photo; nothing uploaded; words readable on all of them')
+    ok('backgrounds: built-in and an own photo; nothing uploaded; words readable on all of them; colours suggested, own colour with a warning')
 
+    page.set_viewport_size({'width': 1440, 'height': 1000}); expect(page.locator('#sl-view .sl-count')).to_have_text('1'); page.click('[data-sl-number="song"]'); expect(page.locator('#sl-view .sl-count')).to_have_text('1 / 6')
     page.locator('#sl-size').fill('60'); page.fill('#sl-name', '主日:詩歌/測試'); page.click('#sl-save'); expect(page.locator('#sl-check')).to_contain_text('《測試歌晨光》'); expect(page.locator('#sl-check')).to_contain_text('以下 2 首'); page.screenshot(path=str(SHOTS / 'reminder-1440.png'))
     for w, h in ((1440, 1000), (390, 844)):
         page.set_viewport_size({'width': w, 'height': h}); r = page.evaluate("()=>{const d=document.querySelector('#sl-check'),r=d.getBoundingClientRect(),l=d.querySelector('li').getBoundingClientRect();return [r.left-(document.documentElement.clientWidth-r.right),r.top-(innerHeight-r.bottom),l.left-r.left]}")
@@ -99,11 +105,20 @@ with sync_playwright() as p:
     page.set_viewport_size({'width': 1440, 'height': 1000}); assert page.locator('#sl-songs button:disabled').first.evaluate('e=>getComputedStyle(e).cursor') == 'not-allowed'
     page.click('#sl-check [data-back]'); expect(page.locator('#sl-check')).to_be_hidden(); expect(page.locator('.sl-thumbs button')).to_have_count(7)
     page.click('#sl-save'); name, z, raw = pptx(page); w = words(z); (SHOTS / 'deck.pptx').write_bytes(raw)
-    assert name == '主日 詩歌 測試.pptx', name; assert len(w) == 7 and w[0][:2] == ['晨早的光照遍山崗', '我們同心歡喜歌唱'] and w[0][-1] == '1 / 6', w[0]
+    assert name == '主日 詩歌 測試.pptx', name; assert len(w) == 7 and w[0][:2] == ['晨早的光照遍山崗', '我們同心歡喜歌唱'] and w[0][-1] == '1 / 6', w[0]  # 頁碼 set to 每首歌 above
     assert '每天都有改過的盼望' in w[2] and '《測試歌晨光》［國語］' in w[0] and '詩集：測試集，7' in w[0] and w[6][-1] == '1 / 1'; assert not any('未核對' in t for s in w for t in s)
-    x = z.read('ppt/slides/slide1.xml').decode(); assert 'sz="6000"' in x and 'sz="3600"' in z.read('ppt/slides/slide7.xml').decode(), re.findall(r'sz="\d+"', z.read('ppt/slides/slide7.xml').decode())
+    x = z.read('ppt/slides/slide1.xml').decode(); assert f'srgbClr val="{chosen}"' in x and 'name="背景"' in x; assert 'sz="6000"' in x and 'sz="3600"' in z.read('ppt/slides/slide7.xml').decode(), re.findall(r'sz="\d+"', z.read('ppt/slides/slide7.xml').decode())
     assert len([n for n in z.namelist() if re.match(r'ppt/media/.', n)]) == 2; assert not sent, sent
     ok(f'未核對 reminder, then a PPTX of 7 slides ({len(raw) // 1024} KB): order, changed words, credits, sizes, one copy of each picture')
+
+    cut = io.BytesIO()
+    with zipfile.ZipFile(cut, 'w', zipfile.ZIP_DEFLATED) as out:  # as if one slide had been deleted in PowerPoint
+        for n in z.namelist(): out.writestr(n, re.sub(rb'<p:sldId id="257"[^>]*/>', b'', z.read(n)) if n == 'ppt/presentation.xml' else z.read(n))
+    page.locator('#sl-renumber summary').click(); assert page.locator('#sl-re').is_visible()
+    with page.expect_download() as d: page.locator('#sl-re-file').set_input_files({'name': '主日.pptx', 'mimeType': 'application/octet-stream', 'buffer': cut.getvalue()})
+    assert d.value.suggested_filename == '主日（已更新頁碼）.pptx'; w = words(zipfile.ZipFile(d.value.path())); assert [t[-1] for t in w] == ['1 / 5', '2 / 6', '2 / 5', '3 / 5', '4 / 5', '5 / 5', '1 / 1'], [t[-1] for t in w]; expect(page.locator('#sl-re-note')).to_contain_text('2 首詩歌，共 6 頁')
+    page.locator('#sl-re-file').set_input_files({'name': 'x.pptx', 'mimeType': 'application/octet-stream', 'buffer': b'no'}); expect(page.locator('#sl-re-note')).to_contain_text('未能開啟'); assert not sent, sent
+    ok('1 / 7 written again after a slide was deleted in PowerPoint; the file never leaves the device')
 
     page.reload(); expect(page.locator('.sl-song')).to_have_count(2); one = page.locator('.sl-song').nth(0); one.get_by_text('段落及歌詞', exact=True).click(); assert len(names()) == 4
     page.wait_for_function("document.querySelector('.sl-page')"); assert page.evaluate("getComputedStyle(document.querySelector('.sl-page')).backgroundImage.length") > 5000
@@ -115,7 +130,7 @@ with sync_playwright() as p:
     page.goto(BASE + f'/members/songs/?song={a}'); page.locator('[data-ly-slides]').first.click(); expect(page.locator('#toast')).to_contain_text('共 3 首'); page.goto(BASE + '/members/ppt/'); expect(page.locator('.sl-song')).to_have_count(3); expect(page.locator('.sl-song').nth(2)).to_contain_text('歌詞已核對')
     page.locator('[data-sl="song-up"][data-i="2"]').click(); expect(page.locator('.sl-song').nth(1)).to_contain_text('測試歌晨光'); page.locator('.sl-song').nth(1).get_by_text('背景', exact=True).click(); page.locator('.sl-song').nth(1).locator('[data-bg="dawn"]').click()
     ok('added from the song page; songs moved')
-    page.locator('.sl-song').nth(0).get_by_text('段落及歌詞', exact=True).click(); page.locator('.sl-all').evaluate('e=>e.open=true'); page.wait_for_timeout(300)
+    page.locator('.sl-song').nth(0).get_by_text('段落及歌詞', exact=True).click(); page.locator('#sl-pages .sl-all').evaluate('e=>e.open=true'); page.wait_for_timeout(300)
     for width, height in [(1440, 1000), (390, 844), (320, 740)]:
         page.set_viewport_size({'width': width, 'height': height}); page.wait_for_timeout(200)
         assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1'), f'overflow {width}'; small = page.evaluate(SMALL); assert not small, (width, small)

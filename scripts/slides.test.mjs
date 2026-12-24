@@ -35,10 +35,39 @@ test('PPTX: editable text, right font and sizes, one copy of each picture, every
   vm.runInContext(readFileSync(new URL('../public/assets/pptxgen.bundle.js', import.meta.url), 'utf8') + ';this.P=PptxGenJS;this.Z=JSZip', box);
   const looks = ['AAAA', 'BBBB'].map((x, i) => ({ data: 'data:image/jpeg;base64,/9j/' + x, ink: i ? '1A1918' : 'FFFFFF' })), slides = C.deckOf([item({ title: `<A&B> "歌"` }), item()], 54);
   const zip = await box.Z.loadAsync(await C.pptx(box.P, box.Z, { slides, looks, title: '測試', align: 'center', type: 'uint8array' })), names = Object.keys(zip.files), text = n => zip.file(n).async('string');
-  const pages = names.filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)); assert.equal(pages.length, 12); assert.equal(names.filter(n => /^ppt\/media\/./.test(n)).length, 2);
+  const pages = names.filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)); assert.equal(pages.length, 12); assert.deepEqual([...(await text('[Content_Types].xml')).matchAll(/PartName="\/([^"]+)"/g)].map(m => m[1]).filter(n => !zip.file(n)), [], 'no missing parts'); assert.equal(names.filter(n => /^ppt\/media\/.+\.jpeg$/.test(n)).length, 2); assert.ok(!names.some(n => n.endsWith('/') || /\.png$/.test(n)), 'no folder entries, pictures named for what they are'); assert.match(await text('[Content_Types].xml'), /Extension="jpeg" ContentType="image\/jpeg"/);
   for (const n of names.filter(n => /^ppt\/slides\/_rels\/.+\.rels$/.test(n))) for (const [, to] of (await text(n)).matchAll(/Target="\.\.\/([^"]+)"/g)) assert.ok(zip.file('ppt/' + to), n + ' → ' + to);
   const first = await text('ppt/slides/slide1.xml'), last = await text('ppt/slides/slide12.xml');
-  for (const want of ['第一行', '第二行', '&lt;A&amp;B&gt;', '1 / 6', 'typeface="Microsoft JhengHei"', 'sz="5400"', 'algn="ctr"', 'FFFFFF', 'lang="zh-HK"']) assert.ok(first.includes(want), want);
-  assert.ok(first.indexOf('<p:pic>') < first.indexOf('第一行'), 'the picture lies behind the words'); assert.ok(last.includes('6 / 6') && last.includes('1A1918')); assert.ok(!first.includes('未核對'));
-  assert.equal([...first.matchAll(/<a:p>/g)].length, 2 + 4 + 1, 'each line is a line of its own');
+  for (const want of ['第一行', '第二行', '&lt;A&amp;B&gt;', 'type="slidenum"', '<a:t>1</a:t></a:fld>', 'typeface="Microsoft JhengHei"', 'sz="5400"', 'algn="ctr"', 'FFFFFF', 'lang="zh-HK"']) assert.ok(first.includes(want), want);
+  assert.match(first, /<p:bg><p:bgPr><a:blipFill/, 'the slide’s own background'); assert.ok(!first.includes('<p:pic>')); const deck = await text('ppt/presentation.xml'); assert.ok(deck.includes('name="1. &lt;A&amp;B&gt;') && deck.includes('name="2. 測試歌"') && !deck.includes('Default')); assert.ok(!last.includes('6 / 6') && last.includes('1A1918')); assert.ok(!first.includes('未核對'));
+  assert.equal([...first.matchAll(/<a:p>/g)].length, 1 + 2 + 4 + 1, 'the background, then each line is a line of its own');
+  assert.match(first, /<\/p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id="9001" name="背景">/, 'the background that stays when pasted lies behind everything'); assert.equal(new Set([...first.matchAll(/<a:blip r:embed="([^"]+)"/g)].map(m => m[1])).size, 1); assert.equal([...first.matchAll(/<a:blipFill/g)].length, 2);
+  const made = async o => { const z = await box.Z.loadAsync(await C.pptx(box.P, box.Z, { slides, looks, title: '測試', type: 'uint8array', ...o })); return [await z.file('ppt/slides/slide1.xml').async('string'), Object.keys(z.files)]; };
+  const [song] = await made({ number: 'song' }), [none] = await made({ number: 'none' }); assert.ok(song.includes('1 / 6') && !song.includes('slidenum')); assert.ok(!none.includes('1 / 6') && !none.includes('slidenum'));
+  const [black, parts] = await made({ looks: looks.map(l => ({ ...l, solid: '000000' })) }); assert.match(black, /<p:bg><p:bgPr><a:solidFill><a:srgbClr val="000000"/); assert.equal(parts.filter(n => /^ppt\/media\/./.test(n)).length, 0);
+});
+test('colours for the words: readable on the background, the plainest first', () => {
+  const flat = (...colours) => ({ getImageData: () => ({ data: Uint8Array.from({ length: 4 * 97 * 40 }, (_, i) => [...colours[Math.floor(i / 4 / 97) % colours.length], 255][i % 4]) }) });
+  for (const [colour, first] of [[[11, 21, 48], 'FFFFFF'], [[247, 243, 234], '1A1918'], [[0, 0, 0], 'FFFFFF'], [[255, 255, 255], '1A1918'], [[120, 200, 90], '1A1918']]) {
+    const back = C.behind(flat(colour), 960), inks = C.inksFor(back); assert.equal(inks[0].hex, first); assert.ok(inks.length >= 3 && inks.length <= 5, String(inks.length)); assert.equal(new Set(inks.map(x => x.hex)).size, inks.length);
+    for (const x of inks) { assert.match(x.hex, /^[0-9A-F]{6}$/); assert.ok(C.contrastOn(back, x.hex) >= C.GOOD, x.hex); }
+  }
+  const mixed = C.behind(flat([0, 0, 0], [255, 255, 255]), 960); assert.equal(C.inksFor(mixed).length, 1, 'nothing reads well on black and white together'); assert.ok(C.contrastOn(mixed, 'FFFFFF') < C.GOOD); assert.equal(C.contrastOn(mixed, '808080'), 1);
+  assert.equal(Math.round(C.contrastOn(C.behind(flat([0, 0, 0]), 960), 'FFFFFF')), 21); assert.equal(C.behind(flat([90, 90, 90]), 960).hue, null); assert.equal(Math.round(C.behind(flat([0, 0, 200]), 960).hue), 240);
+});
+test('1 / 7 is written again after slides were moved, added or hidden in PowerPoint', async () => {
+  const box = { console, setTimeout, clearTimeout, Promise, Blob, TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, navigator: {}, setImmediate }; box.window = box.self = box; vm.createContext(box);
+  vm.runInContext(readFileSync(new URL('../public/assets/pptxgen.bundle.js', import.meta.url), 'utf8') + ';this.P=PptxGenJS;this.Z=JSZip', box);
+  const slides = C.deckOf([item(), item({ title: '另一首' })], 54), looks = [0, 1].map(() => ({ data: '', ink: 'FFFFFF', solid: '000000' })), P = 'ppt/presentation.xml', one = n => `ppt/slides/slide${n}.xml`;
+  const numbers = async z => { const xs = []; for (const m of /<p:sldIdLst>.*?<\/p:sldIdLst>/s.exec(await z.file(P).async('string'))[0].matchAll(/r:id="rId(\d+)"/g)) xs.push(/name="頁數".*?<a:t>([^<]*)</s.exec(await z.file(one(m[1] - 1)).async('string'))?.[1]); return xs; };
+  for (const number of ['song', 'auto']) {
+    const zip = await box.Z.loadAsync(await C.pptx(box.P, box.Z, { slides, looks, title: '測試', number, type: 'uint8array' })), pres = await zip.file(P).async('string'), ids = pres.match(/<p:sldId id="\d+" r:id="rId\d+"\/>/g); assert.equal(ids.length, 12);
+    // the second slide of the first song removed; one slide without a song between slides 4 and 5 of the other; the last one hidden
+    const other = (await zip.file(one(12)).async('string')).replace('name="詩歌資料"', 'name="其他"'); zip.file(one(12), other); zip.file(one(11), (await zip.file(one(11)).async('string')).replace('<p:sld ', '<p:sld show="0" '));
+    const list = [ids[0], ...ids.slice(2, 10), ids[11], ids[10]]; zip.file(P, pres.replace(/<p:sldIdLst>.*?<\/p:sldIdLst>/s, `<p:sldIdLst>${list.join('')}</p:sldIdLst>`));
+    const before = await zip.file(one(12)).async('string'), r = await C.renumber(box.Z, await zip.generateAsync({ type: 'uint8array' }), 'uint8array'); assert.deepEqual([r.songs, r.pages], [2, 9]);
+    const after = await box.Z.loadAsync(r.file), got = await numbers(after); assert.deepEqual(got.slice(0, 9), ['1 / 5', '2 / 5', '3 / 5', '4 / 5', '5 / 5', '1 / 4', '2 / 4', '3 / 4', '4 / 4']); assert.equal(await after.file(one(12)).async('string'), before, 'other slides are left alone');
+    const x = await after.file(one(1)).async('string'); assert.ok(!x.includes('slidenum') && x.includes('第一行')); assert.match(x, /name="頁數".*algn="r".*<a:r><a:rPr [^>]*sz="1400".*?<\/a:rPr><a:t>1 \/ 5<\/a:t><\/a:r>/s);
+  }
+  const empty = new box.Z(); empty.file('a.txt', 'a'); await assert.rejects(C.renumber(box.Z, await empty.generateAsync({ type: 'uint8array' })), /not_pptx/);
 });

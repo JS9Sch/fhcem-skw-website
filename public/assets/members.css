@@ -446,6 +446,8 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .workspace .sl-bg{font:inherit;font-size:14px;color:var(--ink);background:#fff;border:1.5px solid var(--tile);border-radius:3px;padding:4px 4px 6px;min-height:44px;cursor:pointer}
 .workspace .sl-bg span{display:block;aspect-ratio:16/9;background:var(--tile-light) center/cover;margin-bottom:4px}
 .workspace .sl-bg[aria-pressed=true]{border-color:var(--red);box-shadow:0 0 0 2px var(--red);font-weight:700}
+.workspace .sl-ink span{display:grid;place-items:center;font-weight:700;font-size:20px}.workspace label.sl-ink{display:block;text-align:center;position:relative}.workspace label.sl-ink input{display:block;width:100%;height:auto;aspect-ratio:16/9;min-height:0;padding:0;border:0;margin-bottom:4px;background:none;cursor:pointer}
+.workspace label.sl-ink.on{border-color:var(--red);box-shadow:0 0 0 2px var(--red);font-weight:700}.workspace label.sl-ink:focus-within{outline:3px solid var(--ink);outline-offset:3px}
 .workspace .sl-bg:focus-visible,.workspace .sl-thumbs button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 .workspace .sl-song .att-pick{margin:4px 0 14px}.workspace .sl-song .att-pick:empty{display:none}
 .workspace .sl-blocks{list-style:none;margin:0 0 14px;padding:0}.workspace .sl-blocks>li{border-top:1px solid var(--tile-light);padding:8px 0}
