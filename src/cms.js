@@ -24,11 +24,9 @@ const mustEdit = (ctx, type) => ctx.can.types.includes(type) || stop(403, 'forbi
 const reply = (request, data, status = 200, headers = {}) => new Response(request.method === 'HEAD' ? null : JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
 const row = r => ({ ...r, data: JSON.parse(r.data), created_day: hkNow(Date.parse(r.created_at)).slice(0, 10) });
 
-export async function cmsSettings(db) {
-  const { results } = await db.prepare('SELECT key, value FROM cms_settings').all();
-  const s = Object.fromEntries(results.map(r => [r.key, JSON.parse(r.value)]));
-  return { home_max: 3, home_order: [], admin_seen: 0, people_seen: 0, ...s };
-}
+const settingRows = async db => (await db.prepare('SELECT key, value FROM cms_settings').all()).results;
+const settingsOf = rows => ({ home_max: 3, home_order: [], admin_seen: 0, people_seen: 0, ...Object.fromEntries(rows.map(r => [r.key, JSON.parse(r.value)])) });
+export const cmsSettings = async db => settingsOf(await settingRows(db));
 const setting = (db, key, value) => db.prepare('INSERT INTO cms_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(key, JSON.stringify(value));
 
 // Changes by other people since a 管理員 last opened 修改紀錄 or 准許名單 (the red mark in 肢體專區).
@@ -46,14 +44,15 @@ async function liveRows(db, types) {
 }
 // Rows one page can show. Ended items, older events and (where only the banner needs them)
 // ordinary notices are left out in SQL, so pages stay fast as the content grows.
-async function pageRows(db, types, hk) {
+async function storedRows(db, types, hk) {
   const day = hk.slice(0, 10), get = k => `COALESCE(json_extract(data, '$.${k}'), '')`;
   const { results } = await db.prepare(`SELECT * FROM cms_items WHERE state = 'active' AND (
     (type IN (${types.map(() => '?').join(',') || "''"}) AND NOT (type IN ('notice', 'spare') AND ${get('ends')} <> '' AND ${get('ends')} < ?) AND NOT (type = 'outside' AND MAX(${get('end_date')}, ${get('start_date')}) < ?)
       AND (type <> 'event' OR id IN (SELECT id FROM cms_items WHERE state = 'active' AND type = 'event' ORDER BY ${get('start_date')} DESC LIMIT 80)))
     OR (type = 'notice' AND ${get('urgent_until')} > ?))`).bind(...types, day, day, hk).all();
-  return results.map(row);
+  return results;
 }
+const pageRows = async (...args) => (await storedRows(...args)).map(row);
 export async function liveHtml(html, env, { now = Date.now(), change } = {}) {
   const [settings, stored] = await Promise.all([cmsSettings(env.ATT_DB), pageRows(env.ATT_DB, typesFor(html), hkNow(now))]);
   const rows = change ? [...stored.filter(r => r.id !== change.id), change] : stored;
@@ -68,16 +67,27 @@ export async function keepCopy(env, now = Date.now()) {
 const readCopy = async env => { const text = await copyStore(env).readCopy(); return text ? JSON.parse(text) : null; };
 // Puts the published content into one HTML page. If D1 cannot be read the live copy is used;
 // with neither (or before the CMS tables exist) the page keeps the text it was built with.
-export async function withLive(response, env, now) {
+// `name`: the address of a public page. Its last result is kept for as long as this copy of the Worker
+// runs. The content is read from D1 every time, so a change shows at once; but while the content and
+// the minute stay the same, the page is not filled in again (the home page with its map is 200 KB).
+const pages = new Map();
+export async function withLive(response, env, now = Date.now(), name = '') {
   if (!env.ATT_DB || !(response.headers.get('Content-Type') || '').includes('text/html') || !response.body) return response;
-  const html = await response.text(), headers = new Headers(response.headers);
+  const headers = new Headers(response.headers), key = name && response.status === 200 && headers.has('ETag') ? name + headers.get('ETag') : '';
+  let page = pages.get(key);
+  if (page) await response.body.cancel(); else { page = { html: await response.text() }; page.types = typesFor(page.html); if (key) pages.set(key, page); }
+  const { html } = page;
   for (const h of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) headers.delete(h);
   if (!headers.has('Cache-Control') || !headers.get('Cache-Control').includes('no-store')) headers.set('Cache-Control', 'no-cache');
   let out = html;
-  try { out = await liveHtml(html, env, { now }); }
+  try {
+    const hk = hkNow(now), stored = await Promise.all([settingRows(env.ATT_DB), storedRows(env.ATT_DB, page.types, hk)]), from = JSON.stringify([hk, stored]);
+    if (page.from !== from) { page.out = applyLive(html, { settings: settingsOf(stored[0]), rows: stored[1].map(row), now }); page.from = from; }
+    out = page.out;
+  }
   catch (e) {
     console.error('cms: D1 unavailable, using the live copy', e?.message);
-    try { const copy = await readCopy(env); if (copy) out = applyLive(html, { ...copy, now: now ?? Date.now() }); } catch (x) { console.error('cms: no live copy', x?.message); }
+    try { const copy = await readCopy(env); if (copy) out = applyLive(html, { ...copy, now }); } catch (x) { console.error('cms: no live copy', x?.message); }
   }
   return new Response(out, { status: response.status, headers });
 }

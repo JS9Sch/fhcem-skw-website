@@ -25,7 +25,7 @@ Playwright checks against `https://localhost:8787` (Python + Playwright + Chromi
 ## Free-plan limits (the whole Cloudflare account, reset 00:00 UTC)
 
 - **Worker requests, 100,000 a day**; over it, even the public pages answer 429. `/assets/*` is sent without the Worker (`run_worker_first` in `wrangler.jsonc`, headers in `public/_headers`) and is free, so put static files there, and only files anyone may see.
-- **CPU, 10 ms a request.** Do not sort or build large lists on each visit.
+- **CPU, 10 ms a request.** Do not sort or build large lists on each visit. The song list and the public pages stay in the Worker's memory (`keptList` in `src/songs.js`, `withLive` in `src/cms.js`), but D1 is asked on every request whether they are still right; keep that, so an edit shows at once.
 - **D1, 5,000,000 rows read a day.** A query counts every row it looks at. Three ready-made tables save most of it: `song_list`, `library_years` and `lyric_search`; triggers in `migrations/0009` and `0010` mark them out of date, so a new column shown in those lists needs a trigger too. New queries on `attendance`, `meetings`, `library_items` or `song_lyrics` need an index (check with `EXPLAIN QUERY PLAN`).
 - **Logins:** 30 a minute from one address, 8 wrong passwords (`LOGIN_BURST`, `LOGIN_LIMITER`).
 

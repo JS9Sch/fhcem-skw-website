@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
-import { cmsNightly, liveHtml } from '../src/cms.js';
+import { cmsNightly, liveHtml, withLive } from '../src/cms.js';
 import { normalEmail } from '../src/people.js';
 import { PERMS, TEMPLATES, CONTENT, LIBRARY, TOOLS, tidyPerms, can, roleFor } from '../src/access.js';
 import { clean, sniff } from '../src/cms-core.js';
@@ -355,6 +355,20 @@ test('nightly: copy to Drive only after changes; unused files go after a year', 
   await c('DELETE', '/api/cms/items', { id: n.id, version: 1 }); await cmsNightly(env, { drive }); assert.equal(stored(env).length, 1);
   await cmsNightly(env, { drive, now: Date.now() + 366 * 86400e3 }); assert.equal(stored(env).length, 0);
   assert.deepEqual((await c('POST', '/api/cms/restore', { id: n.id, version: 2, to: 1 })).json.item.data.images, []);
+});
+
+test('a page kept in memory follows every change, the clock, the database and the built page', async () => {
+  const env = environment(), c = await client(env, 'admin'), now = (Math.floor(Date.now() / 60e3) + 60) * 60e3 + 30e3, html = PAGES['notices/index.html']; // half past a minute, an hour from now
+  const show = async (at = now, { db = env, body = html, tag = '"1"', name = '/kept/' } = {}) => (await withLive(new Response(body, { headers: { 'Content-Type': 'text/html', ETag: tag } }), db, at, name)).text();
+  const empty = await show(); assert.equal(empty, await liveHtml(html, env, { now }));
+  assert.equal(await show(now, { body: 'not read again' }), empty, 'kept');
+  assert.equal(await show(now, { body: '<p>new build</p>', tag: '"2"' }), '<p>new build</p>', 'another build of the page');
+  const n = (await add(c, 'notice', { title: '今日取消', urgent: true, urgent_until: hkNow(now + 60e3) })).json.item; assert.match(await show(), /class="urgent"[\s\S]*今日取消/, 'published');
+  assert.match(await show(now + 29e3), /class="urgent"/, 'same minute'); assert.doesNotMatch(await show(now + 60e3), /class="urgent"/, 'ended a minute later'); assert.match(await show(), /class="urgent"/);
+  assert.equal(await show(now, { db: environment() }), empty, 'another database');
+  env.ATT_DB.raw.prepare("UPDATE cms_items SET state = 'removed' WHERE id = ?").run(n.id); assert.equal(await show(), empty, 'removed');
+  // Without a name (member pages, preview) nothing is kept.
+  assert.equal(await show(now, { name: '', body: '<p>a</p>' }), '<p>a</p>'); assert.equal(await show(now, { name: '', body: '<p>b</p>' }), '<p>b</p>');
 });
 
 test('files live in the church Drive: failures are reported, moved files still work, deleted ones are named', async () => {

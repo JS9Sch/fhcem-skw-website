@@ -22,14 +22,11 @@ export function cleanTitle(s, max = 60) {
 export const folderName = s => String(s).replace(/[\\/]/g, '／').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
 
 export const hasChinese = song => HAN.test(song.title_zh || '');
-export function compareSongs(a, b) {
-  const az = hasChinese(a), bz = hasChinese(b);
-  if (az !== bz) return az ? -1 : 1;
-  const ka = az ? stripLeading(a.title_zh) : stripLeading(a.title_en || a.title_zh);
-  const kb = bz ? stripLeading(b.title_zh) : stripLeading(b.title_en || b.title_zh);
-  return (az ? zh.compare(ka, kb) : en.compare(ka, kb)) || a.id - b.id;
-}
-export const sortSongs = list => [...list].sort(compareSongs);
+// The name a song is sorted by is worked out once for each song, not at every comparison.
+const sortKey = song => { const han = hasChinese(song); return { song, han, name: stripLeading(han ? song.title_zh : song.title_en || song.title_zh) }; };
+const byKey = (a, b) => a.han !== b.han ? (a.han ? -1 : 1) : (a.han ? zh : en).compare(a.name, b.name) || a.song.id - b.song.id;
+export const compareSongs = (a, b) => byKey(sortKey(a), sortKey(b));
+export const sortSongs = list => list.map(sortKey).sort(byKey).map(k => k.song);
 
 // Exact name first, then names that start with the query, then names containing it;
 // within each group the normal (stroke) order. Matches Chinese and English titles, then tags.

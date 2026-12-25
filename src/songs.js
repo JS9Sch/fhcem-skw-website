@@ -64,9 +64,15 @@ const fileOut = f => ({ id: f.id, kind: f.kind, kind_name: KINDS[f.kind], key: f
 // ([titles, tags, id]), so that only the songs found are parsed.
 // After changing what is kept, raise LIST_FORMAT; after using another column, add it to the triggers too.
 const LIST_FORMAT = 2;
+// The list as last read, for as long as this copy of the Worker runs: when many people use 詩歌庫 at
+// once, most requests read only its number (rev) and need not unpack the list again.
+const lists = new WeakMap();
 async function keptList(env) {
-  const kept = await db(env).prepare('SELECT rev, made, body, find FROM song_list WHERE id = 1').first(), made = `${LIST_FORMAT}:${kept.rev}`;
-  if (kept.made === made) return kept;
+  const have = lists.get(env.ATT_DB), row = columns => db(env).prepare(`SELECT ${columns} FROM song_list WHERE id = 1`).first();
+  let kept = await row(have ? 'rev, made' : 'rev, made, body, find'); const { rev } = kept, made = `${LIST_FORMAT}:${rev}`;
+  if (have?.made === made) return have;
+  if (have && kept.made === made) kept = await row('made, body, find');
+  if (kept.made === made) { lists.set(env.ATT_DB, kept); return kept; }
   const rows = (await db(env).prepare(`SELECT s.id, s.title_zh, s.title_en, s.tags, s.created_at,
       (SELECT json_group_array(json_object('kind', f.kind, 'key', f.song_key, 'version', f.version, 'at', f.created_at)) FROM (SELECT * FROM song_files WHERE song_id = s.id AND state = 'current' ORDER BY kind, song_key, version) f) AS files,
       EXISTS (SELECT 1 FROM song_lyrics l WHERE l.song_id = s.id AND l.state = 'active') AS lyrics
@@ -83,8 +89,8 @@ async function keptList(env) {
   const about = { total: songs.length, recent, tags: [...tags].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-HK')) };
   const body = JSON.stringify(about).slice(0, -1) + ',"songs":[\n' + songs.map(s => JSON.stringify(s)).join(',\n') + '\n]}', find = JSON.stringify(songs.map(s => [...searchWords(s), s.id]));
   // Not kept if something changed while it was being made. The list is right even when this fails.
-  await db(env).prepare('UPDATE song_list SET made = ?, body = ?, find = ? WHERE id = 1 AND rev = ?').bind(made, body, find, kept.rev).run().catch(e => console.error('song_list: not kept', e?.message));
-  return { body, find };
+  await db(env).prepare('UPDATE song_list SET made = ?, body = ?, find = ? WHERE id = 1 AND rev = ?').bind(made, body, find, rev).run().catch(e => console.error('song_list: not kept', e?.message));
+  const list = { made, body, find }; lists.set(env.ATT_DB, list); return list;
 }
 // Songs whose 歌詞 contain the words. lyric_search has the words of 100 songs in one row; a row
 // marked stale by the triggers (migrations/0010_fewer_reads.sql) is made again first.
@@ -101,11 +107,11 @@ async function songsWithWords(env, words) {
   return ids;
 }
 async function listSongs(ctx) {
-  const { body, find } = await keptList(ctx.env), q = ctx.url.searchParams.get('q') || '';
+  const list = await keptList(ctx.env), { body } = list, q = ctx.url.searchParams.get('q') || '';
   const head = { can: { edit: ctx.access.edit, admin: ctx.access.admin }, query: q, ...(ctx.access.admin && !q ? { backup_problem: await backupProblem(ctx) } : {}) };
   if (!searchForm(q)) return [JSON.stringify(head).slice(0, -1) + ',' + body.slice(1)];
   // Title matches first, then songs whose 歌詞 contain the words (two characters or more).
-  const lines = body.split('\n'), song = i => JSON.parse(lines[i + 1].replace(/,$/, '')), all = JSON.parse(find);
+  const lines = list.lines ??= body.split('\n'), all = list.words ??= JSON.parse(list.find), song = i => JSON.parse(lines[i + 1].replace(/,$/, ''));
   const places = findPlaces(all, q), songs = places.map(song), words = lyricForm(q);
   if (words.length >= 2) {
     const have = new Set(places), hits = await songsWithWords(ctx.env, words.slice(0, 60));
