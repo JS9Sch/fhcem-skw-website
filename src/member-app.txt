@@ -56,7 +56,7 @@ const attProblem=code=>`<section class="panel"><h2 class="att-h2">未能讀取</
 const attLinkGone=()=>`<section class="panel att-unlock" id="att-link-gone"><h2 class="att-h2">點名連結已失效</h2><p class="att-help">這部手機記住的點名連結已失效：可能已被傳道同工重設，或已超過 90 日未用。請再按團契群組內最新的點名連結。</p><p class="att-help">未送出的點名仍會留在這部手機，用新連結開啟後會自動送出。</p></section>`;
 class AttStop extends Error{}
 // A lost login goes to the login page; a phone that only had a (now reset) link is told so.
-function attSignedOut(){if(att.linkOnly){const root=$('#att-root');if(root)root.innerHTML='<div id="att-unsent" class="att-unsent" hidden></div>'+attLinkGone();attBanner();return}location.replace('/login/?next='+encodeURIComponent(location.pathname))}
+function attSignedOut(){if(att.linkOnly){const root=$('#att-root');if(root)root.innerHTML='<div id="att-unsent" class="att-unsent" hidden></div>'+attLinkGone();attBanner();return}location.replace('/login/?next='+encodeURIComponent(location.pathname+location.search))}
 async function attFetch(path,{method='GET',body,quiet=false}={}){
  const r=await fetch(ATT_API+path,{method,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
  const data=await r.json().catch(()=>({}));
@@ -1371,7 +1371,7 @@ const upMarkSeen=list=>{const top=Math.max(0,...list.map(u=>u.id));try{if(top>up
 async function upFetch(query='',{method='GET',body}={}){
  let r;try{r=await fetch(UP_API+query,{method,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined})}catch{return {ok:false,status:0,data:{error:'offline'}}}
  const data=await r.json().catch(()=>({}));
- if(r.status===401){location.replace('/login/?next='+encodeURIComponent(location.pathname));throw new AttStop()}
+ if(r.status===401){location.replace('/login/?next='+encodeURIComponent(location.pathname+location.search));throw new AttStop()}
  return {ok:r.ok,status:r.status,data};
 }
 const upDay=d=>{const [y,m,n]=d.split('-').map(Number);return `${y} 年 ${m} 月 ${n} 日`};

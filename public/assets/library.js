@@ -85,7 +85,7 @@ async function load(sequence) {
     list(root, tab, p);
   } catch (e) {
     if (!here()) return;
-    if (e.code === 'login') { location.replace('/login/?next=' + encodeURIComponent('/members/resources/')); return; }
+    if (e.code === 'login') { location.replace('/login/?next=' + encodeURIComponent(location.pathname + location.search)); return; }
     root.innerHTML = `${tabs(tab)}<section class="panel"><h2 class="att-h2">未能讀取</h2><p class="att-help">${esc(e.message)}</p><button type="button" class="att-btn" id="lib-retry">重新讀取</button></section>`;
     $('#lib-retry').addEventListener('click', () => { root.innerHTML = spinner('正在讀取…'); load(sequence); });
   }

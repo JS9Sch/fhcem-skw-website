@@ -98,8 +98,13 @@
   // Member login. Only same-site member paths are accepted as the return address.
   const login = $('#login-form');
   if (login) {
-    const param = new URLSearchParams(location.search).get('next') || '';
-    const next = /^\/members\/[a-z/-]*$/.test(param) && !param.includes('//') ? param : '/members/';
+    // The whole address: also the song or tab in ?…, and the screen of 內容管理 in #…, which the browser
+    // carries over from the page that sent it here. The same rule is in src/google-login.js.
+    let next = new URLSearchParams(location.search).get('next') || '';
+    if (!next.includes('#')) next += location.hash;
+    if (!/^\/members\/(?:[a-z-]+\/)*(?:\?[\w.~%&=+-]*)?(?:#[\w.~%&=+/-]*)?$/.test(next) || next.length > 500) next = '/members/';
+    const google = $('.login-alt a');
+    if (google && next !== '/members/') google.href += '?next=' + encodeURIComponent(next);
     fetch('/api/session', { cache: 'no-store' }).then(r => r.ok && r.json()).then(s => { if (s && s.authenticated) location.replace(next); }).catch(() => {});
     const input = $('#password'), error = $('#login-error'), button = $('#login-submit');
     login.addEventListener('submit', async e => {

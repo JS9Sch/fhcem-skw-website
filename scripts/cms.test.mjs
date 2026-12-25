@@ -297,6 +297,11 @@ test('自訂範本: 管理員 only; deleting one changes nobody', async () => {
   assert.equal((await admin('POST', '/api/cms/templates', { name: '幹事', perms: ['meeting'] })).json.field, 'template'); assert.equal((await admin('POST', '/api/cms/templates', { name: '空', perms: [] })).status, 400);
   await admin('POST', '/api/cms/editors', { email: 'a@gmail.com', name: '甲', perms: ['meeting', 'songs'], templates: [t.id, 'songs'] });
   assert.equal((await admin('GET', '/api/cms/editors')).json.editors.at(-1).label, '詩歌＋主日學');
+  // Another name: the accounts that use it show it; not a name that is taken.
+  const other = (await admin('POST', '/api/cms/templates', { name: '另一個', perms: ['songs'] })).json.templates.at(-1), rename = (id, name) => admin('POST', '/api/cms/templates', { id, name });
+  assert.equal((await rename(t.id, '兒童主日學')).json.editors.at(-1).label, '詩歌＋兒童主日學'); assert.deepEqual((await rename(t.id, '兒童主日學')).json.templates.find(x => x.id === t.id).perms, ['meeting']);
+  for (const [id, name, status] of [[t.id, '幹事', 400], [t.id, '另一個', 400], [t.id, ' ', 400], ['office', '新名', 404]]) assert.equal((await rename(id, name)).status, status, name); assert.equal((await helper('POST', '/api/cms/templates', { id: t.id, name: '甲' })).status, 403);
+  await admin('DELETE', '/api/cms/templates', { id: other.id });
   const left = (await admin('DELETE', '/api/cms/templates', { id: t.id })).json; assert.equal(left.templates.length, 7); assert.deepEqual(left.editors.at(-1).perms, ['meeting', 'songs']);
 });
 
@@ -334,6 +339,19 @@ test('where an item can be seen now', async () => {
   assert.deepEqual(await link('notice', { title: 'a' }), ['live', '/notices/#item-N']); assert.deepEqual(await link('notice', { title: 'a', visibility: 'members' }), ['live', '/members/news/#item-N']);
   assert.deepEqual(await link('notice', { title: 'a', starts: day(2) }), ['soon', '']); assert.deepEqual(await link('event', { title: 'a', start_date: day(-2) }), ['past', '']);
   assert.deepEqual(await link('spare', { title: 'a' }), ['live', '/#item-N']); assert.deepEqual(await link('meeting', { name: 'a' }), ['live', '/meetings/#week-grid']); assert.deepEqual(await link('staff', { role: 'a', name: 'b' }), ['live', '/contact/']);
+});
+
+test('after a login: back to the page that was asked for', async () => {
+  const env = Object.assign(environment(), { GOOGLE_LOGIN: 'on', GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'cs' }), admin = await client(env, 'admin'), out = async p => (await respond(new Request(BASE + p), env, TEXT)).headers.get('Location');
+  assert.equal(await out('/members/songs/?song=17'), '/login/?next=' + encodeURIComponent('/members/songs/?song=17')); assert.equal(await out('/members/edit/?a=1'), '/login/?next=' + encodeURIComponent('/members/edit/?a=1')); assert.equal(await out('/members/none/?song=17'), '/login/?next=%2Fmembers%2F');
+  assert.equal((await admin('POST', '/api/cms/editors', { email: 'x@example.org', name: '甲', perms: ['event'] })).status, 200);
+  const land = async next => {
+    const s = await googleLogin(new Request(BASE + '/api/auth/google/start' + (next === undefined ? '' : '?next=' + encodeURIComponent(next))), env), q = new URL(s.headers.get('Location')).searchParams, claims = { aud: 'cid', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, nonce: q.get('nonce'), email: 'x@example.org', email_verified: true, sub: 'x' };
+    const done = await googleLogin(new Request(`${BASE}/api/auth/google/callback?code=c&state=${q.get('state')}`, { headers: { Cookie: s.headers.get('Set-Cookie').split(';')[0] } }), env, { fetcher: async () => Response.json({ id_token: 'h.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.s' }) });
+    return /url=([^"]*)"/.exec(await done.text())[1];
+  };
+  assert.equal(await land('/members/songs/?song=17'), '/members/songs/?song=17'); assert.equal(await land('/members/resources/?type=weekly&year=2026'), '/members/resources/?type=weekly&amp;year=2026'); assert.equal(await land('/members/edit/#/people/4'), '/members/edit/#/people/4');
+  for (const bad of [undefined, '/members/', 'https://evil.example/', '//evil.example/members/', '/members/../login/', '/members//evil.example/', '/members/songs/?x="><script>', 'javascript:alert(1)', '/members/songs/?' + 'a'.repeat(600)]) assert.equal(await land(bad), '/members/edit/', String(bad));
 });
 
 test('Google login opens the part a person works in', async () => {

@@ -121,7 +121,7 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
  if(['/members/news','/members/edit'].includes(path))return new Response(null,{status:301,headers:{Location:path+'/'}});
  if(path==='/members/news/'||path==='/members/edit/'||path==='/members/edit/app.js') {
   const session=await authenticated(request,env);
-  if(!session)return path.endsWith('.js')?json({error:'authentication_required'},401):new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(path),'Cache-Control':'no-store'}});
+  if(!session)return path.endsWith('.js')?json({error:'authentication_required'},401):new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(path+url.search),'Cache-Control':'no-store'}});
   if(path!=='/members/news/'&&!cmsAccess(session).edit)return path.endsWith('.js')?json({error:'forbidden'},403):new Response(null,{status:302,headers:{Location:'/members/','Cache-Control':'no-store'}});
   if(path.endsWith('.js'))return memberScriptFile(request,editScript);
   return path==='/members/news/'?withLive(await memberPage(request,env,newsHTML,session),env):memberPage(request,env,editHTML,session,'/members/edit/app.js',editScript);
@@ -131,7 +131,7 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
   const session=await authenticated(request,env);
   if(!session&&!(LINK_PATHS.includes(path)&&await readLink(request,env))) {
    if(path==='/members/app.js')return json({error:'authentication_required'},401);
-   const next=memberPagePath(path)?path:'/members/';
+   const next=memberPagePath(path)?path+url.search:'/members/'; // with the song, tab …; the browser keeps #… itself
    return new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(next),'Cache-Control':'no-store'}});
   }
   if(path==='/members/app.js')return memberScriptFile(request,memberScript);

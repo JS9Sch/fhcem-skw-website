@@ -11,7 +11,7 @@ const ERR = { conflict: '另一人剛剛儲存了這一項，你的修改未有�
 const ACTIONS = { create: '新增', edit: '修改', remove: '移除', restore: '還原', order: '改次序', add: '加入' };
 const toast = (t, tone) => ui.toast(toastBox, t, tone);
 const answer = (status, d) => {
-  if (status === 401) { if (!form) location.replace('/login/?next=%2Fmembers%2Fedit%2F'); throw Object.assign(new Error('登入已過期，內容未有儲存，但仍保留在這一頁。請重新登入後再按「發佈」。'), { code: 'login' }); }
+  if (status === 401) { if (!form) location.replace('/login/?next=' + encodeURIComponent('/members/edit/' + location.hash)); throw Object.assign(new Error('登入已過期，內容未有儲存，但仍保留在這一頁。請重新登入後再按「發佈」。'), { code: 'login' }); }
   if (status >= 400) throw Object.assign(new Error(d.message || ERR[d.error] || '未能完成，請稍後再試。'), { code: d.error, all: d.all, item: d.item });
   return d;
 };
@@ -481,12 +481,19 @@ async function peopleScreen(who, extra) {
   const row = p => `<li><${p.may ? `a class="ui-go" href="#/people/${p.id}"` : 'span class="ui-go"'}><span><b>${esc(p.name)} <span class="ui-tag${p.perms.includes('admin') ? ' hot' : ' on'}">${esc(p.label || '只可加人')}</span>${p.perms.includes('people') && p.label ? '<span class="ui-tag">可以加人</span>' : ''}${p.me ? '<span class="ui-tag">你</span>' : ''}</b><small>${esc(p.email)}</small><small>${p.label.includes('自訂') || p.label.includes('調整') ? esc(permNames(p.perms)) + '・' : ''}由${esc(p.added_by)}加入・${p.last_login ? when(p.last_login) + '登入' : '未登入過'}</small></span></${p.may ? 'a' : 'span'}>${p.may ? `<button type="button" class="ui-side" data-who="${p.id}" aria-haspopup="dialog" aria-label="「${esc(p.name)}」的選項">${icon('more')}</button>` : ''}</li>`;
   shell('准許名單', `<p class="lead">名單上的人可以在登入頁按「用 Google 帳戶登入」，並只可以做獲准的事。${S.can.admin ? '' : '你可以管理名單上所有人，網站管理員除外。'}</p><p class="cms-bar"><a class="ui-b primary" href="#/people/new">${icon('plus')}加入 Google 帳戶</a></p>
     ${P.editors.length > 5 ? ui.find({ id: 'cms-find', label: '搜尋名單', placeholder: '搜尋稱呼或電郵' }) : ''}<div id="cms-rows"></div>
-    ${P.log.length ? `<h2>名單紀錄</h2><ol class="cms-hist slim">${P.log.slice(0, 10).map(logLine).join('')}</ol>${P.log.length > 10 ? '<button type="button" class="ui-b" data-all-log>顯示較早的紀錄</button>' : ''}` : ''}
-    ${S.can.admin ? `<details class="gone"><summary>自訂範本（${P.templates.filter(t => t.own).length}）</summary>${P.templates.some(t => t.own) ? `<ul class="ui-rows">${P.templates.filter(t => t.own).map(t => `<li><span class="ui-go"><span><b>${esc(t.name)}</b><small>${esc(permNames(t.perms))}</small></span></span><button type="button" class="ui-side" data-off-t="${esc(t.id)}" aria-label="刪除範本「${esc(t.name)}」">${icon('bin')}</button></li>`).join('')}</ul>` : ''}<p class="help">在加入或修改帳戶時，可以把當時的權限另存為範本。</p></details>` : ''}`, ['#/', '']);
+    ${S.can.admin ? `<details class="gone" id="cms-own"${P.templates.some(t => t.own) ? ' open' : ''}><summary>自訂範本（${P.templates.filter(t => t.own).length}）</summary>${P.templates.some(t => t.own) ? `<ul class="ui-rows">${P.templates.filter(t => t.own).map(t => `<li><span class="ui-go"><span><b>${esc(t.name)}</b><small>${esc(permNames(t.perms))}</small></span></span><button type="button" class="ui-side" data-own-t="${esc(t.id)}" aria-haspopup="dialog" aria-label="範本「${esc(t.name)}」的選項">${icon('more')}</button></li>`).join('')}</ul>` : ''}<p class="help">在加入或修改帳戶時，可以把當時的權限另存為範本。內置範本（例如「幹事」）不能改名或刪除。</p></details>` : ''}
+    ${P.log.length ? `<h2>名單紀錄</h2><ol class="cms-hist slim">${P.log.slice(0, 10).map(logLine).join('')}</ol>${P.log.length > 10 ? '<button type="button" class="ui-b" data-all-log>顯示較早的紀錄</button>' : ''}` : ''}`, ['#/', '']);
   const paint = q => { const found = P.editors.filter(p => (p.name + '\n' + p.email).toLowerCase().includes(q.toLowerCase())); $('#cms-rows').innerHTML = found.length ? `<ul class="ui-rows">${found.map(row).join('')}</ul>` : `<p class="empty">${q ? `找不到「${esc(q)}」。` : '名單上未有人。'}</p>`; };
   if ($('#cms-find')) ui.bindFind('cms-find', paint); paint('');
   $('[data-all-log]')?.addEventListener('click', e => { $('.cms-hist').innerHTML = P.log.map(logLine).join(''); e.currentTarget.remove(); });
-  $$('[data-off-t]').forEach(b => b.addEventListener('click', async () => { const t = P.templates.find(x => x.id === b.dataset.offT); if (!await ask({ title: `刪除範本「${t.name}」？`, text: '已加入的帳戶不受影響。', ok: '刪除範本' })) return; try { P = await api('DELETE', '/templates', { id: t.id }); toast('範本已刪除'); route(); } catch (x) { toast(x.message, 'bad'); } }));
+  if (who === 'templates') $('#cms-own')?.scrollIntoView();
+  const removeT = async t => { if (!await ask({ title: `刪除範本「${t.name}」？`, text: '已加入的帳戶不受影響。', ok: '刪除範本' })) return; try { P = await api('DELETE', '/templates', { id: t.id }); toast('範本已刪除'); route(); } catch (x) { toast(x.message, 'bad'); } };
+  const renameT = (t, li) => {
+    li.innerHTML = `<form class="f cms-rename" novalidate><label for="f-rename">範本名稱</label><div class="cms-inline"><input id="f-rename" type="text" maxlength="12" autocomplete="off" value="${esc(t.name)}" aria-describedby="f-rename-e"><button class="ui-b primary">儲存</button><button type="button" class="ui-b" data-no>取消</button></div><p class="err" id="f-rename-e"></p></form>`;
+    const input = $('#f-rename'), err = $('#f-rename-e'); input.focus(); input.select(); $('[data-no]', li).addEventListener('click', () => route());
+    $('form', li).addEventListener('submit', async e => { e.preventDefault(); err.textContent = ''; try { P = await api('POST', '/templates', { id: t.id, name: input.value }); toast('範本已改名'); route(); } catch (x) { err.textContent = x.message; input.focus(); } });
+  };
+  $$('[data-own-t]').forEach(b => b.addEventListener('click', () => { const t = P.templates.find(x => x.id === b.dataset.ownT); menu(b, t.name, [{ icon: 'pen', label: '改名', run: () => renameT(t, b.closest('li')) }, { icon: 'bin', label: '刪除範本', danger: true, run: () => removeT(t) }]); }));
   if (S.can.admin && P.log.length && S.unseen?.people) { await api('PUT', '/settings', { people_seen: P.log[0].id }).catch(() => {}); S.unseen.people = 0; }
 }
 async function takeOff(p) {
@@ -500,33 +507,38 @@ root.addEventListener('click', e => {
 });
 // One account: 範本 fill in the switches (several may be chosen), and each switch can still be changed.
 function person(p, extra = '') {
-  const from = extra.startsWith('log-') && P.log.find(l => l.id === Number(extra.slice(4)))?.before, chosen = new Set(from ? [] : p?.templates), on = new Set(from ? from.perms : p?.perms), lists = P.templates, groups = [...new Set(P.perms.map(x => x.group))], admin = () => on.has('admin');
-  form = null; dirty = !!from;
+  const from = extra.startsWith('log-') && P.log.find(l => l.id === Number(extra.slice(4)))?.before, chosen = new Set(from ? [] : p?.templates), on = new Set(from ? from.perms : p?.perms), groups = [...new Set(P.perms.map(x => x.group))], admin = () => on.has('admin');
+  let lists = P.templates; form = null; dirty = !!from;
   shell(p ? `修改帳戶` : '加入帳戶', `<form class="cms-person" novalidate autocomplete="off"><div class="cms-wrong" tabindex="-1"></div>${from ? message({ tone: 'warn', sign: 'undo', title: '已選回之前的權限', text: '核對後按「儲存」才會生效。' }) : ''}
     <div class="fields">${field({ key: 'name', label: '稱呼', type: 'text', max: 20, required: true, help: '修改紀錄會用這個名稱，例如「幹事」。' }, from?.name || p?.name)}${p ? `<div class="f"><b class="cms-fixed">Google 帳戶電郵</b><p>${esc(p.email)}</p><small class="help">要換電郵，請移除後重新加入。</small></div>` : field({ key: 'email', label: 'Google 帳戶電郵', type: 'text', max: 120, required: true, help: '對方平日用來登入 Google 的電郵。' })}</div>
-    <div class="f" data-f="perms"><h2>一按套用範本</h2><p class="help">可以多選，權限會合併；之後仍可逐項開關。</p><p class="err" id="f-perms-e"></p><div class="ui-tiles">${lists.map(t => ui.tile({ attrs: `data-t="${esc(t.id)}"`, label: t.name, note: t.note || permNames(t.perms), on: chosen.has(t.id) })).join('')}</div></div>
+    <div class="f" data-f="perms"><h2>一按套用範本</h2><p class="help">可以多選，權限會合併；之後仍可逐項開關。</p><p class="err" id="f-perms-e"></p><div class="ui-tiles"></div>${S.can.admin ? '<p class="help" id="f-own" hidden><a href="#/people/templates">為自訂範本改名或刪除</a></p>' : ''}</div>
     ${groups.map(g => `<details class="cms-perms" data-g="${esc(g)}"><summary><b>${esc(g)}</b><small></small></summary>${P.perms.filter(x => x.group === g).map(x => ui.toggle({ attrs: `data-p="${x.key}"`, label: x.name, note: x.note, on: on.has(x.key), off: x.key === 'people' && !S.can.admin })).join('')}</details>`).join('')}
     ${S.can.admin ? `<details class="cms-perms cms-tpl"><summary><b>把這組權限另存為範本</b></summary><div class="f" data-f="template"><label for="f-template">範本名稱</label><div class="cms-inline"><input id="f-template" type="text" maxlength="12" aria-describedby="f-template-e"><button type="button" class="ui-b" data-save-t>儲存範本</button></div><p class="err" id="f-template-e"></p></div></details>` : ''}
     ${p ? `<p class="cms-end"><button type="button" class="ui-b danger" data-off="${p.id}">${icon('bin')}移除這個帳戶</button></p>` : ''}<div class="cms-actions"><p class="cms-status" role="status"></p><button class="ui-b primary" type="submit">${p ? '儲存' : '加入名單'}</button><a class="ui-b" href="#/people">取消</a></div></form>`, ['#/people', '准許名單']);
+  // The tiles are drawn again when a new 範本 is saved here.
+  const tiles = () => {
+    $('.ui-tiles').innerHTML = lists.map(t => ui.tile({ attrs: `data-t="${esc(t.id)}"`, label: t.name, note: t.note || permNames(t.perms), on: chosen.has(t.id) })).join(''); if ($('#f-own')) $('#f-own').hidden = !lists.some(t => t.own);
+  };
   const paint = first => {
     $$('[data-t]').forEach(i => { i.checked = chosen.has(i.dataset.t); });
     $$('[data-p]').forEach(i => { i.checked = admin() || on.has(i.dataset.p); i.disabled = admin() || (i.dataset.p === 'people' && !S.can.admin); });
     for (const g of $$('[data-g]')) { const all = $$('[data-p]', g), n = all.filter(i => i.checked).length; $('small', g.firstElementChild).textContent = `${n}／${all.length}`; if (first ? n || g.dataset.g === '內容' : n && !g.dataset.was) g.open = true; g.dataset.was = n || ''; }
     const n = $$('[data-p]').filter(i => i.checked).length; status(admin() ? '網站管理員：全部權限及設定' : n ? `已選 ${n} 項權限` : '未選任何權限');
   };
-  $$('[data-t]').forEach(i => i.addEventListener('change', () => {
+  $('.ui-tiles').addEventListener('change', ({ target: i }) => {
     const t = lists.find(x => x.id === i.dataset.t); dirty = true; clearError('perms');
     if (i.checked) { if (t.id === 'admin' || admin()) { chosen.clear(); on.clear(); } chosen.add(t.id); t.perms.forEach(k => on.add(k)); }
     else { chosen.delete(t.id); const keep = lists.filter(x => chosen.has(x.id)).flatMap(x => x.perms); t.perms.forEach(k => { if (!keep.includes(k)) on.delete(k); }); }
     paint();
-  }));
+  });
   $$('[data-p]').forEach(i => i.addEventListener('change', () => {
     const k = i.dataset.p; dirty = true; clearError('perms'); if (i.checked) on.add(k); else on.delete(k);
     if (k === 'urgent' && i.checked) on.add('notice'); if (k === 'notice' && !i.checked) on.delete('urgent'); // the banner is part of a notice
     paint();
   }));
   $('form').addEventListener('input', e => { const box = e.target.closest('.fields [data-f]'); if (box) { dirty = true; clearError(box.dataset.f); } });
-  $('[data-save-t]')?.addEventListener('click', async () => { const input = $('#f-template'), err = $('#f-template-e'); err.textContent = ''; try { P = await api('POST', '/templates', { name: input.value, perms: [...on] }); lists.splice(0, lists.length, ...P.templates); toast(`已儲存範本「${input.value.trim()}」，下次可以一按套用`); input.value = ''; } catch (x) { err.textContent = x.message; input.focus(); } });
+  $('[data-save-t]')?.addEventListener('click', async () => { const input = $('#f-template'), err = $('#f-template-e'); err.textContent = ''; try { P = await api('POST', '/templates', { name: input.value, perms: [...on] }); lists = P.templates; // these are the switches of this account now, so it has this 範本
+    const t = lists.find(x => x.own && x.name === input.value.normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, 12)); if (t) { chosen.clear(); chosen.add(t.id); dirty = true; } tiles(); paint(); toast(`已儲存範本「${t?.name || input.value.trim()}」，並已為這個帳戶選上`); input.value = ''; } catch (x) { err.textContent = x.message; input.focus(); } });
   $('form').addEventListener('submit', async e => {
     e.preventDefault(); const go = $('[type=submit]'); go.disabled = true; status('正在儲存…'); form = { verb: p ? '儲存' : '加入' };
     try {
@@ -534,7 +546,7 @@ function person(p, extra = '') {
       await done({ to: '#/people', title: p ? `已儲存「${name}」` : `已加入「${name}」`, text: p ? '新的權限已即時生效。' : `請通知對方：在網站的登入頁按「用 Google 帳戶登入」，並選擇 ${$('#f-email').value.trim()}。` });
     } catch (x) { showError(x); go.disabled = false; form = null; }
   });
-  paint(true);
+  tiles(); paint(true);
 }
 
 // ---- 使用指南: only what this person may do. The pictures are made by scripts/make-guide.py. ----

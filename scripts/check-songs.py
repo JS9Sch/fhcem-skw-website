@@ -54,6 +54,15 @@ def login(ctx, pw):
     return r.json()['role']
 
 
+def back_to_song(ctx, song):
+    """A link to a song: through the login page and on to that song, first with the password and then,
+    as from a link on another site, when the browser is logged in already."""
+    page = new_page(ctx); page.goto(f'{BASE}/members/songs/?song={song}'); expect(page).to_have_url(re.compile('/login/'))
+    page.fill('#password', password); page.click('#login-submit'); page.wait_for_selector('.sg-song'); assert page.url.endswith(f'?song={song}'), page.url
+    page.goto(f'{BASE}/login/?next=' + '%2Fmembers%2Fsongs%2F%3Fsong%3D' + str(song)); page.wait_for_selector('.sg-song'); assert page.url.endswith(f'?song={song}'), page.url
+    page.goto(f'{BASE}/login/?next=https%3A%2F%2Fevil.example%2F'); expect(page).to_have_url(BASE + '/members/'); page.close()
+
+
 def new_page(ctx):
     page = ctx.new_page(); page.set_default_timeout(15000)
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -323,6 +332,7 @@ def admin_flow(browser):
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
+    back_to_song(context(browser, 390, 844), 1); ok('a link to one song: login, then that song; not to another site')
     for w, h in [(390, 844), (320, 740), (1440, 1000)]:
         member_checks(browser, w, h)
     admin_flow(browser)

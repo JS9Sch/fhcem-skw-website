@@ -86,7 +86,8 @@ export async function people(ctx, method, b) {
   if (!ctx.can.people) stop(403, 'forbidden');
   return method === 'POST' ? save(ctx, b) : method === 'DELETE' ? remove(ctx, b) : screen(ctx);
 }
-// 另存為範本 (管理員). A 範本 only fills in the switches: changing one changes nobody's account.
+// 另存為範本 (管理員). A 範本 only fills in the switches: changing one changes nobody's account. With an id
+// it is given another name, which the accounts that use it then show.
 export async function templates(ctx, method, b) {
   if (!ctx.can.admin) stop(403, 'admin_only');
   const db = ctx.env.ATT_DB, list = await saved(db, 'people_templates', []);
@@ -94,6 +95,11 @@ export async function templates(ctx, method, b) {
   const name = typeof b.name === 'string' ? b.name.normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, 12) : '', perms = noPeople(tidyPerms(b.perms));
   if (!name) throw new Invalid('template', '請填範本名稱。');
   if (TEMPLATES.some(t => t.name === name)) throw new Invalid('template', '這是內置範本的名稱，請用另一個名稱。');
+  if (b.id !== undefined) {
+    if (!list.some(t => t.id === b.id)) stop(404, 'not_found');
+    if (list.some(t => t.name === name && t.id !== b.id)) throw new Invalid('template', '已有另一個範本用這個名稱。');
+    await keep(db, 'people_templates', list.map(t => t.id === b.id ? { ...t, name } : t)); return screen(ctx);
+  }
   if (!perms.length || perms.includes('admin')) throw new Invalid('template', '請先選好要放進範本的權限（不包括「網站管理員」）。');
   const old = list.find(t => t.name === name); if (!old && list.length >= 12) throw new Invalid('template', '最多 12 個自訂範本，請先刪除一個。');
   await keep(db, 'people_templates', old ? list.map(t => t === old ? { ...t, perms } : t) : [...list, { id: 'c' + crypto.randomUUID().slice(0, 8), name, perms }]);
