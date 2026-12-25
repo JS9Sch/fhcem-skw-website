@@ -156,6 +156,8 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 
 `song_lyrics` (migration 0006) keeps lyrics as text; a song can have several (中文, 國語, 粵語, English). `[主歌 Verse 1]` starts a section, an empty line starts the next slide, and `（推斷）` at the end of a heading marks a section name that is not printed on the score. `/api/songs/lyrics` (POST／PATCH／DELETE) is for 同工 and 管理員; any signed-in 會友 can read. PATCH and DELETE send the `version` they loaded, so nobody overwrites newer text. Every wording is kept in `song_lyric_versions`. The 詩歌庫 search also looks inside the lyrics (`search` column, 祢＝你).
 
+作者及版權 are kept once, with the song (`songs.credits`, migration 0012); a 歌詞 has its own set only when it differs (`own_credits`). What was found on the web for a field that is empty or unclear is kept apart, in `web` of `songs` and `song_lyrics` (migration 0015). The page of the song shows it as 「網上資料」, or 「推斷」 when none of its sources is a web page, with 信心高 or 中 and the sources; 詩歌簡報 does not print it. 同工 press 「確認」 to move it to `credits`, type another value in 「修改歌曲資料」, or press 「不採用」 (`web_drop` in the PATCH) to remove it. New values are added with SQL only.
+
 ### 每晚備份
 
 每日 04:00–04:59（香港時間，`SONGS_CRON`）每分鐘一小段，把 `songs`、`song_files`、`song_originals`、`song_lyrics`、`song_lyric_versions` 備份到教會 Drive「網站／詩歌庫備份／<日期時間>」；沒有改動就不新增。Workers 免費方案每次執行只有 10 毫秒運算時間，所以要分段；備份途中有改動會重新開始，未完成的資料夾名稱有「（未完成）」。樂譜 PDF 本身已在 Drive，備份只記錄檔案編號。狀態及「立即備份」（只限網站管理員）在詩歌庫的「管理」頁。這些資料表加入新欄位時，要同時加到 `src/songs-backup.js` 的 `TABLES`（測試會檢查）。分段程式在 `src/nightly-copy.js`，與點名備份共用。

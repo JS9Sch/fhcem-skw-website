@@ -315,6 +315,9 @@
 .workspace .sg-meta div{display:flex;gap:12px;font-size:14px}
 .workspace .sg-meta dt{font-weight:700;flex:none;min-width:2.2em}.workspace .sg-meta dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .workspace .sg-guess{font-size:12px;border:1px dashed var(--tile);padding:0 5px;border-radius:2px;color:var(--ink-soft)}
+.workspace .sg-guess{display:inline-block;white-space:nowrap}.workspace .sg-sure{border-style:solid;border-color:var(--green);color:var(--green)}
+.workspace .sg-from{color:var(--ink-soft)}.workspace .sg-from span{display:block}.workspace .sg-from a{color:inherit}
+.workspace :is(.sg-meta,.ly-credits) div:has(.sg-web){align-items:baseline}.workspace .sg-web{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}.workspace .sg-web>span:first-child{flex:0 1 26em}.workspace .sg-web .att-actions{margin-bottom:6px}.workspace .sg-web-note{margin:0 0 14px}
 .workspace .sg-files{list-style:none;margin:0 0 16px;padding:0;border-top:1px solid var(--tile-light)}
 .workspace .sg-file{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:14px 0;border-bottom:1px solid var(--tile-light)}
 .workspace .sg-file-text{display:grid;gap:2px}

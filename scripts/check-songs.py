@@ -151,6 +151,13 @@ def member_checks(browser, w, h):
     expect(page.locator('[data-sg-delete], [data-sg-restore], #sg-edit')).to_have_count(0)
     layout(page, f'song {w}'); shot(page, f'song-member-{w}.png')
     assert ctx.request.post(BASE + '/api/songs/song', headers={'Origin': BASE}, data={'title_zh': '不准'}).status == 403
+    # 網上資料 (song 2 of the seed): marked, with its sources, and nothing to press
+    songs_page(page, '?song=2')
+    expect(page.locator('.sg-web .sg-guess')).to_have_text(['網上資料・信心高', '推斷・信心中', '網上資料・信心中'])
+    expect(page.locator('.sg-from span')).to_have_text(['詞：測試目錄、本庫樂譜', '曲：第 1 首的樂譜', '版權：測試目錄'])
+    assert page.locator('.sg-from a').first.get_attribute('rel') == 'noopener noreferrer'
+    expect(page.locator('.sg-web-note')).to_contain_text('不會印在詩歌簡報'); expect(page.locator('[data-web]')).to_have_count(0)
+    layout(page, f'web credits {w}'); shot(page, f'web-credits-member-{w}.png')
     songs_page(page, '?tab=upload')
     expect(page.locator('#sg-root')).to_contain_text('只有傳道同工及網站管理員可以上載')
     ctx.close()
@@ -239,6 +246,15 @@ def admin_flow(browser):
     expect(page.locator('.sg-meta')).to_contain_text('測試機構')
     expect(page.locator('.sg-guess')).to_have_text('估計')
     expect(page.locator('.sg-meta')).to_contain_text('測試作者'); ok('edit details (作者, 版權 估計)')
+    # 4a. 網上資料: 確認 puts one among the credits, another value replaces one, 不採用 drops one
+    mine = page.url; songs_page(page, '?song=2'); web = page.locator('.sg-web'); expect(web).to_have_count(3)
+    layout(page, 'web credits 390'); shot(page, 'web-credits-390.png')
+    page.locator('.sg-edit summary').click(); expect(page.locator('#sg-words')).to_have_value(''); expect(page.locator('#sg-edit .ly-credit-in small').first).to_have_text('網上資料（未確認）：網上作者')
+    page.get_by_role('button', name='儲存').click(); page.wait_for_timeout(600); expect(web).to_have_count(3)
+    page.get_by_role('button', name='確認詞：網上作者').click(); expect(web).to_have_count(2); expect(page.locator('.sg-meta div').first).to_have_text('詞網上作者')
+    page.locator('.sg-edit summary').click(); page.fill('#sg-music', '另一作曲'); page.get_by_role('button', name='儲存').click(); expect(web).to_have_count(1); expect(page.locator('.sg-meta')).to_contain_text('另一作曲')
+    page.get_by_role('button', name='不採用版權：網上機構').click(); expect(web).to_have_count(0); expect(page.locator('.sg-web-note')).to_have_count(0); expect(page.locator('.sg-meta')).not_to_contain_text('版權')
+    page.goto(mine); page.wait_for_selector('.sg-song'); ok('網上資料: 確認, own value, 不採用; saving the form as it is accepts nothing')
     # 4b. 標籤: add two, remove one, save; chip on the song page and in the list; filter and search
     page.locator('.sg-edit summary').click()
     for t in ['其他', '暫時']:

@@ -53,7 +53,7 @@ async function songRow(env, id) {
   return db(env).prepare("SELECT * FROM songs WHERE id = ? AND state = 'active'").bind(n).first();
 }
 const title = s => s.title_zh || s.title_en;
-const songOut = s => ({ id: s.id, title_zh: s.title_zh, title_en: s.title_en, credits: JSON.parse(s.credits), copyright_guess: !!s.copyright_guess, tags: parseTags(s.tags), created_at: s.created_at, updated_at: s.updated_at, updated_role: s.updated_role });
+const songOut = s => ({ id: s.id, title_zh: s.title_zh, title_en: s.title_en, credits: JSON.parse(s.credits), copyright_guess: !!s.copyright_guess, web: JSON.parse(s.web), tags: parseTags(s.tags), created_at: s.created_at, updated_at: s.updated_at, updated_role: s.updated_role });
 const fileOut = f => ({ id: f.id, kind: f.kind, kind_name: KINDS[f.kind], key: f.song_key, version: f.version, size: f.size, photos: f.photos, state: f.state, created_at: f.created_at, created_role: f.created_role, changed_at: f.changed_at, changed_role: f.changed_role });
 
 // What the page shows before a search, as JSON text: the songs in order, 最近加入 and the tags. Kept
@@ -136,11 +136,20 @@ async function getSong(ctx) {
   const lyrics = (await db(ctx.env).prepare("SELECT * FROM song_lyrics WHERE song_id = ? AND state = 'active' ORDER BY id").bind(s.id).all()).results;
   return [{ can: { edit: ctx.access.edit, admin: ctx.access.admin }, song: songOut(s), lyrics: lyrics.map(l => lyricOut({ ...l, song_credits: s.credits, song_guess: s.copyright_guess, note: ctx.access.edit ? l.note : '' })), files: files.filter(f => f.state === 'current').map(fileOut), old: files.filter(f => f.state === 'old').map(fileOut) }];
 }
+// ---- 網上資料 ----
+// web: what was found on the web for a field that is empty or unclear (migrations/0015_song_web_credits.sql).
+// Kept apart from credits, so 詩歌簡報 does not print it. What is left of it after a save: not the fields that
+// were filled in or changed, which is also how 「確認」 accepts one, and not the one that is dropped (web_drop).
+function webLeft(old, credits, drop, guess = old.copyright_guess) {
+  const web = JSON.parse(old.web), had = cleanCredits(JSON.parse(old.credits)) || {};
+  for (const k of Object.keys(web)) if (k === drop || credits[k] !== had[k] || (k === 'copyright' && guess !== old.copyright_guess)) delete web[k];
+  return JSON.stringify(web);
+}
 // ---- 歌詞 ----
 // credits: those that go with these words, also on 詩歌簡報: the ones of the song, without a 版權 that is only
 // 「估計」, or its own set when own_credits.
 const sharedCredits = s => { const c = JSON.parse(s.credits); if (s.copyright_guess) delete c.copyright; return c; };
-const lyricOut = l => ({ id: l.id, label: l.label, body: l.body, sections: parseLyrics(l.body), sequence: JSON.parse(l.sequence), credits: l.own_credits ? JSON.parse(l.credits) : sharedCredits({ credits: l.song_credits, copyright_guess: l.song_guess }), own_credits: !!l.own_credits, note: l.note, checked: !!l.checked, version: l.version, updated_at: l.updated_at, updated_role: l.updated_role });
+const lyricOut = l => ({ id: l.id, label: l.label, body: l.body, sections: parseLyrics(l.body), sequence: JSON.parse(l.sequence), credits: l.own_credits ? JSON.parse(l.credits) : sharedCredits({ credits: l.song_credits, copyright_guess: l.song_guess }), own_credits: !!l.own_credits, web: JSON.parse(l.web), note: l.note, checked: !!l.checked, version: l.version, updated_at: l.updated_at, updated_role: l.updated_role });
 const lyricRow = (env, id) => Number.isSafeInteger(Number(id)) && Number(id) > 0 ? db(env).prepare("SELECT l.*, s.credits AS song_credits, s.copyright_guess AS song_guess FROM song_lyrics l JOIN songs s ON s.id = l.song_id WHERE l.id = ? AND l.state = 'active' AND s.state = 'active'").bind(Number(id)).first() : null;
 // A page opened before 作者及版權 moved to the song does not send own_credits: another set is then its own.
 function lyricFields(body, song) {
@@ -174,11 +183,12 @@ async function editLyrics(ctx) {
   if (!l) fail(404, 'lyrics_not_found');
   if (ctx.body.version !== l.version) fail(409, 'lyrics_changed');
   const f = lyricFields(ctx.body, { credits: l.song_credits, copyright_guess: l.song_guess }), t = iso(ctx.now), who = ctx.access.who, v = l.version + 1;
+  const web = f.own_credits ? webLeft(l, f.credits, ctx.body.web_drop) : '{}';
   await labelTaken(ctx.env, l.song_id, f.label, l.id);
   const r = await db(ctx.env).batch([
     db(ctx.env).prepare("INSERT INTO song_lyric_versions (lyric_id, version, data, action, at, role) SELECT id, ?, ?, 'edit', ?, ? FROM song_lyrics WHERE id = ? AND version = ? AND state = 'active'").bind(v, JSON.stringify(f), t, who, l.id, l.version),
-    db(ctx.env).prepare("UPDATE song_lyrics SET label = ?, body = ?, sequence = ?, credits = ?, own_credits = ?, note = ?, checked = ?, search = ?, version = ?, updated_at = ?, updated_role = ? WHERE id = ? AND version = ? AND state = 'active'")
-      .bind(f.label, f.body, JSON.stringify(f.sequence), JSON.stringify(f.credits), f.own_credits ? 1 : 0, f.note, f.checked ? 1 : 0, lyricSearch(f.body), v, t, who, l.id, l.version),
+    db(ctx.env).prepare("UPDATE song_lyrics SET label = ?, body = ?, sequence = ?, credits = ?, own_credits = ?, web = ?, note = ?, checked = ?, search = ?, version = ?, updated_at = ?, updated_role = ? WHERE id = ? AND version = ? AND state = 'active'")
+      .bind(f.label, f.body, JSON.stringify(f.sequence), JSON.stringify(f.credits), f.own_credits ? 1 : 0, web, f.note, f.checked ? 1 : 0, lyricSearch(f.body), v, t, who, l.id, l.version),
   ]);
   if (!r[1].meta.changes) fail(409, 'lyrics_changed');
   return [{ lyrics: lyricOut(await lyricRow(ctx.env, l.id)) }];
@@ -235,8 +245,9 @@ async function editSong(ctx) {
     await drive.rename(s.folder_id, folderName(title(fields)));
     await db(ctx.env).prepare('DELETE FROM drive_folders WHERE drive_id = ?').bind(s.folder_id).run();
   }
-  await db(ctx.env).prepare('UPDATE songs SET title_zh = ?, title_en = ?, credits = ?, copyright_guess = ?, tags = ?, updated_at = ?, updated_role = ? WHERE id = ?')
-    .bind(fields.title_zh, fields.title_en, fields.credits, fields.copyright_guess, fields.tags, iso(ctx.now), ctx.access.who, s.id).run();
+  const web = webLeft(s, JSON.parse(fields.credits), ctx.body.web_drop, fields.copyright_guess);
+  await db(ctx.env).prepare('UPDATE songs SET title_zh = ?, title_en = ?, credits = ?, copyright_guess = ?, web = ?, tags = ?, updated_at = ?, updated_role = ? WHERE id = ?')
+    .bind(fields.title_zh, fields.title_en, fields.credits, fields.copyright_guess, web, fields.tags, iso(ctx.now), ctx.access.who, s.id).run();
   return [{ song: songOut(await songRow(ctx.env, s.id)) }];
 }
 // Deleting a song moves every shown file to 已刪除 (nothing is erased) and hides the song.

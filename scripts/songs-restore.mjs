@@ -24,13 +24,14 @@ export function copiedRows(manifest, texts, { format, tables, name }) {
 }
 export const readCopy = dir => [JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')), readdirSync(dir).filter(f => f.endsWith('.jsonl')).sort().map(f => readFileSync(join(dir, f), 'utf8'))];
 
-// A copy from before 作者及版權 moved to the song (format 2) is moved the same way as the live data was.
-const OLD = 'fhcem-songs-2', MOVE = readFileSync(new URL('../migrations/0012_song_credits.sql', import.meta.url), 'utf8').split('-- [move]\n')[1];
+// Copies from before the last changes of the tables. Format 2, from before 作者及版權 moved to the song, is moved
+// the same way as the live data was; format 3 only lacks 網上資料, which is then empty.
+const OLD = { 'fhcem-songs-2': [readFileSync(new URL('../migrations/0012_song_credits.sql', import.meta.url), 'utf8').split('-- [move]\n')[1]], 'fhcem-songs-3': [] };
 export function restoreSongsSql(manifest, texts) {
-  const old = manifest?.format === OLD, rows = copiedRows(manifest, texts, { format: old ? OLD : FORMAT, tables: TABLES, name: '詩歌庫備份' }), names = Object.keys(TABLES);
+  const move = OLD[manifest?.format], rows = copiedRows(manifest, texts, { format: move ? manifest.format : FORMAT, tables: TABLES, name: '詩歌庫備份' }), names = Object.keys(TABLES);
   if (!manifest.counts.songs) throw new Error('The backup has no songs.');
   return [...names.toReversed().map(t => `DELETE FROM ${t};`),
-    ...names.flatMap(t => rows.filter(r => r.t === t).map(({ r }) => insertSql(t, t === 'song_lyrics' ? { ...r, search: lyricSearch(r.body) } : r))), ...(old ? [MOVE] : [])].join('\n') + '\n';
+    ...names.flatMap(t => rows.filter(r => r.t === t).map(({ r }) => insertSql(t, t === 'song_lyrics' ? { ...r, search: lyricSearch(r.body) } : r))), ...(move || [])].join('\n') + '\n';
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!process.argv[2]) { console.error('usage: node scripts/songs-restore.mjs <folder>'); process.exit(2); }

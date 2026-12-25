@@ -54,6 +54,8 @@ picked.forEach((r, i) => {
   const pdf = placeholderPdf(`#${id} ${kind} ${key}`), drive = file(folder, fileName(kind, key), 'application/pdf', pdf);
   sql.push(`INSERT INTO song_files (song_id, kind, song_key, drive_id, size, created_at, created_role) VALUES (${id}, ${q(kind)}, ${q(key)}, ${q(drive)}, ${pdf.length}, ${q(at)}, '網站管理員');`);
 });
+// 網上資料 on the second song: one to accept, one to replace and one to drop.
+sql.push(`UPDATE songs SET web = ${q(JSON.stringify({ words: { value: '網上作者', sure: '高', from: [['測試目錄', 'https://example.org/'], ['本庫樂譜', '']] }, music: { value: '推斷作曲', sure: '中', from: [['第 1 首的樂譜', '/members/songs/?song=1']] }, copyright: { value: '網上機構', sure: '中', from: [['測試目錄', 'https://example.org/']] } }))} WHERE id = 2;`);
 // Loose files for 重新掃描 Drive.
 for (const name of ['掃描 2026-11-01 主日詩歌.pdf', 'scan0042.pdf']) file(root, name, 'application/pdf', placeholderPdf(name.replace(/[^\x20-\x7e]/g, '')));
 console.log(sql.join('\n'));

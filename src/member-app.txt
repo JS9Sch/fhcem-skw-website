@@ -604,8 +604,8 @@ async function sgSong(root,id,sequence){
   <div class="sg-file-actions"><a class="att-btn" href="${sgPdfUrl(f,s)}" target="_blank" rel="noopener">檢視</a><a class="att-btn${isOld?'':' primary'}" href="${SONG_API}download/${f.id}" download>下載</a>${can.edit?(isOld?`<button type="button" class="att-btn" data-sg-restore="${f.id}">還原</button>`:`<a class="att-btn" href="${sgUrl({tab:'upload',song:s.id,kind:f.kind,key:f.key,version:f.version})}" aria-label="取代「${esc(sgFileLabel(f))}」">取代</a>`)+`<button type="button" class="att-btn sg-danger" data-sg-delete="${f.id}">刪除</button>`:''}</div></li>`;
  root.innerHTML=`<p><a class="text-link sg-back" href="${sgUrl()}">← 返回歌單</a></p>
  <section class="panel sg-song" aria-labelledby="sg-song-title"><h2 class="sg-title" id="sg-song-title">${esc(sgTitle(s))}</h2>${s.title_zh&&s.title_en?`<p class="sg-title-en" lang="en">${esc(s.title_en)}</p>`:''}
- <dl class="sg-meta">${sgCredits(s.credits,s.copyright_guess)||(lyrics.some(l=>Object.keys(l.credits).length)?'<div><dt>作者及版權</dt><dd>見下面各份歌詞</dd></div>':'')}${s.tags?.length?`<div><dt>標籤</dt><dd class="sg-tags sg-tags-inline">${sgTagChips(s.tags)}</dd></div>`:''}</dl>
- ${can.edit?sgEditForm(s):''}
+ <dl class="sg-meta">${sgCredits(s.credits,s.copyright_guess,s.web,can.edit)||(lyrics.some(l=>Object.keys({...l.credits,...l.web}).length)?'<div><dt>作者及版權</dt><dd>見下面各份歌詞</dd></div>':'')}${s.tags?.length?`<div><dt>標籤</dt><dd class="sg-tags sg-tags-inline">${sgTagChips(s.tags)}</dd></div>`:''}</dl>
+ ${sgWebNote([s,...lyrics],can.edit)}${can.edit?sgEditForm(s):''}
  <p class="sg-notice" role="note">${SONG_NOTICE}</p>
  <h3 class="att-h3">檔案</h3>${files.length?`<ul class="sg-files">${files.map(f=>fileRow(f,false)).join('')}</ul>`:'<p class="att-empty">這首歌未有樂譜。</p>'}
  ${can.edit?`<p><a class="att-btn primary" href="${sgUrl({tab:'upload',song:s.id})}">為這首歌上載樂譜</a></p>`:''}</section>
@@ -626,12 +626,37 @@ async function sgSong(root,id,sequence){
   if(!x.ok){b.disabled=false;toast(songErr(x.data.error),'bad');return}
   toast('已還原舊版','good');loadSongs(routeSequence);
  }));
- if(can.edit)sgBindEdit(root,s);
+ if(can.edit){sgBindEdit(root,s);sgBindWeb(root,s,lyrics)}
 }
 // ----- 作者及版權: kept with the song; a 歌詞 has its own set only when it differs -----
+// web: found on the web for a field that is empty or unclear. Shown in its place with how sure it is and
+// where it is from, but not on 詩歌簡報, until 同工 accept it.
 const SONG_CREDITS=[['words','詞'],['music','曲'],['arranger','編曲'],['translator','翻譯'],['hymnal','詩集'],['hymnal_no','編號'],['year','年份'],['copyright','版權']];
-const sgCredits=(c,guess)=>SONG_CREDITS.filter(([k])=>c[k]).map(([k,t])=>`<div><dt>${t}</dt><dd>${esc(c[k])}${guess&&k==='copyright'?' <span class="sg-guess">估計</span>':''}</dd></div>`).join('');
-const sgCreditInputs=(id,c)=>`<div class="ly-credit-in">${SONG_CREDITS.map(([k,t])=>`<label class="att-pick" for="${id}-${k}">${t}<input id="${id}-${k}" data-credit="${k}" maxlength="400" autocomplete="off" value="${esc(c[k]||'')}"></label>`).join('')}</div>`;
+const sgCredits=(c,guess,web={},edit)=>SONG_CREDITS.filter(([k])=>c[k]||web[k]).map(([k,t])=>`<div><dt>${t}</dt><dd${web[k]?' class="sg-web"':''}>${web[k]?sgWeb(k,t,web[k],edit):esc(c[k])+(guess&&k==='copyright'?' <span class="sg-guess">估計</span>':'')}</dd></div>`).join('')+sgFrom(web);
+const sgKind=w=>w.from.some(([,url])=>url.startsWith('http'))?'網上資料':'推斷'; // 推斷: from other scores we have, or from the words
+const sgWeb=(k,t,w,edit)=>`<span>${esc(w.value)} <span class="sg-guess${w.sure==='高'?' sg-sure':''}">${sgKind(w)}・信心${esc(w.sure)}</span></span>${edit?`<span class="att-actions"><button type="button" class="att-btn" data-web="${k}" aria-label="確認${t}：${esc(w.value)}">確認</button><button type="button" class="att-btn" data-web="${k}" data-no aria-label="不採用${t}：${esc(w.value)}">不採用</button></span>`:''}`;
+// One 「來源」 for all of them; fields from the same places are named together.
+function sgFrom(web){
+ const places=new Map();for(const [k,t] of SONG_CREDITS)if(web[k]){const p=web[k].from.map(([name,url])=>url?`<a href="${esc(url)}"${url[0]==='/'?'':' target="_blank" rel="noopener noreferrer"'}>${esc(name)}</a>`:esc(name)).join('、');places.set(p,[...places.get(p)||[],t])}
+ return places.size?`<div><dt>來源</dt><dd class="sg-from">${[...places].map(([p,t])=>`<span>${t.join('、')}：${p}</span>`).join('')}</dd></div>`:'';
+}
+const SONG_SURE={高:'樂譜或官方來源寫明，或兩個獨立來源一致',中:'只有一個來源，或未能完全核實'};
+function sgWebNote(sets,edit){
+ const all=sets.flatMap(x=>Object.values(x.web)),found=all.map(w=>w.sure),kinds=[...new Set(all.map(sgKind))];if(!all.length)return '';
+ return `<p class="att-help sg-web-note">${kinds.map(x=>`「${x}」`).join('及')}未經本堂同工核實，不會印在詩歌簡報。${Object.keys(SONG_SURE).filter(x=>found.includes(x)).map(x=>`信心${x}：${SONG_SURE[x]}。`).join('')}${edit?'核對後按「確認」，就會成為正式資料。':''}</p>`;
+}
+// 「確認」 puts the value among the credits, as filling in the field does; 「不採用」 takes it away.
+function sgBindWeb(root,s,lyrics){
+ root.querySelectorAll('[data-web]').forEach(b=>b.addEventListener('click',async()=>{
+  const k=b.dataset.web,no='no' in b.dataset,l=lyrics.find(x=>x.id==b.closest('[data-ly]')?.dataset.ly),of=l||s,{value}=of.web[k];
+  if(no&&!await ui.ask({title:'不採用這項資料？',text:`「${value}」會從這首歌的頁面移除。`,ok:'不採用'}))return;
+  const change=no?{web_drop:k}:{credits:{...of.credits,[k]:value},...(k==='copyright'?{copyright_guess:false}:{})};
+  b.disabled=true;const x=l?await lySave(l,change):await sgFetch('song',{method:'PATCH',body:{id:s.id,updated_at:s.updated_at,...change}});
+  if(!x.ok){b.disabled=false;toast(songErr(x.data.error),'bad');return}
+  toast(no?'已移除這項資料':'已確認，詩歌簡報也會印出','good');loadSongs(routeSequence);
+ }));
+}
+const sgCreditInputs=(id,c,web={})=>`<div class="ly-credit-in">${SONG_CREDITS.map(([k,t])=>`<label class="att-pick" for="${id}-${k}">${t}<input id="${id}-${k}" data-credit="${k}" maxlength="400" autocomplete="off" value="${esc(c[k]||'')}">${web[k]?`<small>${sgKind(web[k])}（未確認）：${esc(web[k].value)}</small>`:''}</label>`).join('')}</div>`;
 const sgCreditsIn=form=>Object.fromEntries([...form.querySelectorAll('[data-credit]')].map(i=>[i.dataset.credit,i.value]));
 // ----- 歌詞 -----
 function sgLyricsPanel(list,can){
@@ -639,7 +664,7 @@ function sgLyricsPanel(list,can){
  return `<section class="panel" id="sg-lyrics" aria-labelledby="sg-lyrics-title"><h3 class="att-h3" id="sg-lyrics-title">歌詞</h3>${list.map(l=>sgLyricView(l,can)).join('')||'<p class="att-empty">這首歌未有歌詞。</p>'}${can.edit?'<div data-ly-new><button type="button" class="att-btn primary" data-ly-add>加入歌詞</button></div>':''}</section>`;
 }
 function sgLyricView(l,can){
- const en=/^english|^英/i.test(l.label)?' lang="en"':'',own=l.own_credits&&sgCredits(l.credits);
+ const en=/^english|^英/i.test(l.label)?' lang="en"':'',own=l.own_credits&&sgCredits(l.credits,false,l.web,can.edit);
  return `<details class="ly" data-ly="${l.id}" open><summary><b>${esc(l.label)}</b> <span class="ly-state${l.checked?' ok':''}">${l.checked?'已核對':'未核對'}</span></summary><div class="ly-view">
  ${l.note&&can.edit?`<p class="ly-note"><b>待核對：</b>${esc(l.note)}</p>`:''}
  ${l.sequence.length?`<p class="ly-seq"><b>唱的次序</b> ${l.sequence.map(x=>`<span>${esc(x)}</span>`).join('<i aria-hidden="true">→</i>')}</p>`:''}
@@ -654,21 +679,21 @@ function sgLyricForm(l,s){const id='ly-'+(l?.id||'new'),own=!!l?.own_credits;ret
  <label class="att-pick up-text" for="${id}-seq">唱的次序（每行一段，可留空）<textarea class="ly-seq-in" id="${id}-seq" rows="5">${esc((l?.sequence||[]).join('\n'))}</textarea></label>
  <div class="ly-own-in"><label class="check sg-check"><input type="checkbox" id="${id}-own" aria-describedby="${id}-own-help" ${own?'checked':''}><span class="checkmark" aria-hidden="true"></span><span>這份歌詞的作者或版權不同</span></label>
  <p class="att-help" id="${id}-own-help">不勾選，就會使用「歌曲資料」的作者及版權。勾選後請填寫整套資料；留空代表沒有。</p>
- <div data-ly-own ${own?'':'hidden'}>${sgCreditInputs(id,own?l.credits:s.credits)}</div></div>
+ <div data-ly-own ${own?'':'hidden'}>${sgCreditInputs(id,own?l.credits:s.credits,own?l.web:{})}</div></div>
  <label class="att-pick" for="${id}-note">待核對的地方（可留空，會友看不到）<input id="${id}-note" maxlength="300" autocomplete="off" value="${esc(l?.note||'')}"></label>
  <label class="check sg-check"><input type="checkbox" id="${id}-checked" ${l?.checked?'checked':''}><span class="checkmark" aria-hidden="true"></span><span>已對照樂譜核對</span></label>
  <div class="att-actions"><button class="att-btn primary" type="submit">儲存歌詞</button><button class="att-btn" type="button" data-ly-cancel>取消</button>${l?'<button class="att-btn sg-danger" type="button" data-ly-delete>刪除這份歌詞</button>':''}</div><p class="error" role="alert"></p></form>`}
+const lySave=(l,change)=>sgFetch('lyrics',{method:'PATCH',body:{id:l.id,version:l.version,label:l.label,body:l.body,sequence:l.sequence,credits:l.credits,own_credits:l.own_credits,note:l.note,checked:l.checked,...change}});
 const lyricPlain=l=>l.sections.map(x=>(x.name?`[${x.name}]\n`:'')+x.slides.map(q=>q.join('\n')).join('\n\n')).join('\n\n');
 function sgBindLyrics(root,s,list){
  const box=$('#sg-lyrics');if(!box)return;const of=id=>list.find(l=>l.id==id);
- const save=(l,change)=>sgFetch('lyrics',{method:'PATCH',body:{id:l.id,version:l.version,label:l.label,body:l.body,sequence:l.sequence,credits:l.credits,own_credits:l.own_credits,note:l.note,checked:l.checked,...change}});
  const open=(l,place,restore)=>{
   place.innerHTML=sgLyricForm(l,s);const form=place.querySelector('form'),get=n=>document.getElementById(form.id+'-'+n),error=form.querySelector('.error');get(l?'body':'label').focus();
   form.querySelector('[data-ly-cancel]').addEventListener('click',restore);
   get('own').addEventListener('change',e=>{form.querySelector('[data-ly-own]').hidden=!e.target.checked});
   form.addEventListener('submit',async e=>{e.preventDefault();error.textContent='';const b=form.querySelector('[type=submit]');b.disabled=true;
    const f={label:get('label').value,body:get('body').value,sequence:get('seq').value.split(/\n|→/).map(x=>x.trim()).filter(Boolean),credits:sgCreditsIn(form),own_credits:get('own').checked,note:get('note').value,checked:get('checked').checked};
-   const x=l?await save(l,f):await sgFetch('lyrics',{method:'POST',body:{song:s.id,...f}});b.disabled=false;
+   const x=l?await lySave(l,f):await sgFetch('lyrics',{method:'POST',body:{song:s.id,...f}});b.disabled=false;
    if(!x.ok){error.textContent=songErr(x.data.error);return}
    toast('已儲存歌詞','good');loadSongs(routeSequence)});
   form.querySelector('[data-ly-delete]')?.addEventListener('click',async()=>{if(!await ui.ask({title:`刪除「${l.label}」歌詞？`,text:'刪除後會從頁面消失，資料庫仍保留紀錄。',ok:'刪除歌詞'}))return;
@@ -677,14 +702,14 @@ function sgBindLyrics(root,s,list){
  box.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.lySlides){if(slAdd(s,of(b.dataset.lySlides)))toast(`已加入詩歌簡報（共 ${sl.draft.items.length} 首）`,'good')}
   else if(b.dataset.lyCopy){const text=lyricPlain(of(b.dataset.lyCopy));try{await navigator.clipboard.writeText(text);toast('已複製歌詞','good')}catch{toast('未能複製，請選取文字後複製。','bad')}}
-  else if(b.dataset.lyCheck){b.disabled=true;const x=await save(of(b.dataset.lyCheck),{checked:true});if(!x.ok){b.disabled=false;toast(songErr(x.data.error),'bad');return}toast('已標為已核對','good');loadSongs(routeSequence)}
+  else if(b.dataset.lyCheck){b.disabled=true;const x=await lySave(of(b.dataset.lyCheck),{checked:true});if(!x.ok){b.disabled=false;toast(songErr(x.data.error),'bad');return}toast('已標為已核對','good');loadSongs(routeSequence)}
   else if(b.dataset.lyEdit){const view=b.closest('.ly-view'),keep=[...view.childNodes];open(of(b.dataset.lyEdit),view,()=>{view.replaceChildren(...keep);b.focus()})}
   else if('lyAdd' in b.dataset){const place=b.closest('[data-ly-new]'),keep=[...place.childNodes];open(null,place,()=>{place.replaceChildren(...keep);b.focus()})}
  });
 }
 function sgEditForm(s){return `<details class="sg-edit sg-edit-song"><summary>修改歌曲資料</summary><form id="sg-edit" class="up-text" novalidate>
  <fieldset class="sg-set"><legend>歌名</legend>${sgTitleFields(s)}</fieldset>
- <fieldset class="sg-set"><legend>作者、出處及版權</legend><p class="att-help">這首歌的各份歌詞及詩歌簡報都會使用這些資料。</p>${sgCreditInputs('sg',s.credits)}
+ <fieldset class="sg-set"><legend>作者、出處及版權</legend><p class="att-help">這首歌的各份歌詞及詩歌簡報都會使用這些資料。${Object.keys(s.web).length?'未確認的資料要按「確認」才會填入；你也可以自行填寫來取代它。':''}</p>${sgCreditInputs('sg',s.credits,s.web)}
  <label class="check sg-check"><input type="checkbox" id="sg-guess" ${s.copyright_guess?'checked':''}><span class="checkmark" aria-hidden="true"></span><span>版權只是估計（不會印在詩歌簡報）</span></label></fieldset>
  <fieldset class="sg-set sg-tag-edit"><legend>標籤</legend><ul class="sg-tag-list" id="sg-tag-list" aria-live="polite"></ul>
  <div class="sg-tag-add"><label class="att-pick" for="sg-tag-new">新標籤<input id="sg-tag-new" list="sg-tag-hints" maxlength="12" autocomplete="off"></label><datalist id="sg-tag-hints">${[...new Set([...SONG_TAGS,...(sg.list?.tags||[]).map(t=>t.name)])].map(t=>`<option value="${esc(t)}">`).join('')}</datalist><button type="button" class="att-btn" id="sg-tag-add">加標籤</button></div>
