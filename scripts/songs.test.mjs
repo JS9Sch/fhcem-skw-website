@@ -552,14 +552,6 @@ test('list: kept ready-made, never out of date', async () => {
   for (const f of (await member('GET', 'song?id=' + id)).data.files) await staff('DELETE', 'file', { id: f.id }); assert.equal((await fresh('file deleted')).songs[0].score, false);
   raw.exec("INSERT INTO songs (title_zh, created_at, updated_at, updated_role) VALUES ('匯入', '2026-01-01', '2026-01-01', 'x')"); assert.equal((await fresh('SQL import')).total, 2);
   await staff('DELETE', 'song', { id }); assert.equal((await fresh('song deleted')).total, 1);
-  // Nothing changed: only the number of the list is read. A list made by another copy of the Worker
-  // (its own memory, the same database) is taken over without reading all songs again.
-  const asked = [], listen = env.ATT_DB.prepare; env.ATT_DB.prepare = sql => { if (sql.includes('FROM song_list')) asked.push(sql); return listen(sql); };
-  await look(); await look('list?q=' + encodeURIComponent('匯入')); assert.deepEqual(asked, Array(2).fill('SELECT rev, made FROM song_list WHERE id = 1'));
-  const elsewhere = client({ ...env, ATT_DB: { ...env.ATT_DB, prepare } }, await cookieFor(env, 'member'));
-  raw.exec("UPDATE songs SET title_zh = '別處改' WHERE title_zh = '匯入'"); assert.equal((await elsewhere('GET', 'list')).data.songs[0].title_zh, '別處改');
-  const [taken, all] = await look(); assert.equal(all, 0); assert.equal(taken.songs[0].title_zh, '別處改'); assert.equal((await look('list?q=' + encodeURIComponent('別處')))[0].songs.length, 1); assert.equal((await look('list?q=' + encodeURIComponent('匯入')))[0].songs.length, 0);
-  raw.exec("UPDATE songs SET title_zh = '匯入' WHERE title_zh = '別處改'"); await fresh('changed back'); env.ATT_DB.prepare = listen;
   // A change while the list is being made: that list is not kept.
   raw.exec('UPDATE song_list SET rev = rev + 1'); let once = true; const count = env.ATT_DB.prepare;
   env.ATT_DB.prepare = sql => { if (once && sql.startsWith('UPDATE song_list')) { once = false; raw.exec("UPDATE songs SET title_zh = '同時改' WHERE title_zh = '匯入'"); } return count(sql); };

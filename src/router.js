@@ -120,7 +120,7 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
  // Pages get the content from 內容管理, so a browser's old copy (If-None-Match) is not asked about.
  if(request.method==='GET'&&!/\.[a-z0-9]+$/i.test(path)){
   const headers=new Headers(request.headers);headers.delete('If-None-Match');headers.delete('If-Modified-Since');
-  const page=await withLive(await env.ASSETS.fetch(new Request(request.url,{headers})),env,undefined,path);
+  const page=await withLive(await env.ASSETS.fetch(new Request(request.url,{headers})),env);
   return path==='/login/'&&googleLoginOn(env)?new Response((await page.text()).replace('<!--google-login-->',loginButton),page):page;
  }
  return env.ASSETS.fetch(request);
