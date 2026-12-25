@@ -6,7 +6,7 @@ Cloudflare Workers + Pages website for 信望愛福音會筲箕灣堂 (Node.js >
 
 - `site/` — Static page templates, layouts, and structured data (`site/data/`). `npm run build` generates `public/**/index.html` and `src/member-index.txt`; commit generated outputs (`npm test` verifies they are up to date).
 - `public/` — Publicly accessible static pages, `assets/`, photos, and four public PDFs.
-- `src/` — Worker entrypoint (`worker.js`), router (`router.js`), auth/sessions (`auth.js`, `session-store.js`), fellowship attendance (`attendance*.js`, `unit-access.js`), song library (`songs*.js`, `drive.js`; nightly Drive backups in `songs-backup.js`, `attendance-backup.js` and `library-backup.js`, all on `nightly-copy.js`); the song list is kept ready-made in the D1 table `song_list`, and triggers in `migrations/0009_song_list.sql` mark it out of date, 講道／週刊／月訊 (`library*.js`, page code in `public/assets/library.js`; `early-morning.js` runs the 05:00 cron), site updates (`updates.js`), 內容管理 (`cms.js`, `cms-core.js`, `google-login.js`; permissions in `access.js`, 准許名單 in `people.js`), and member bundles (`member-app.txt`, `member-index.txt`, `edit-app.txt`, `edit-index.txt`, `news-index.txt`).
+- `src/` — Worker entrypoint (`worker.js`), router (`router.js`), auth/sessions (`auth.js`, `session-store.js`), fellowship attendance (`attendance*.js`, `unit-access.js`), song library (`songs*.js`, `drive.js`; nightly Drive backups in `songs-backup.js`, `attendance-backup.js` and `library-backup.js`, all on `nightly-copy.js`), 講道／週刊／月訊 (`library*.js`, page code in `public/assets/library.js`; `early-morning.js` runs the 05:00 cron), site updates (`updates.js`), 內容管理 (`cms.js`, `cms-core.js`, `google-login.js`; permissions in `access.js`, 准許名單 in `people.js`), and member bundles (`member-app.txt`, `member-index.txt`, `edit-app.txt`, `edit-index.txt`, `news-index.txt`).
 - `preview-address/` — Pages Service Binding wrapper to the Worker.
 - `scripts/` — Build checks, unit tests, public-safety check, and Playwright verification scripts.
 
@@ -21,6 +21,13 @@ npm run dev          # Local HTTPS preview at https://localhost:8787
 ```
 
 Playwright checks against `https://localhost:8787` (Python + Playwright + Chromium): `scripts/check-pages.py --members`, `check-auth.py`, `check-session-revocation.py`, `check-resources.py`, `check-doc-layout.py`, `check-ui-controls.py`, `check-walks.py`, `check-songs.py`, `check-library.py`, `check-slides.py`, `check-updates.py`, `check-cms.py`, `check-preview.py`.
+
+## Free-plan limits (the whole Cloudflare account, reset 00:00 UTC)
+
+- **Worker requests, 100,000 a day**; over it, even the public pages answer 429. `/assets/*` is sent without the Worker (`run_worker_first` in `wrangler.jsonc`, headers in `public/_headers`) and is free, so put static files there, and only files anyone may see.
+- **CPU, 10 ms a request.** Do not sort or build large lists on each visit.
+- **D1, 5,000,000 rows read a day.** A query counts every row it looks at. Three ready-made tables save most of it: `song_list`, `library_years` and `lyric_search`; triggers in `migrations/0009` and `0010` mark them out of date, so a new column shown in those lists needs a trigger too. New queries on `attendance`, `meetings`, `library_items` or `song_lyrics` need an index (check with `EXPLAIN QUERY PLAN`).
+- **Logins:** 30 a minute from one address, 8 wrong passwords (`LOGIN_BURST`, `LOGIN_LIMITER`).
 
 ## Hard Guardrails
 

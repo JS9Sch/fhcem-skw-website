@@ -14,7 +14,7 @@ import { restoreSongsSql } from './songs-restore.mjs';
 import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
 
-const MIGRATIONS = ['0001_attendance.sql', '0002_songs.sql', '0003_song_versions.sql', '0006_song_lyrics.sql', '0009_song_list.sql'].map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
+const MIGRATIONS = ['0001_attendance.sql', '0002_songs.sql', '0003_song_versions.sql', '0006_song_lyrics.sql', '0007_library.sql', '0009_song_list.sql', '0010_fewer_reads.sql'].map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 function d1() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON'); for (const m of MIGRATIONS) db.exec(m);
@@ -540,6 +540,7 @@ test('list: kept ready-made, never out of date', async () => {
   // After each change: read again once, then ready-made and the same.
   const fresh = async what => { const [a, n] = await look(), [b, m] = await look(); assert.equal(n, 1, what + ': read again'); assert.equal(m, 0, what + ': kept'); assert.deepEqual(b, a, what); return a; };
   assert.equal((await fresh('empty')).total, 0);
+  assert.deepEqual(Object.keys((await look())[0]).sort(), ['can', 'query', 'recent', 'songs', 'tags', 'total']);
   const id = (await staff('POST', 'song', { title_zh: '奇異恩典', title_en: '', tags: [] })).data.song.id; assert.equal((await fresh('new song')).songs[0].title_zh, '奇異恩典');
   await staff('PATCH', 'song', { id, title_zh: '奇異恩典頌', title_en: '', tags: ['其他'] }); assert.deepEqual((await fresh('edit')).tags, [{ name: '其他', count: 1 }]);
   await staff('POST', `upload?song=${id}&kind=score&key=G`, pdf('a')); assert.deepEqual((await fresh('upload')).songs[0].keys, ['G']);
@@ -559,6 +560,25 @@ test('list: kept ready-made, never out of date', async () => {
   raw.exec('UPDATE song_list SET rev = rev + 1'); const log = console.error; console.error = () => {};
   env.ATT_DB.prepare = sql => sql.startsWith('UPDATE song_list') ? { bind: () => ({ run: async () => { throw new Error('limit'); } }) } : prepare(sql);
   assert.equal((await member('GET', 'list')).data.total, 1); console.error = log;
+});
+
+test('歌詞 search: packed 100 songs to a row, made again only where something changed', async () => {
+  const env = environment(); await asStaff(env);
+  const staff = client(env, await cookieFor(env, 'staff')), raw = env.ATT_DB.raw, { batch } = env.ATT_DB;
+  let made = 0; env.ATT_DB.batch = async list => { if (list.length === 2) { const r = await batch(list); if (r[0].meta && !r[0].results) made += r[0].meta.changes; return r; } return batch(list); };
+  const find = async q => { made = 0; const r = await staff('GET', 'list?q=' + encodeURIComponent(q)); assert.equal(r.status, 200); return r.data.songs.sort((a, b) => a.id - b.id).map(s => s.id + (s.by_lyrics ? '*' : '')); };
+  // Songs 1–250: three rows. As imported by SQL, without the website.
+  for (let i = 1; i <= 250; i++) raw.prepare("INSERT INTO songs (title_zh, created_at, updated_at, updated_role) VALUES (?, '2026-01-01', '2026-01-01', 'x')").run('詩' + i);
+  for (const [id, text] of [[5, '主愛長存'], [150, '主愛不變\n第二行'], [250, '另一首']]) raw.prepare("INSERT INTO song_lyrics (song_id, label, body, search, created_at, updated_at, updated_role) VALUES (?, '中文', ?, ?, 'a', 'a', 'x')").run(id, text, lyricSearch(text));
+  assert.deepEqual(await find('主愛'), ['5*', '150*']); assert.equal(made, 3, 'every row the first time');
+  assert.deepEqual(await find('不變第二'), ['150*'], 'across lines, as before'); assert.equal(made, 0, 'kept');
+  const l = (await staff('POST', 'lyrics', { song: 7, label: '中文', body: '新的主愛' })).data.lyrics; assert.deepEqual(await find('主愛'), ['5*', '7*', '150*']); assert.equal(made, 1, 'one row');
+  await staff('PATCH', 'lyrics', { ...l, checked: true }); assert.deepEqual(await find('主愛'), ['5*', '7*', '150*']); assert.equal(made, 0, 'ticking 已核對 changes no words');
+  await staff('PATCH', 'lyrics', { ...l, version: 2, body: '改了' }); assert.deepEqual(await find('主愛'), ['5*', '150*']); assert.deepEqual(await find('改了'), ['7*']);
+  await staff('DELETE', 'lyrics', { id: l.id, version: 3 }); assert.deepEqual(await find('改了'), []);
+  raw.exec('UPDATE song_lyrics SET song_id = 151 WHERE song_id = 5'); assert.deepEqual(await find('主愛'), ['150*', '151*']); // both rows are made again
+  raw.exec('DELETE FROM song_lyrics WHERE song_id = 150'); assert.deepEqual(await find('主愛'), ['151*']);
+  await staff('DELETE', 'song', { id: 151 }); assert.deepEqual(await find('主愛'), [], 'a deleted song is not shown');
 });
 
 test('每晚備份: small steps, a copy only after changes, exact restore, problems shown', async () => {

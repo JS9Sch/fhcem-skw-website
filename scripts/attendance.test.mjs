@@ -41,7 +41,7 @@ async function environment() {
     PREVIEW_PASSWORD_HASH: createHash('sha256').update(MEMBER_PASSWORD).digest('hex'), PREVIEW_SESSION_SECRET: randomBytes(32).toString('hex'),
     ATTENDANCE_ADMIN_CODE_HASH: `${admin.salt}:${admin.hash}`, ATT_DB: d1(),
     SESSIONS: { idFromName: id => id, get: id => ({ create: async e => records.set(id, e), active: async e => records.get(id) === e, revoke: async () => records.delete(id) }) },
-    LOGIN_LIMITER: { limit: async () => ({ success: ++hits <= 50 }) },
+    LOGIN_LIMITER: { limit: async () => ({ success: true }) }, LOGIN_BURST: { limit: async () => ({ success: ++hits <= 50 }) },
     ASSETS: { fetch: async () => new Response('asset') },
   };
 }

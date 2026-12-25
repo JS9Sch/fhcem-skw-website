@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
 import {sessionCookie,authenticated,revokeSession,passwordMatches,configured,COOKIE} from '../src/auth.js';
 function environment() {
@@ -32,4 +33,20 @@ test('storage outage fails closed for issuance, validation and logout',async()=>
  await assert.rejects(revokeSession(request(cookie),unavailable),/Session storage unavailable/);
  await assert.rejects(revokeSession(request(cookie),{}),/Session storage unavailable/);
  await assert.rejects(sessionCookie({...e,SESSIONS:undefined}),/Session storage unavailable/);
+});
+test('login limits: many people on one address may log in; wrong passwords stop at 8 a minute, and then the right one waits too',async()=>{
+ const {respond}=await import('../src/router.js'),counter=max=>{const n=new Map();return {limit:async({key})=>{n.set(key,(n.get(key)||0)+1);return {success:n.get(key)<=max}}}};
+ const env={...environment(),LOGIN_LIMITER:counter(8),LOGIN_BURST:counter(30)};
+ const login=async(ip,password)=>(await respond(new Request('https://preview.example/api/login',{method:'POST',headers:{Origin:'https://preview.example','Content-Type':'application/json','CF-Connecting-IP':ip},body:JSON.stringify({password})}),env,{})).status,right='test-only-not-a-deployed-password';
+ for(let i=0;i<30;i++)assert.equal(await login('192.0.2.1',right),200);assert.equal(await login('192.0.2.1',right),429);
+ for(let i=0;i<8;i++)assert.equal(await login('192.0.2.2','wrong'+i),401);assert.equal(await login('192.0.2.2','wrong'),429);assert.equal(await login('192.0.2.2',right),429);
+ assert.equal(await login('192.0.2.3',right),200);
+ assert.equal((await respond(new Request('https://preview.example/api/login',{method:'POST',headers:{Origin:'https://preview.example'}}),{...env,LOGIN_BURST:undefined},{})).status,503);
+});
+test('/assets/* is sent without the Worker, with the safety headers from public/_headers',()=>{
+ const config=readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8'),headers=readFileSync(new URL('../public/_headers',import.meta.url),'utf8');
+ assert(config.includes('"run_worker_first": ["/*", "!/assets/*"]'));assert.match(headers,/^\/assets\/\*$/m);
+ for(const h of ['X-Content-Type-Options: nosniff','Referrer-Policy: no-referrer',"frame-ancestors 'none'"])assert(headers.includes(h));
+ // Only files anyone may see: nothing under /assets/ may need a login.
+ assert(!/\/members|\/api|\/files/.test(headers));
 });

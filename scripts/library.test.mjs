@@ -140,6 +140,19 @@ test('奉獻明細表: its own list, stored as a 月訊 with that name', async (
   assert.equal((await editor('DELETE', 'item', { id: i.id, version: 2 })).status, 200); assert.equal((await editor('GET', 'list?type=offering&deleted=1')).data.items.length, 1); assert.equal((await editor('GET', 'list?type=monthly&deleted=1')).data.items.length, 0);
   assert.equal((await member('POST', 'item', issue('offering', '2026-07', []))).status, 403); assert.equal((await member('GET', 'list?type=other')).status, 400);
 });
+test('年份: counted again only after a change, for each kind and for deleted entries', async () => {
+  const { env, editor } = await setup(), { prepare } = env.ATT_DB, raw = env.ATT_DB.raw; let counted = 0;
+  env.ATT_DB.prepare = sql => { if (sql.includes('GROUP BY 1, 2, 3')) counted++; return prepare(sql); };
+  const years = async (type, more = '') => { counted = 0; const r = await editor('GET', `list?type=${type}${more}`); assert.equal(r.status, 200); return r.data.years.map(y => `${y.year}:${y.n}`).join(' '); };
+  const add = (type, day, label = '') => raw.prepare("INSERT INTO library_items (type, day, label, created_at, updated_at, updated_by) VALUES (?, ?, ?, 'a', 'a', 'x')").run(type, day, label);
+  assert.equal(await years('weekly'), ''); assert.equal(counted, 1); assert.equal(await years('weekly'), ''); assert.equal(counted, 0);
+  add('weekly', '2025-12-28'); add('weekly', '2026-01-04'); add('weekly', '2026-01-11'); add('monthly', '2026-01-01'); add('monthly', '2026-01-01', '奉獻明細表'); add('monthly', '2025-01-01', '奉獻明細表');
+  assert.equal(await years('weekly'), '2026:2 2025:1'); assert.equal(counted, 1);
+  assert.equal(await years('monthly'), '2026:1'); assert.equal(await years('offering'), '2026:1 2025:1'); assert.equal(await years('sermon'), ''); assert.equal(counted, 0);
+  raw.exec("UPDATE library_items SET note = 'x', day = '2026-01-05' WHERE day = '2026-01-04'"); assert.equal(await years('weekly'), '2026:2 2025:1'); assert.equal(counted, 0, 'same year: nothing to count');
+  raw.exec("UPDATE library_items SET state = 'deleted' WHERE day = '2025-12-28'"); assert.equal(await years('weekly'), '2026:2'); assert.equal(counted, 1); assert.equal(await years('weekly', '&deleted=1'), '2025:1');
+  raw.exec("DELETE FROM library_items WHERE type = 'weekly'"); assert.equal(await years('weekly'), '');
+});
 test('錄音: parts, continuing after a break, Range playback, no opening by itself', async () => {
   const { env, member, editor, admin } = await setup(), bytes = mp3(PART * 2 + 12345), info = { slot: 'audio', name: '示範.mp3', size: bytes.length, modified: 5 };
   const one = (await editor('POST', 'upload', info)).data; assert.equal(one.part, PART);

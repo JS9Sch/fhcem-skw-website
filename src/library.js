@@ -37,6 +37,17 @@ function out(ctx, r) {
 const get = async (ctx, id, state = 'active') => (Number.isSafeInteger(id) && id > 0 && await ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE i.id = ? AND i.state = ?`).bind(id, state).first()) || stop(404, 'not_found');
 const issueAt = (ctx, type, f) => type === 'sermon' ? null : ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE i.type = ? AND i.day = ? AND i.label = ? AND i.state = 'active'`).bind(type, f.day, f.label).first();
 
+// The years of one kind, newest first, and how many each has. All of them are kept ready-made in
+// library_years; its triggers (migrations/0010_fewer_reads.sql) say when to count again.
+async function yearsOf(ctx, kind, state) {
+  const kept = await ctx.db.prepare('SELECT rev, made, body FROM library_years WHERE id = 1').first(); let all;
+  if (kept.made === kept.rev) all = JSON.parse(kept.body);
+  else {
+    all = (await ctx.db.prepare(`SELECT CASE WHEN type = 'monthly' AND label = '${OFFERING}' THEN 'offering' ELSE type END AS kind, state, substr(day, 1, 4) AS year, COUNT(*) AS n FROM library_items GROUP BY 1, 2, 3 ORDER BY 3 DESC`).all()).results;
+    await ctx.db.prepare('UPDATE library_years SET made = ?, body = ? WHERE id = 1 AND rev = ?').bind(kept.rev, JSON.stringify(all), kept.rev).run().catch(e => console.error('library_years: not kept', e?.message));
+  }
+  return all.filter(y => y.kind === kind && y.state === state).map(({ year, n }) => ({ year, n }));
+}
 async function list(ctx) {
   const p = ctx.url.searchParams, kind = p.get('type'), type = stored(kind);
   if (!Object.hasOwn(TYPES, type || '')) stop(400, 'invalid_type');
@@ -44,7 +55,7 @@ async function list(ctx) {
   const deleted = p.get('deleted') === '1', mine = ctx.can.types.includes(type);
   if (deleted) mustEdit(ctx, type);
   const state = deleted ? 'deleted' : 'active', where = ['i.type = ?', 'i.state = ?', part], args = [type, state];
-  const years = (await ctx.db.prepare(`SELECT substr(day, 1, 4) AS year, COUNT(*) AS n FROM library_items WHERE type = ? AND state = ? AND ${part} GROUP BY 1 ORDER BY 1 DESC`).bind(type, state).all()).results;
+  const years = await yearsOf(ctx, kind, state);
   const words = (p.get('q') || '').normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5).map(w => w.slice(0, 40));
   let year = null;
   if (words.length) for (const w of words) { where.push("instr(lower(i.day || ' ' || i.title || ' ' || i.speaker || ' ' || i.passage || ' ' || i.points || ' ' || i.category || ' ' || i.label), ?) > 0"); args.push(w); }

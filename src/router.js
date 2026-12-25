@@ -17,10 +17,15 @@ const LINK_PATHS = ['/members/attendance/', '/members/app.js'];
 function json(data, status=200, headers={}) {
  return new Response(JSON.stringify(data), {status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}});
 }
+// Everyone on the church Wi-Fi has the same address, so 30 people a minute may log in from one
+// address (LOGIN_BURST). Wrong passwords stay at 8 a minute (LOGIN_LIMITER); after that the address
+// waits a minute, even with the right password, so that guessing does not get faster.
+const waiting=new Map();
+const tooMany=()=>json({error:'rate_limited'},429,{'Retry-After':'60'});
 async function login(request, env) {
- if (!configured(env) || !env.LOGIN_LIMITER || !env.SESSIONS) return json({error:'unavailable'},503);
- const {success}=await env.LOGIN_LIMITER.limit({key:request.headers.get('CF-Connecting-IP')||'local'});
- if (!success) return json({error:'rate_limited'},429,{'Retry-After':'60'});
+ if (!configured(env) || !env.LOGIN_LIMITER || !env.LOGIN_BURST || !env.SESSIONS) return json({error:'unavailable'},503);
+ const key=request.headers.get('CF-Connecting-IP')||'local';
+ if ((waiting.get(key)||0)>Date.now()||!(await env.LOGIN_BURST.limit({key})).success) return tooMany();
  if (!(request.headers.get('Content-Type')||'').startsWith('application/json')) return json({error:'content_type'},415);
  const reader=request.body?.getReader();if(!reader)return json({error:'invalid_request'},400);
  const chunks=[];let size=0;
@@ -29,7 +34,12 @@ async function login(request, env) {
  let body;try{body=JSON.parse(new TextDecoder().decode(bytes))}catch{return json({error:'invalid_request'},400)}
  // One box: the member password (cheap SHA-256) first, then the 同工 / admin password.
  const who=await passwordMatches(body?.password,env)?{role:'member',version:0}:await identify(body?.password,env);
- if (!who) return json({error:'invalid_password'},401);
+ if (!who) {
+  if ((await env.LOGIN_LIMITER.limit({key})).success) return json({error:'invalid_password'},401);
+  if (waiting.size>500) waiting.clear();
+  waiting.set(key,Date.now()+60000);
+  return tooMany();
+ }
  return json({authenticated:true,role:who.role},200,{'Set-Cookie':await sessionCookie(env,Date.now(),who)});
 }
 // The church's own address. fhcem-skw.org (no www) and the old Wix page addresses

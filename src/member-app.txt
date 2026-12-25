@@ -124,6 +124,9 @@ function attBanner(){
  $('#att-retry').addEventListener('click',()=>attFlush(true));
  attStatusLine();
 }
+// After each failure the page waits longer before it tries by itself again (40 seconds to 5 minutes),
+// so phones left open do not use up the day's requests while the website cannot save.
+let attWait=0,attNext=0;
 async function attFlush(manual=false){
  if(att.flushing)return;const q=attQueue();if(!q.length){attBanner();return}
  att.flushing=true;let sent=0,stopped=false;
@@ -138,12 +141,13 @@ async function attFlush(manual=false){
    attSetQueue(attQueue().filter(x=>x.key!==item.key));attSetState(item.key,'failed',attErr(data.error));toast('一項未送出的點名未能儲存：'+attErr(data.error),'bad');
   }finally{attBusy.delete(item.key);if(attLatest.has(item.key))attPump(item.key)}
  }}finally{att.flushing=false}
+ if(stopped){attWait=Math.min(300000,(attWait||20000)*2);attNext=Date.now()+attWait}else attWait=attNext=0;
  attBanner();
  if(sent)toast(attQueue().length?`已送出 ${sent} 項點名`:'未送出的點名已全部送出','good');
  else if(manual&&stopped)toast(navigator.onLine?'仍未能送出，稍後會再試。':'網絡未連接，恢復網絡後會自動送出。');
 }
 window.addEventListener('online',()=>attFlush());
-setInterval(()=>{if(navigator.onLine&&attQueue().length)attFlush()},20000);
+setInterval(()=>{if(navigator.onLine&&Date.now()>=attNext&&attQueue().length)attFlush()},20000);
 window.addEventListener('beforeunload',e=>{if(attLatest.size||attBusy.size){e.preventDefault();e.returnValue=''}});
 
 // ----- page -----

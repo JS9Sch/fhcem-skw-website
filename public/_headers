@@ -1,0 +1,11 @@
+# /assets/* is sent without running the Worker (run_worker_first in wrangler.jsonc), so that styles,
+# scripts and pictures do not use up the 100,000 Worker requests a day. The same safety headers as
+# src/router.js gives everything else:
+/assets/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
+# Test addresses stay out of search engines.
+https://:worker.:account.workers.dev/assets/*
+  X-Robots-Tag: noindex, nofollow, noarchive

@@ -64,8 +64,9 @@ const meetingOut = m => m && { id: m.id, kind: m.kind, state: m.state, scheduled
 // group cookie; the token itself never appears in a URL path, a log line or a Referer.
 async function openLink(ctx) {
   const { env, request, body } = ctx;
-  if (!env.LOGIN_LIMITER || !signingReady(env)) fail(503, 'unavailable');
-  const { success } = await env.LOGIN_LIMITER.limit({ key: 'link:' + (request.headers.get('CF-Connecting-IP') || 'local') });
+  if (!env.LOGIN_BURST || !signingReady(env)) fail(503, 'unavailable');
+  // A link cannot be guessed (random token), and several fellowships may open theirs on the church Wi-Fi at once.
+  const { success } = await env.LOGIN_BURST.limit({ key: 'link:' + (request.headers.get('CF-Connecting-IP') || 'local') });
   if (!success) return [{ error: 'rate_limited' }, 429, { 'Retry-After': '60' }];
   if (!validLinkToken(body.token)) return [{ error: 'invalid_link' }, 401];
   const g = await db(env).prepare("SELECT * FROM groups WHERE link_hash = ? AND active = 1 AND kind = 'fellowship'").bind(await linkHash(body.token)).first();
@@ -241,9 +242,8 @@ async function history(ctx) {
 async function listMembers(ctx) {
   const g = await allowedGroup(ctx, ctx.url.searchParams.get('group'), 'fellowship');
   // marks = how many roll-call records the person has; the page shows it before deleting.
-  const rows = (await db(ctx.env).prepare(`SELECT m.id, m.display_name AS name, m.status, COALESCE(a.n, 0) AS marks FROM members m
-    LEFT JOIN (SELECT member_id, COUNT(*) AS n FROM attendance WHERE meeting_id IN (SELECT id FROM meetings WHERE group_id = ?1) GROUP BY member_id) a ON a.member_id = m.id
-    WHERE m.group_id = ?1 ORDER BY m.id`).bind(g.id).all()).results;
+  const rows = (await db(ctx.env).prepare(`SELECT m.id, m.display_name AS name, m.status, (SELECT COUNT(*) FROM attendance a WHERE a.member_id = m.id) AS marks
+    FROM members m WHERE m.group_id = ? ORDER BY m.id`).bind(g.id).all()).results;
   return [{ group: publicGroup(g, false), members: rows }];
 }
 async function nameTaken(env, groupId, name, exceptId = 0) {
@@ -296,7 +296,7 @@ async function reportData(ctx) {
   if (!validMonth(month)) fail(400, 'invalid_month');
   const groups = (await activeGroups(ctx.env)).filter(g => covers(ctx.role, g.id));
   const start = `${month}-01`, end = `${month}-31`;
-  const meetings = (await db(ctx.env).prepare(`${MEETING_TOTALS} WHERE m.kind = 'regular' AND (m.actual_date BETWEEN ?1 AND ?2 OR m.scheduled_date BETWEEN ?1 AND ?2)`).bind(start, end).all()).results;
+  const meetings = (await db(ctx.env).prepare(`${MEETING_TOTALS} WHERE m.kind = 'regular' AND (m.actual_date BETWEEN ?1 AND ?2 OR m.scheduled_date BETWEEN ?1 AND ?2) ORDER BY m.id`).bind(start, end).all()).results;
   return { month, title: monthTitle(month), rows: monthTable(groups, meetings, month, hkToday(ctx.now)) };
 }
 async function report(ctx) { return [await reportData(ctx)]; }

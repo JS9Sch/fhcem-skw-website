@@ -6,7 +6,7 @@ import { roleName } from './unit-access.js';
 import { can, LIBRARY } from './access.js';
 import { songsBackup, backupStatus } from './songs-backup.js';
 import { openDrive, driveMode, storedConnection, saveConnection, refreshToken, accessGrant, consentUrl, exchangeCode, DriveError, FOLDER_MIME } from './drive.js';
-import { cleanTitle, cleanKey, cleanVersion, cleanTags, parseTags, folderName, sortSongs, searchSongs, searchForm, KINDS, ROOT_PATH, OLD_FOLDER, ORIGINALS_FOLDER, DELETED_FOLDER, fileName, oldName, deletedName, downloadName, disposition, MAX_UPLOAD, MAX_PHOTOS, isPdf, imageType, hasChinese, cleanLyrics, cleanText, MAX_LABEL, parseLyrics, lyricSearch, lyricForm, cleanSequence, cleanCredits } from './songs-core.js';
+import { cleanTitle, cleanKey, cleanVersion, cleanTags, parseTags, folderName, sortSongs, searchWords, findPlaces, searchForm, KINDS, ROOT_PATH, OLD_FOLDER, ORIGINALS_FOLDER, DELETED_FOLDER, fileName, oldName, deletedName, downloadName, disposition, MAX_UPLOAD, MAX_PHOTOS, isPdf, imageType, hasChinese, cleanLyrics, cleanText, MAX_LABEL, parseLyrics, lyricSearch, lyricForm, cleanSequence, cleanCredits } from './songs-core.js';
 
 // ---- the one place that decides who may do what (trial period, decisions Q13) ----
 // Any signed-in 會友 may look and download; 同工 and 管理員 may upload, edit and delete;
@@ -24,7 +24,8 @@ export function songAccess(session) {
 
 class Fail extends Error { constructor(status, code, extra) { super(code); this.status = status; this.code = code; this.extra = extra; } }
 const fail = (status, code, extra) => { throw new Fail(status, code, extra); };
-const reply = (request, data, status = 200, headers = {}) => new Response(request.method === 'HEAD' ? null : JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
+// data: an object, or JSON text that is ready to send.
+const reply = (request, data, status = 200, headers = {}) => new Response(request.method === 'HEAD' ? null : typeof data === 'string' ? data : JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
 const iso = now => new Date(now).toISOString();
 const db = env => env.ATT_DB;
 
@@ -56,43 +57,61 @@ const title = s => s.title_zh || s.title_en;
 const songOut = s => ({ id: s.id, title_zh: s.title_zh, title_en: s.title_en, copyright: s.copyright, copyright_guess: !!s.copyright_guess, note: s.note, tags: parseTags(s.tags), created_at: s.created_at, updated_at: s.updated_at, updated_role: s.updated_role });
 const fileOut = f => ({ id: f.id, kind: f.kind, kind_name: KINDS[f.kind], key: f.song_key, version: f.version, size: f.size, photos: f.photos, state: f.state, created_at: f.created_at, created_role: f.created_role, changed_at: f.changed_at, changed_role: f.changed_role });
 
-// Every song as the list shows it. Kept ready-made in song_list (migrations/0009_song_list.sql), so
-// most visits read one row. After changing what a song looks like here, raise LIST_FORMAT; after
-// using another column, add it to the triggers too.
-const LIST_FORMAT = 1;
-async function allSongs(env) {
-  const kept = await db(env).prepare('SELECT rev, made, body FROM song_list WHERE id = 1').first(), made = `${LIST_FORMAT}:${kept.rev}`;
-  if (kept.made === made) return JSON.parse(kept.body);
+// What the page shows before a search, as JSON text: the songs in order, 最近加入 and the tags. Kept
+// ready-made in song_list (migrations/0009_song_list.sql), so most visits read one row and send
+// the text on as it is: Workers Free allows 10 ms of CPU, and sorting by strokes alone can take
+// that. For a search, every song is on a line of its own, in the same order as its words in `find`
+// ([titles, tags, id]), so that only the songs found are parsed.
+// After changing what is kept, raise LIST_FORMAT; after using another column, add it to the triggers too.
+const LIST_FORMAT = 2;
+async function keptList(env) {
+  const kept = await db(env).prepare('SELECT rev, made, body, find FROM song_list WHERE id = 1').first(), made = `${LIST_FORMAT}:${kept.rev}`;
+  if (kept.made === made) return kept;
   const rows = (await db(env).prepare(`SELECT s.id, s.title_zh, s.title_en, s.tags, s.created_at,
       (SELECT json_group_array(json_object('kind', f.kind, 'key', f.song_key, 'version', f.version, 'at', f.created_at)) FROM (SELECT * FROM song_files WHERE song_id = s.id AND state = 'current' ORDER BY kind, song_key, version) f) AS files,
       EXISTS (SELECT 1 FROM song_lyrics l WHERE l.song_id = s.id AND l.state = 'active') AS lyrics
     FROM songs s WHERE s.state = 'active'`).all()).results;
-  const all = rows.map(r => {
+  const songs = sortSongs(rows.map(r => {
     const files = JSON.parse(r.files || '[]');
     return { id: r.id, title_zh: r.title_zh, title_en: r.title_en, tags: parseTags(r.tags), keys: [...new Set(files.filter(f => f.kind === 'score').map(f => f.key).filter(Boolean))],
       versions: [...new Set(files.map(f => f.version).filter(Boolean))], score: files.some(f => f.kind === 'score'), drum: files.some(f => f.kind === 'drum'), lyrics: !!r.lyrics, added: files.reduce((a, f) => f.at > a ? f.at : a, '') || r.created_at };
-  });
-  // Not kept if something changed while it was being made. The list is right even when this fails.
-  await db(env).prepare('UPDATE song_list SET made = ?, body = ? WHERE id = 1 AND rev = ?').bind(made, JSON.stringify(all), kept.rev).run().catch(e => console.error('song_list: not kept', e?.message));
-  return all;
-}
-async function listSongs(ctx) {
-  const all = await allSongs(ctx.env), q = ctx.url.searchParams.get('q') || '';
-  const recent = [...all].sort((a, b) => (b.added > a.added ? 1 : b.added < a.added ? -1 : b.id - a.id)).slice(0, 20);
+  }));
+  const recent = [...songs].sort((a, b) => (b.added > a.added ? 1 : b.added < a.added ? -1 : b.id - a.id)).slice(0, 20);
   // Every tag in use with its count; the page filters by tag itself (it already has all songs).
   const tags = new Map();
-  for (const s of all) for (const t of s.tags) tags.set(t, (tags.get(t) || 0) + 1);
-  // Title matches first, then songs whose 歌詞 contain the words (two characters or more).
-  let songs = q ? searchSongs(all, q) : sortSongs(all);
-  const words = lyricForm(q);
-  if (words.length >= 2) {
-    const have = new Set(songs.map(s => s.id));
-    const hits = (await db(ctx.env).prepare("SELECT DISTINCT song_id FROM song_lyrics WHERE state = 'active' AND instr(search, ?) > 0").bind(words.slice(0, 60)).all()).results.map(r => r.song_id);
-    songs = [...songs, ...sortSongs(all.filter(s => hits.includes(s.id) && !have.has(s.id))).map(s => ({ ...s, by_lyrics: true }))];
+  for (const s of songs) for (const t of s.tags) tags.set(t, (tags.get(t) || 0) + 1);
+  const about = { total: songs.length, recent, tags: [...tags].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-HK')) };
+  const body = JSON.stringify(about).slice(0, -1) + ',"songs":[\n' + songs.map(s => JSON.stringify(s)).join(',\n') + '\n]}', find = JSON.stringify(songs.map(s => [...searchWords(s), s.id]));
+  // Not kept if something changed while it was being made. The list is right even when this fails.
+  await db(env).prepare('UPDATE song_list SET made = ?, body = ?, find = ? WHERE id = 1 AND rev = ?').bind(made, body, find, kept.rev).run().catch(e => console.error('song_list: not kept', e?.message));
+  return { body, find };
+}
+// Songs whose 歌詞 contain the words. lyric_search has the words of 100 songs in one row; a row
+// marked stale by the triggers (migrations/0010_fewer_reads.sql) is made again first.
+async function songsWithWords(env, words) {
+  const find = db(env).prepare('SELECT stale, body FROM lyric_search WHERE stale = 1 OR instr(body, ?) > 0').bind(words), ids = new Set();
+  let rows = (await find.all()).results;
+  if (rows.some(r => r.stale)) rows = (await db(env).batch([db(env).prepare(`UPDATE lyric_search SET stale = 0, body = COALESCE((SELECT group_concat(song_id || char(9) || search, char(10))
+    FROM song_lyrics WHERE state = 'active' AND song_id BETWEEN part * 100 AND part * 100 + 99), '') WHERE stale = 1`), find]))[1].results;
+  // From one hit to the next: the number at the start of its line, then on to the line below.
+  for (const { body } of rows) for (let at = body.indexOf(words); at >= 0; at = body.indexOf(words, at)) {
+    ids.add(parseInt(body.slice(body.lastIndexOf('\n', at) + 1, at), 10));
+    if ((at = body.indexOf('\n', at)) < 0) break;
   }
-  return [{ can: { edit: ctx.access.edit, admin: ctx.access.admin }, total: all.length, query: q, songs, recent,
-    ...(ctx.access.admin && !q ? { backup_problem: await backupProblem(ctx) } : {}),
-    tags: [...tags].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-HK')) }];
+  return ids;
+}
+async function listSongs(ctx) {
+  const { body, find } = await keptList(ctx.env), q = ctx.url.searchParams.get('q') || '';
+  const head = { can: { edit: ctx.access.edit, admin: ctx.access.admin }, query: q, ...(ctx.access.admin && !q ? { backup_problem: await backupProblem(ctx) } : {}) };
+  if (!searchForm(q)) return [JSON.stringify(head).slice(0, -1) + ',' + body.slice(1)];
+  // Title matches first, then songs whose 歌詞 contain the words (two characters or more).
+  const lines = body.split('\n'), song = i => JSON.parse(lines[i + 1].replace(/,$/, '')), all = JSON.parse(find);
+  const places = findPlaces(all, q), songs = places.map(song), words = lyricForm(q);
+  if (words.length >= 2) {
+    const have = new Set(places), hits = await songsWithWords(ctx.env, words.slice(0, 60));
+    all.forEach(([, , id], i) => { if (hits.has(id) && !have.has(i)) songs.push({ ...song(i), by_lyrics: true }); });
+  }
+  return [{ ...head, ...JSON.parse(lines[0] + ']}'), songs }];
 }
 async function getSong(ctx) {
   const s = await songRow(ctx.env, ctx.url.searchParams.get('id'));

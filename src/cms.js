@@ -258,8 +258,10 @@ async function order(ctx, b) {
 // The newest 講道, 週刊 and 月訊, for those who upload them (the screens are in 講道及資源).
 async function newest(ctx) {
   const mine = LIBRARY.filter(k => may(ctx.session, k)); if (!mine.length) return null;
-  const { results } = await ctx.env.ATT_DB.prepare("SELECT type, MAX(day) AS day FROM library_items WHERE state = 'active' AND label <> ? GROUP BY type").bind(OFFERING).all();
-  return mine.map(type => ({ type, day: results.find(r => r.type === type)?.day || '' }));
+  // One index look-up each, instead of reading every entry.
+  const newestOf = type => `(SELECT day FROM library_items WHERE type = '${type}' AND state = 'active' AND label <> ?1 ORDER BY day DESC LIMIT 1) AS ${type}`;
+  const days = await ctx.env.ATT_DB.prepare('SELECT ' + mine.map(newestOf).join(', ')).bind(OFFERING).first();
+  return mine.map(type => ({ type, day: days[type] || '' }));
 }
 const seesHome = ctx => ctx.can.types.some(t => t === 'notice' || t === 'event');
 const homeNow = (ctx, rows, list) => homeCards(rows, list, hkNow(ctx.now)).map(r => ({ id: r.id, type: r.type, name: nameOf(r.type, r.data) }));

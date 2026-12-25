@@ -32,14 +32,26 @@
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": true
+    // Everything but /assets/* runs the Worker. Those files are public and get their headers from
+    // public/_headers; they are free, while Worker requests are limited to 100,000 a day.
+    "run_worker_first": ["/*", "!/assets/*"]
   },
   "ratelimits": [
     {
+      // Wrong passwords from one address.
       "name": "LOGIN_LIMITER",
       "namespace_id": "261027",
       "simple": {
         "limit": 8,
+        "period": 60
+      }
+    },
+    {
+      // All logins and roll-call links from one address (the church Wi-Fi is one address).
+      "name": "LOGIN_BURST",
+      "namespace_id": "261225",
+      "simple": {
+        "limit": 30,
         "period": 60
       }
     }

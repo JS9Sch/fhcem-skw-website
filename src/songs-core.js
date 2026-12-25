@@ -36,20 +36,25 @@ export const sortSongs = list => [...list].sort(compareSongs);
 export function searchSongs(list, query) {
   const q = searchForm(query);
   if (!q) return sortSongs(list);
-  const rank = song => {
-    let best = 9;
-    for (const t of [song.title_zh, song.title_en]) {
-      const f = searchForm(t);
-      if (!f) continue;
-      if (f === q) best = Math.min(best, 0);
-      else if (f.startsWith(q)) best = Math.min(best, 1);
-      else if (f.includes(q)) best = Math.min(best, 2);
-    }
-    // A tag that matches (「其他」, 「只有鼓譜」) puts the song after every title match.
-    if (best === 9 && (song.tags || []).some(t => searchForm(t).includes(q))) best = 3;
-    return best;
-  };
-  return list.map(s => [rank(s), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0] || compareSongs(a[1], b[1])).map(([, s]) => s);
+  return list.map(s => [rank(searchWords(s), q), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0] || compareSongs(a[1], b[1])).map(([, s]) => s);
+}
+// What a search looks at in a song: its titles and its tags. The song list keeps them ready-made.
+export const searchWords = song => [[song.title_zh, song.title_en].map(searchForm).filter(Boolean), (song.tags || []).map(searchForm)];
+function rank([titles, tags], q) {
+  let best = 9;
+  for (const f of titles) {
+    if (f === q) best = Math.min(best, 0);
+    else if (f.startsWith(q)) best = Math.min(best, 1);
+    else if (f.includes(q)) best = Math.min(best, 2);
+  }
+  // A tag that matches (「其他」, 「只有鼓譜」) puts the song after every title match.
+  return best === 9 && tags.some(t => t.includes(q)) ? 3 : best;
+}
+// The same search on the ready-made words of a list already in order: the places of the songs found.
+export function findPlaces(words, query) {
+  const q = searchForm(query), found = [];
+  words.forEach((w, i) => { const r = rank(w, q); if (r < 9) found.push([r, i]); });
+  return found.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, i]) => i);
 }
 
 // 調: one of the 12 major keys written the usual way (B♭, F♯…), optional minor "m"; '' = none.
