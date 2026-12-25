@@ -14,7 +14,7 @@ import { restoreSongsSql } from './songs-restore.mjs';
 import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
 
-const MIGRATIONS = ['0001_attendance.sql', '0002_songs.sql', '0003_song_versions.sql', '0006_song_lyrics.sql'].map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
+const MIGRATIONS = ['0001_attendance.sql', '0002_songs.sql', '0003_song_versions.sql', '0006_song_lyrics.sql', '0009_song_list.sql'].map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 function d1() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON'); for (const m of MIGRATIONS) db.exec(m);
@@ -531,6 +531,36 @@ test('歌詞: 同工 add, edit and delete; 會友 only read; every wording is ke
   assert.equal(JSON.parse(env.ATT_DB.raw.prepare('SELECT data FROM song_lyric_versions WHERE lyric_id = ? AND version = 1').get(l.id).data).body, WORDS);
 });
 
+test('list: kept ready-made, never out of date', async () => {
+  const env = environment(); await asStaff(env);
+  const staff = client(env, await cookieFor(env, 'staff')), member = client(env, await cookieFor(env, 'member')), { prepare } = env.ATT_DB, raw = env.ATT_DB.raw;
+  let reads = 0; env.ATT_DB.prepare = sql => { if (sql.includes('FROM songs s')) reads++; return prepare(sql); };
+  // What the list says, and how many times all songs were read for it.
+  const look = async (path = 'list') => { reads = 0; const r = await member('GET', path); assert.equal(r.status, 200); return [r.data, reads]; };
+  // After each change: read again once, then ready-made and the same.
+  const fresh = async what => { const [a, n] = await look(), [b, m] = await look(); assert.equal(n, 1, what + ': read again'); assert.equal(m, 0, what + ': kept'); assert.deepEqual(b, a, what); return a; };
+  assert.equal((await fresh('empty')).total, 0);
+  const id = (await staff('POST', 'song', { title_zh: '奇異恩典', title_en: '', tags: [] })).data.song.id; assert.equal((await fresh('new song')).songs[0].title_zh, '奇異恩典');
+  await staff('PATCH', 'song', { id, title_zh: '奇異恩典頌', title_en: '', tags: ['其他'] }); assert.deepEqual((await fresh('edit')).tags, [{ name: '其他', count: 1 }]);
+  await staff('POST', `upload?song=${id}&kind=score&key=G`, pdf('a')); assert.deepEqual((await fresh('upload')).songs[0].keys, ['G']);
+  await staff('POST', `upload?song=${id}&kind=score&key=C`, pdf('c')); assert.deepEqual((await fresh('second key')).songs[0].keys, ['C', 'G'], 'by key, not by upload');
+  const l = (await staff('POST', 'lyrics', { song: id, label: '中文', body: '第一行' })).data.lyrics; assert.equal((await fresh('歌詞')).songs[0].lyrics, true);
+  // Correcting the words does not change the list; searching uses the kept list and finds the new words.
+  await staff('PATCH', 'lyrics', { ...l, body: '新的字句', checked: true }); const [found, n] = await look('list?q=' + encodeURIComponent('新的字句')); assert.equal(n, 0); assert.equal(found.songs[0].by_lyrics, true);
+  await staff('DELETE', 'lyrics', { id: l.id, version: 2 }); assert.equal((await fresh('歌詞 deleted')).songs[0].lyrics, false);
+  for (const f of (await member('GET', 'song?id=' + id)).data.files) await staff('DELETE', 'file', { id: f.id }); assert.equal((await fresh('file deleted')).songs[0].score, false);
+  raw.exec("INSERT INTO songs (title_zh, created_at, updated_at, updated_role) VALUES ('匯入', '2026-01-01', '2026-01-01', 'x')"); assert.equal((await fresh('SQL import')).total, 2);
+  await staff('DELETE', 'song', { id }); assert.equal((await fresh('song deleted')).total, 1);
+  // A change while the list is being made: that list is not kept.
+  raw.exec('UPDATE song_list SET rev = rev + 1'); let once = true; const count = env.ATT_DB.prepare;
+  env.ATT_DB.prepare = sql => { if (once && sql.startsWith('UPDATE song_list')) { once = false; raw.exec("UPDATE songs SET title_zh = '同時改' WHERE title_zh = '匯入'"); } return count(sql); };
+  await look(); assert.equal((await fresh('change meanwhile')).songs[0].title_zh, '同時改');
+  // The list is still shown when it cannot be kept.
+  raw.exec('UPDATE song_list SET rev = rev + 1'); const log = console.error; console.error = () => {};
+  env.ATT_DB.prepare = sql => sql.startsWith('UPDATE song_list') ? { bind: () => ({ run: async () => { throw new Error('limit'); } }) } : prepare(sql);
+  assert.equal((await member('GET', 'list')).data.total, 1); console.error = log;
+});
+
 test('每晚備份: small steps, a copy only after changes, exact restore, problems shown', async () => {
   const env = environment(); await asStaff(env);
   const staff = client(env, await cookieFor(env, 'staff')), admin = client(env, await cookieFor(env, 'admin')), member = client(env, await cookieFor(env, 'member'));
@@ -546,10 +576,14 @@ test('每晚備份: small steps, a copy only after changes, exact restore, probl
   assert.equal((await night(0)).saved, true); assert.deepEqual((await folders()).map(f => f.name), ['2026-11-06 2215']);
   assert.equal((await step(0)).saved, false); assert.equal((await night(1)).saved, false); assert.equal((await folders()).length, 1);
   await staff('PATCH', 'lyrics', { ...l, checked: true, body: l.body + '\n新一行' }); assert.equal((await night(2)).saved, true);
-  // An edit in the middle: the half copy goes to the bin and a new one starts.
+  // An edit in the middle: seen before finishing, the copy goes to the bin and a new one starts.
   const old = (await staff('GET', 'song?id=' + song)).data.old[0]; await staff('POST', 'restore', { id: old.id }); await step(3); await step(3); await step(3);
-  await staff('PATCH', 'song', { id: song, title_zh: '奇異恩典', title_en: '', tags: [] }); assert.deepEqual(await step(3), { done: false, step: 0, steps: 6 });
-  assert.equal((await night(3)).saved, true); assert.equal((await folders()).length, 3); assert.ok((await folders()).every(f => !f.name.includes('未完成')));
+  await staff('PATCH', 'song', { id: song, title_zh: '奇異恩典', title_en: '', tags: [] });
+  for (let i = 3; i <= 6; i++) assert.deepEqual(await step(3), { done: false, step: i, steps: 6 });
+  assert.deepEqual(await step(3), { done: false, step: 0, steps: 6 });
+  // Looking for changes reads every row, so a whole copy does it twice: to start (above) and to finish.
+  const { prepare } = env.ATT_DB; let looks = 0; env.ATT_DB.prepare = sql => { if (sql.includes('AS signature')) looks++; return prepare(sql); };
+  assert.equal((await night(3)).saved, true); env.ATT_DB.prepare = prepare; assert.equal(looks, 1); assert.equal((await folders()).length, 3); assert.ok((await folders()).every(f => !f.name.includes('未完成')));
   const [manifest, texts] = await load((await folders()).at(-1)), other = environment();
   other.ATT_DB.raw.exec("INSERT INTO songs (id, title_zh, created_at, updated_at, updated_role) VALUES (7777, '舊', '', '', '')"); other.ATT_DB.raw.exec(restoreSongsSql(manifest, [...texts, texts[0]])); // a piece uploaded twice
   for (const t of Object.keys(TABLES)) {

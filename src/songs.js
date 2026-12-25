@@ -56,18 +56,28 @@ const title = s => s.title_zh || s.title_en;
 const songOut = s => ({ id: s.id, title_zh: s.title_zh, title_en: s.title_en, copyright: s.copyright, copyright_guess: !!s.copyright_guess, note: s.note, tags: parseTags(s.tags), created_at: s.created_at, updated_at: s.updated_at, updated_role: s.updated_role });
 const fileOut = f => ({ id: f.id, kind: f.kind, kind_name: KINDS[f.kind], key: f.song_key, version: f.version, size: f.size, photos: f.photos, state: f.state, created_at: f.created_at, created_role: f.created_role, changed_at: f.changed_at, changed_role: f.changed_role });
 
-async function listSongs(ctx) {
-  const rows = (await db(ctx.env).prepare(`SELECT s.id, s.title_zh, s.title_en, s.tags, s.created_at,
-      (SELECT json_group_array(json_object('kind', f.kind, 'key', f.song_key, 'version', f.version)) FROM song_files f WHERE f.song_id = s.id AND f.state = 'current') AS files,
-      (SELECT max(f.created_at) FROM song_files f WHERE f.song_id = s.id AND f.state = 'current') AS added,
+// Every song as the list shows it. Kept ready-made in song_list (migrations/0009_song_list.sql), so
+// most visits read one row. After changing what a song looks like here, raise LIST_FORMAT; after
+// using another column, add it to the triggers too.
+const LIST_FORMAT = 1;
+async function allSongs(env) {
+  const kept = await db(env).prepare('SELECT rev, made, body FROM song_list WHERE id = 1').first(), made = `${LIST_FORMAT}:${kept.rev}`;
+  if (kept.made === made) return JSON.parse(kept.body);
+  const rows = (await db(env).prepare(`SELECT s.id, s.title_zh, s.title_en, s.tags, s.created_at,
+      (SELECT json_group_array(json_object('kind', f.kind, 'key', f.song_key, 'version', f.version, 'at', f.created_at)) FROM (SELECT * FROM song_files WHERE song_id = s.id AND state = 'current' ORDER BY kind, song_key, version) f) AS files,
       EXISTS (SELECT 1 FROM song_lyrics l WHERE l.song_id = s.id AND l.state = 'active') AS lyrics
     FROM songs s WHERE s.state = 'active'`).all()).results;
-  const summary = r => {
+  const all = rows.map(r => {
     const files = JSON.parse(r.files || '[]');
     return { id: r.id, title_zh: r.title_zh, title_en: r.title_en, tags: parseTags(r.tags), keys: [...new Set(files.filter(f => f.kind === 'score').map(f => f.key).filter(Boolean))],
-      versions: [...new Set(files.map(f => f.version).filter(Boolean))], score: files.some(f => f.kind === 'score'), drum: files.some(f => f.kind === 'drum'), lyrics: !!r.lyrics, added: r.added || r.created_at };
-  };
-  const all = rows.map(summary), q = ctx.url.searchParams.get('q') || '';
+      versions: [...new Set(files.map(f => f.version).filter(Boolean))], score: files.some(f => f.kind === 'score'), drum: files.some(f => f.kind === 'drum'), lyrics: !!r.lyrics, added: files.reduce((a, f) => f.at > a ? f.at : a, '') || r.created_at };
+  });
+  // Not kept if something changed while it was being made. The list is right even when this fails.
+  await db(env).prepare('UPDATE song_list SET made = ?, body = ? WHERE id = 1 AND rev = ?').bind(made, JSON.stringify(all), kept.rev).run().catch(e => console.error('song_list: not kept', e?.message));
+  return all;
+}
+async function listSongs(ctx) {
+  const all = await allSongs(ctx.env), q = ctx.url.searchParams.get('q') || '';
   const recent = [...all].sort((a, b) => (b.added > a.added ? 1 : b.added < a.added ? -1 : b.id - a.id)).slice(0, 20);
   // Every tag in use with its count; the page filters by tag itself (it already has all songs).
   const tags = new Map();

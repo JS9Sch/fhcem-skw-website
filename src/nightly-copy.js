@@ -44,17 +44,21 @@ export function nightlyCopy({ key, folder: FOLDER, format: FORMAT, tables: TABLE
     try {
       if (!s.run && !force && s.ok && !s.error && now - Date.parse(s.ok) < REST) return { done: true, saved: false };
       if (!drive && !(driveMode(env) === 'fake' || (driveMode(env) && await refreshToken(env)))) { await keep({ ...s, error: '網站未連接教會 Google Drive。' }); return { failed: true }; }
-      const d = drive || openDrive(env), { counts: size, signature } = await db.prepare(SIGNATURE).first(), counts = JSON.parse(size);
-      let run = s.run;
+      const d = drive || openDrive(env);
+      // SIGNATURE reads every row, and D1 Free allows 5,000,000 a day: only to start and to finish.
+      const look = async () => { const r = await db.prepare(SIGNATURE).first(); return { signature: r.signature, counts: JSON.parse(r.counts) }; };
+      let run = s.run, seen = null;
+      if (run && run.next >= piecesOf(run.counts).length) seen = await look();
       // The pieces must all show the same moment: after any change, or a long stop, begin again.
-      if (run && (run.signature !== signature || now - Date.parse(run.at) > STALE)) { await d.trash(run.folder).catch(e => { if (e?.code !== 'drive_file_missing') throw e; }); run = null; force = true; }
+      if (run && ((seen && run.signature !== seen.signature) || now - Date.parse(run.at) > STALE)) { await d.trash(run.folder).catch(e => { if (e?.code !== 'drive_file_missing') throw e; }); run = null; force = true; }
       if (!run) {
+        const { signature, counts } = seen || await look();
         if (!force && signature === s.signature) { await keep({ ...s, ok: at, error: null }); return { done: true, saved: false }; }
         const name = hkNow(now).replace('T', ' ').replace(':', ''), folder = await d.folder(await d.folder(await d.folder(d.rootId, '網站'), FOLDER), UNFINISHED + name);
         await keep({ ...s, run: { signature, counts, at, name, folder, next: 0, rows: 0 } });
         return { done: false, step: 0, steps: piecesOf(counts).length };
       }
-      const pieces = piecesOf(counts), steps = pieces.length;
+      const { signature, counts } = run, pieces = piecesOf(counts), steps = pieces.length;
       const put = async (name, mime, text) => { const bytes = new TextEncoder().encode(text); if ((await d.upload(run.folder, name, mime, bytes)).size !== bytes.byteLength) throw new Error('short upload'); };
       if (run.next < steps) {
         const [table, i] = pieces[run.next], p = await db.prepare(piece(table, i)).first();
