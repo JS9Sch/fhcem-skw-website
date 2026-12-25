@@ -64,9 +64,10 @@ const fileOut = f => ({ id: f.id, kind: f.kind, kind_name: KINDS[f.kind], key: f
 // ([titles, tags, id]), so that only the songs found are parsed.
 // After changing what is kept, raise LIST_FORMAT; after using another column, add it to the triggers too.
 const LIST_FORMAT = 2;
-async function keptList(env) {
-  const kept = await db(env).prepare('SELECT rev, made, body, find FROM song_list WHERE id = 1').first(), made = `${LIST_FORMAT}:${kept.rev}`;
-  if (kept.made === made) return kept;
+// `has`: the list a browser already holds (its ETag), whose text is then not read; `find`: for a search.
+async function keptList(env, { has = '', find: wanted = false } = {}) {
+  const kept = await db(env).prepare("SELECT rev, made, CASE WHEN made = ?1 THEN '' ELSE body END AS body, CASE WHEN ?2 THEN find ELSE '' END AS find FROM song_list WHERE id = 1").bind(has, wanted ? 1 : 0).first(), made = `${LIST_FORMAT}:${kept.rev}`;
+  if (kept.made === made) return { ...kept, same: has === made };
   const rows = (await db(env).prepare(`SELECT s.id, s.title_zh, s.title_en, s.tags, s.created_at,
       (SELECT json_group_array(json_object('kind', f.kind, 'key', f.song_key, 'version', f.version, 'at', f.created_at)) FROM (SELECT * FROM song_files WHERE song_id = s.id AND state = 'current' ORDER BY kind, song_key, version) f) AS files,
       EXISTS (SELECT 1 FROM song_lyrics l WHERE l.song_id = s.id AND l.state = 'active') AS lyrics
@@ -84,7 +85,7 @@ async function keptList(env) {
   const body = JSON.stringify(about).slice(0, -1) + ',"songs":[\n' + songs.map(s => JSON.stringify(s)).join(',\n') + '\n]}', find = JSON.stringify(songs.map(s => [...searchWords(s), s.id]));
   // Not kept if something changed while it was being made. The list is right even when this fails.
   await db(env).prepare('UPDATE song_list SET made = ?, body = ?, find = ? WHERE id = 1 AND rev = ?').bind(made, body, find, kept.rev).run().catch(e => console.error('song_list: not kept', e?.message));
-  return { body, find };
+  return { made, body, find };
 }
 // Songs whose 歌詞 contain the words. lyric_search has the words of 100 songs in one row; a row
 // marked stale by the triggers (migrations/0010_fewer_reads.sql) is made again first.
@@ -101,9 +102,16 @@ async function songsWithWords(env, words) {
   return ids;
 }
 async function listSongs(ctx) {
-  const { body, find } = await keptList(ctx.env), q = ctx.url.searchParams.get('q') || '';
+  const q = ctx.url.searchParams.get('q') || '', plain = !searchForm(q), role = ctx.access.edit ? 'edit.' : 'view.';
+  // The browser keeps the plain list (song names only) and asks each time whether it has changed. A
+  // 管理員 also gets backup_problem, which changes by itself. After going back to an older D1 by Time
+  // Travel, raise LIST_FORMAT, because revision numbers are then used again.
+  const has = plain && !ctx.access.admin ? /"([^"]*)"/.exec(ctx.request.headers.get('If-None-Match') || '')?.[1] || '' : '';
+  const { made, body, find, same } = await keptList(ctx.env, { has: has.startsWith(role) ? has.slice(role.length) : '', find: !plain });
+  const kept = plain && !ctx.access.admin ? { 'Cache-Control': 'private, no-cache', ETag: `"${role}${made}"` } : {};
+  if (same) return new Response(null, { status: 304, headers: kept });
   const head = { can: { edit: ctx.access.edit, admin: ctx.access.admin }, query: q, ...(ctx.access.admin && !q ? { backup_problem: await backupProblem(ctx) } : {}) };
-  if (!searchForm(q)) return [JSON.stringify(head).slice(0, -1) + ',' + body.slice(1)];
+  if (plain) return [JSON.stringify(head).slice(0, -1) + ',' + body.slice(1), 200, kept];
   // Title matches first, then songs whose 歌詞 contain the words (two characters or more).
   const lines = body.split('\n'), song = i => JSON.parse(lines[i + 1].replace(/,$/, '')), all = JSON.parse(find);
   const places = findPlaces(all, q), songs = places.map(song), words = lyricForm(q);
@@ -351,15 +359,15 @@ async function servePdf(ctx, attachment) {
   const f = Number.isSafeInteger(id) && await db(ctx.env).prepare(`SELECT f.*, s.title_zh, s.title_en FROM song_files f JOIN songs s ON s.id = f.song_id WHERE f.id = ? AND f.state IN ${states} AND s.state = 'active'`).bind(id).first();
   if (!f) fail(404, 'file_not_found');
   const drive = ctx.drive();
-  // Opened PDFs are kept a short while in the Cloudflare cache (key = Drive file id; a new
-  // upload always gets a new id). Only after the login check above.
+  // Opened PDFs are kept for 30 days in the Cloudflare cache (key = Drive file id; a new upload
+  // always gets a new id), so that Google Drive is asked less. Only after the login check above.
   const cache = drive.mode === 'google' && typeof caches !== 'undefined' ? caches.default : null;
   const cacheKey = new Request(`${ctx.url.origin}/__songs-cache/${encodeURIComponent(f.drive_id)}`);
   let source = cache && await cache.match(cacheKey);
   if (!source) {
     source = await drive.read(f.drive_id);
     if (cache) {
-      const copy = new Response(source.body, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'max-age=3600' } });
+      const copy = new Response(source.body, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'max-age=2592000' } });
       const put = cache.put(cacheKey, copy.clone());
       if (ctx.waitUntil) ctx.waitUntil(put); else await put;
       source = copy;

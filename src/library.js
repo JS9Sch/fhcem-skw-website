@@ -48,6 +48,39 @@ async function yearsOf(ctx, kind, state) {
   }
   return all.filter(y => y.kind === kind && y.state === state).map(({ year, n }) => ({ year, n }));
 }
+// The rows of one kind and year, kept ready-made in library_lists (migrations/0011_ready_made.sql).
+// They hold everything; out() decides what each person gets.
+const LIST_FORMAT = 1;
+async function yearRows(ctx, kind, type, part, year) {
+  const look = () => ctx.db.prepare('SELECT rev, made, body FROM library_lists WHERE year = ? AND kind = ?').bind(year, kind).first();
+  let kept = await look();
+  // The row comes first, so that a change from now on is marked in it.
+  if (!kept) { await ctx.db.prepare('INSERT OR IGNORE INTO library_lists (year, kind) VALUES (?, ?)').bind(year, kind).run().catch(e => console.error('library_lists: not kept', e?.message)); kept = await look() || { rev: -1 }; }
+  const made = `${LIST_FORMAT}:${kept.rev}`; if (kept.made === made) return JSON.parse(kept.body);
+  const from = year + '-01-01', to = year + '-12-31', { results: rows } = await ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE i.type = ? AND i.state = 'active' AND ${part} AND i.day BETWEEN ? AND ? ORDER BY i.day DESC, i.id DESC LIMIT 201`).bind(type, from, to).all();
+  if (type === 'weekly') await withSermons(ctx, rows);
+  await ctx.db.prepare('UPDATE library_lists SET made = ?, body = ? WHERE year = ? AND kind = ? AND rev = ?').bind(made, JSON.stringify(rows), year, kind, kept.rev).run().catch(e => console.error('library_lists: not kept', e?.message));
+  return rows;
+}
+// A 週刊 leads to the 講道 of the same day (seldom more than one).
+async function withSermons(ctx, rows) {
+  if (!rows.length) return;
+  const { results } = await ctx.db.prepare("SELECT day, title, category FROM library_items WHERE type = 'sermon' AND state = 'active' AND day BETWEEN ? AND ? ORDER BY id DESC").bind(rows.at(-1).day, rows[0].day).all();
+  for (const r of rows) { const same = results.filter(s => s.day === r.day); if (same.length) r.sermons = same.map(s => s.title || s.category); }
+}
+const WORDS = "lower(i.day || ' ' || i.title || ' ' || i.speaker || ' ' || i.passage || ' ' || i.points || ' ' || i.category || ' ' || i.label)";
+// 講道 with every word, newest first (201 at most). library_search has the words of 100 items in one
+// row; a row marked stale by its triggers is made again first.
+async function sermonsWith(ctx, words) {
+  const find = ctx.db.prepare(`SELECT stale, body FROM library_search WHERE stale = 1 OR (${words.map(() => 'instr(body, ?) > 0').join(' AND ')})`).bind(...words);
+  let rows = (await find.all()).results;
+  if (rows.some(r => r.stale)) rows = (await ctx.db.batch([ctx.db.prepare(`UPDATE library_search SET stale = 0, body = COALESCE((SELECT group_concat(i.id || char(9) || replace(replace(${WORDS}, char(10), ' '), char(13), ' '), char(10))
+    FROM library_items i WHERE i.id BETWEEN part * 100 AND part * 100 + 99 AND i.type = 'sermon' AND i.state = 'active'), '') WHERE stale = 1`), find]))[1].results;
+  const hits = rows.flatMap(r => r.body.split('\n')).map(line => [line.slice(line.indexOf('\t') + 1), parseInt(line, 10)]).filter(([text]) => words.every(w => text.includes(w)));
+  // A line begins with the day.
+  const ids = hits.map(([text, id]) => [text.slice(0, 10), id]).sort((a, b) => a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : b[1] - a[1]).slice(0, 201).map(([, id]) => id);
+  return ids.length ? (await ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE i.id IN (${ids.join(',')}) ORDER BY i.day DESC, i.id DESC`).all()).results : [];
+}
 async function list(ctx) {
   const p = ctx.url.searchParams, kind = p.get('type'), type = stored(kind);
   if (!Object.hasOwn(TYPES, type || '')) stop(400, 'invalid_type');
@@ -57,16 +90,17 @@ async function list(ctx) {
   const state = deleted ? 'deleted' : 'active', where = ['i.type = ?', 'i.state = ?', part], args = [type, state];
   const years = await yearsOf(ctx, kind, state);
   const words = (p.get('q') || '').normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5).map(w => w.slice(0, 40));
-  let year = null;
-  if (words.length) for (const w of words) { where.push("instr(lower(i.day || ' ' || i.title || ' ' || i.speaker || ' ' || i.passage || ' ' || i.points || ' ' || i.category || ' ' || i.label), ?) > 0"); args.push(w); }
-  else if (!deleted) { year = years.some(y => y.year === p.get('year')) ? p.get('year') : years[0]?.year || today(ctx).slice(0, 4); where.push('i.day BETWEEN ? AND ?'); args.push(year + '-01-01', year + '-12-31'); }
-  const rows = (await ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE ${where.join(' AND ')} ORDER BY i.day DESC, i.id DESC LIMIT 201`).bind(...args).all()).results;
-  const items = rows.slice(0, 200).map(r => out(ctx, r));
-  // A 週刊 leads to the 講道 of the same day (seldom more than one).
-  if (type === 'weekly' && !deleted && items.length) {
-    const { results } = await ctx.db.prepare("SELECT day, title, category FROM library_items WHERE type = 'sermon' AND state = 'active' AND day BETWEEN ? AND ? ORDER BY id DESC").bind(items.at(-1).day, items[0].day).all();
-    for (const i of items) { const same = results.filter(s => s.day === i.day); if (same.length) i.sermons = same.map(s => s.title || s.category); }
+  let year = null, rows;
+  if (!deleted && !words.length) {
+    year = years.some(y => y.year === p.get('year')) ? p.get('year') : years[0]?.year || today(ctx).slice(0, 4);
+    rows = years.length ? await yearRows(ctx, kind, type, part, year) : [];
+  } else if (!deleted && type === 'sermon') rows = await sermonsWith(ctx, words);
+  else {
+    for (const w of words) { where.push(`instr(${WORDS}, ?) > 0`); args.push(w); }
+    rows = (await ctx.db.prepare(`SELECT ${COLUMNS} FROM library_items i WHERE ${where.join(' AND ')} ORDER BY i.day DESC, i.id DESC LIMIT 201`).bind(...args).all()).results;
+    if (type === 'weekly' && !deleted) await withSermons(ctx, rows);
   }
+  const items = rows.slice(0, 200).map(r => ({ ...out(ctx, r), ...(r.sermons ? { sermons: r.sermons } : {}) }));
   return [{ can: { edit: mine, admin: ctx.can.admin, ...(ctx.can.edit ? { types: ctx.can.types } : {}) }, today: today(ctx), years, year, more: rows.length > 200, items,
     ...(ctx.can.edit ? { files_ready: await driveReady(ctx.env) } : {}), ...(ctx.can.admin ? { backup: await libraryBackupStatus(ctx.env, ctx.now) } : {}) }];
 }

@@ -153,6 +153,35 @@ test('年份: counted again only after a change, for each kind and for deleted e
   raw.exec("UPDATE library_items SET state = 'deleted' WHERE day = '2025-12-28'"); assert.equal(await years('weekly'), '2026:2'); assert.equal(counted, 1); assert.equal(await years('weekly', '&deleted=1'), '2025:1');
   raw.exec("DELETE FROM library_items WHERE type = 'weekly'"); assert.equal(await years('weekly'), '');
 });
+test('lists and 講道 search are kept ready-made, never out of date', async () => {
+  const { env, member, editor } = await setup(), { prepare } = env.ATT_DB, raw = env.ATT_DB.raw; let asked = 0;
+  env.ATT_DB.prepare = sql => { if (sql.includes('FROM library_items i WHERE i.type') || sql.startsWith('UPDATE library_search')) asked++; return prepare(sql); };
+  const see = async (path, who = member) => { asked = 0; const r = await who('GET', 'list?' + path); assert.equal(r.status, 200); return [r.data, asked]; };
+  const fresh = async (path, what) => { const [a, n] = await see(path), [b, m] = await see(path); assert.equal(n, 1, what + ': read again'); assert.equal(m, 0, what + ': kept'); assert.deepEqual(b, a, what); return a.items; };
+  const talk = async (day, title, more) => (await editor('POST', 'item', issue('sermon', day, more?.files || [], { title, ...more }))).data.item, q = w => 'type=sermon&q=' + encodeURIComponent(w);
+  const a = await talk('2026-12-20', '甲篇', { points: '第一點\n第二點' }); assert.deepEqual((await fresh('type=sermon', 'new')).map(i => i.title), ['甲篇']); assert.deepEqual((await fresh(q('第二點'), 'search')).map(i => i.title), ['甲篇']);
+  raw.exec("INSERT INTO library_items (id, type, day, title, created_at, updated_at, updated_by) VALUES (7431, 'sermon', '2020-02-02', '別的', 'a', 'a', 'x')"); assert.equal((await fresh(q('別的'), 'another part')).length, 1); assert.equal((await see(q('7431')))[0].items.length, 0, 'the number of the entry is not searched'); raw.exec('DELETE FROM library_items WHERE id = 7431'); assert.equal((await see(q('第一點第二點')))[0].items.length, 0); assert.equal((await see(q('第一點 2026-12-20 甲')))[0].items.length, 1, 'every word, in any order');
+  assert.equal((await editor('POST', 'item', issue('weekly', '2026-12-20', [await send(editor, 'pdf', 'w.pdf', pdf('w'))]))).status, 201);
+  assert.deepEqual((await fresh('type=weekly', '週刊'))[0].sermons, ['甲篇']);
+  const p = await editor('PATCH', 'item', { ...a, title: '乙篇', files: [] }); assert.equal(p.status, 200);
+  assert.deepEqual((await fresh('type=weekly', '講題 changed'))[0].sermons, ['乙篇']); assert.deepEqual((await fresh('type=sermon', 'edit')).map(i => i.title), ['乙篇']); assert.equal((await fresh(q('乙篇'), 'search after an edit')).length, 1); assert.equal((await see(q('甲篇')))[0].items.length, 0);
+  // A file added, and another year.
+  const audio = await send(editor, 'audio', 'a.mp3', mp3(300)); assert.equal((await see('type=sermon'))[1], 0, 'an upload not yet saved changes no list');
+  await editor('PATCH', 'item', { ...a, title: '乙篇', version: 2, files: [audio] }); assert.equal((await fresh('type=sermon', 'file'))[0].files.length, 1);
+  await editor('PATCH', 'item', { ...a, title: '乙篇', version: 3, day: '2025-01-05', files: [audio] }); assert.deepEqual((await fresh('type=sermon', 'moved to another year')).map(i => i.day), ['2025-01-05']); assert.equal((await fresh('type=weekly', 'its 講道 has gone'))[0].sermons, undefined);
+  await editor('DELETE', 'item', { id: a.id, version: 4 }); assert.equal((await see('type=sermon'))[0].items.length, 0); assert.equal((await fresh(q('乙篇'), 'search after deleting')).length, 0); assert.equal((await see('type=sermon&deleted=1&q=' + encodeURIComponent('乙篇'), editor))[0].items.length, 1);
+  await editor('POST', 'restore', { id: a.id, version: 5 }); assert.equal((await fresh('type=sermon', 'restored')).length, 1); assert.equal((await fresh(q('乙篇'), 'search after restoring')).length, 1);
+  // What each person gets is decided at each visit: the last day of a recording, and who may edit.
+  raw.exec("UPDATE library_items SET until = '2026-12-24' WHERE type = 'sermon'"); await see('type=sermon'); assert.equal((await see('type=sermon'))[0].items[0].files.length, 1);
+  const later = (await member('GET', 'list?type=sermon', undefined, { now: NOW + 864e5 })).data.items[0]; assert.deepEqual([later.ended, later.files.length], [true, 0]); assert.equal((await see('type=sermon', editor))[0].items[0].updated_by, '測試幹事'); assert.equal((await see('type=sermon'))[0].items[0].updated_by, undefined);
+  // More than 200 found: the newest 200, and the page says there are more.
+  const many = raw.prepare("INSERT INTO library_items (type, day, title, created_at, updated_at, updated_by) VALUES ('sermon', ?, '常用字', 'a', 'a', 'x')"); for (let i = 0; i < 230; i++) many.run(`20${10 + i % 9}-0${1 + i % 9}-1${i % 10}`);
+  const [big] = await see(q('常用字')); assert.equal(big.items.length, 200); assert.equal(big.more, true); assert.deepEqual(big.items.map(i => i.id), raw.prepare("SELECT id FROM library_items WHERE title = '常用字' ORDER BY day DESC, id DESC LIMIT 200").all().map(r => r.id));
+  // A change while a list is being made: that list is not kept.
+  raw.exec('UPDATE library_lists SET rev = rev + 1'); let once = true; const listen = env.ATT_DB.prepare;
+  env.ATT_DB.prepare = sql => { if (once && sql.startsWith('UPDATE library_lists')) { once = false; raw.exec("UPDATE library_items SET title = '同時改' WHERE title = '乙篇'"); } return listen(sql); };
+  await see('type=sermon&year=2025'); assert.equal((await fresh('type=sermon&year=2025', 'change meanwhile'))[0].title, '同時改');
+});
 test('錄音: parts, continuing after a break, Range playback, no opening by itself', async () => {
   const { env, member, editor, admin } = await setup(), bytes = mp3(PART * 2 + 12345), info = { slot: 'audio', name: '示範.mp3', size: bytes.length, modified: 5 };
   const one = (await editor('POST', 'upload', info)).data; assert.equal(one.part, PART);

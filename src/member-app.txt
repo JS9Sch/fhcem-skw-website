@@ -23,14 +23,16 @@ function title(t,p,action=''){return `<div class="work-title"><div><h1>${t}</h1>
 function dashboard(){return workShell('home',title('歡迎回來','從今天要做的事開始。')+`<div class="quick-links">${navItems.filter(x=>x[0]==='attendance'||x[0]==='songs'||x[0]==='ppt'||DEV.includes(x[0])).map(([i,t,u])=>`<a class="quick-card" href="${u}">${icon(i)}<strong>${t}${DEV.includes(i)?' <span class="wip" title="這項功能仍在開發中">WIP・開發中</span>':''}</strong><small>${{attendance:'記錄出席及查看統計',songs:'樂譜及鼓譜 PDF',rooms:'查空檔、安排聚會',ppt:'選歌製成 PowerPoint'}[i]}</small></a>`).join('')}</div><div class="dashboard-grid"><section class="panel"><div class="panel-title"><h2>本週聚會</h2><span class="wip" title="這項功能仍在開發中">WIP・開發中</span></div><div class="agenda-item"><span class="agenda-time">週六<br>14:30</span><div><h3>團契聚會</h3><p>一起查經與分享</p></div></div><div class="agenda-item"><span class="agenda-time">主日<br>10:30</span><div><h3>主日崇拜</h3><p>筲箕灣堂</p></div></div><a class="text-link ui-action" href="/members/attendance/">為聚會點名 ${actionArrow()}</a></section><section class="panel"><div class="panel-title"><h2>常用資源</h2><a href="/members/resources/" class="text-link ui-action">全部 ${actionArrow()}</a></div><a class="resource-link" href="/members/resources/?tab=weekly">週刊及崇拜程序 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/?tab=monthly">月訊 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/">講道集 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/?tab=photos">相片集 <span aria-hidden="true">→</span></a><div class="outline-note">講道、週刊和月訊可在站內閱讀；相片集沿用原有 Google 入口。</div></section></div><section class="panel up-recent" aria-labelledby="up-recent-title"><div class="panel-title"><h2 id="up-recent-title">最近網站更新</h2><a href="/members/updates/" class="text-link ui-action">全部 ${actionArrow()}</a></div><div id="up-recent" aria-live="polite"><p class="att-help">正在讀取…</p></div></section>`)}
 // Search treatment adapted from Uiverse / satyamchaudharydev (see credits.html).
 function memberSearch(id,label,placeholder,clearLabel){return `<div class="ui-search"><label for="${id}">${label}</label><div class="ui-search-field"><input type="search" id="${id}" placeholder="${placeholder}" autocomplete="off"><svg class="ui-search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><button type="button" class="ui-search-clear" data-clear-search="${id}" aria-label="${clearLabel}" hidden><span aria-hidden="true">×</span></button></div></div>`}
+// update(wait): how long to wait for the next key before asking the server. Longer while Chinese is
+// being composed, when every key would otherwise be a request.
 function bindMemberSearch(id,update){
  const input=document.getElementById(id);if(!input)return;
  const clear=document.querySelector(`[data-clear-search="${id}"]`);
- const sync=()=>{clear.hidden=input.value.length===0;update()};
+ const sync=e=>{clear.hidden=input.value.length===0;update(!input.value?0:e?.isComposing?700:350)};
  const reset=()=>{input.value='';sync();input.focus()};
- input.addEventListener('input',sync);clear.addEventListener('click',reset);
+ input.addEventListener('input',sync);input.addEventListener('compositionend',sync);clear.addEventListener('click',reset);
  input.addEventListener('keydown',event=>{if(event.key==='Escape'&&input.value){event.preventDefault();reset()}});
- sync();
+ clear.hidden=input.value.length===0; // the screen itself shows a search it opens with
 }
 // ---------- 團契點名 (Cloudflare D1, /api/attendance/) ----------
 // Who: a fellowship's roll-call link (that group only, no member password), or 同工 /
@@ -334,7 +336,7 @@ async function attRoster(view,sequence){
  if(sequence!==routeSequence)return;
  if(!r.ok){view.innerHTML=attGroupPicker(gid,['fellowship'])+attProblem(r.data.error);bindGroupPicker(view);return}
  const g=r.data.group,active=r.data.members.filter(m=>m.status==='active'),left=r.data.members.filter(m=>m.status==='left');
- const staff=att.me.role.role!=='group',del=m=>staff||!m.marks?`<button type="button" class="att-btn sg-danger" data-delete="${m.marks}">刪除</button>`:'';
+ const staff=att.me.role.role!=='group',del=m=>staff||!m.marked?'<button type="button" class="att-btn sg-danger" data-delete>刪除</button>':'';
  const row=m=>`<li data-id="${m.id}"><span class="att-name">${esc(m.name)}</span><span class="att-actions">${m.status==='active'?`<button type="button" class="att-btn" data-rename="${m.id}">改稱呼</button><button type="button" class="att-btn" data-status-to="left">已離團</button>`:'<button type="button" class="att-btn" data-status-to="active">重新加入</button>'}${del(m)}</span></li>`;
  view.innerHTML=attGroupPicker(gid,['fellowship'])+`<section class="panel" aria-labelledby="att-roster-title"><h2 class="att-h2" id="att-roster-title">${esc(g.name)}・名單</h2>
  <p class="att-help">只存團內常用的稱呼，不存全名、電話或生日。團友離團請按「已離團」，舊紀錄會保留。加錯了的人可以按「刪除」，連同點名紀錄永久移除${staff?'':'；已有點名紀錄的，只有傳道同工可以刪除'}。持點名連結的團友都可以修改名單，每次修改都會記下「${esc(g.name)}連結」。</p>
@@ -347,7 +349,7 @@ async function attRoster(view,sequence){
   catch(err){if(!(err instanceof AttStop))error.textContent='要連接網絡才可以修改名單。';return false}};
  $('#att-member-form').addEventListener('submit',async e=>{e.preventDefault();const name=$('#att-member-name').value.trim();if(!name){error.textContent=attErr('invalid_name');return}const m=await send('POST',{group:g.id,name});if(m){toast(`已加入「${m.name}」`,'good');$('#att-member-name').focus()}});
  view.querySelectorAll('[data-status-to]').forEach(b=>b.addEventListener('click',async()=>{const li=b.closest('li'),name=li.querySelector('.att-name').textContent,to=b.dataset.statusTo;if(to==='left'&&!await ui.ask({title:`把「${name}」改為已離團？`,text:'舊紀錄會保留。',ok:'改為已離團'}))return;if(await send('PATCH',{id:Number(li.dataset.id),status:to}))toast(to==='left'?`「${name}」已改為已離團`:`「${name}」已重新加入`,'good')}));
- view.querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',async()=>{const li=b.closest('li'),name=li.querySelector('.att-name').textContent,marks=Number(b.dataset.delete);if(!await ui.ask({title:marks?`永久刪除「${name}」和 ${marks} 次點名紀錄？`:`永久刪除「${name}」？`,text:marks?'過去聚會、月訊表及統計的出席人數可能會減少，不能還原。如只是離團，請改按「已離團」。':'不能還原。',ok:'永久刪除'}))return;if(await send('DELETE',{id:Number(li.dataset.id),marks}))toast(`已刪除「${name}」`,'good')}));
+ view.querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',async()=>{const li=b.closest('li'),name=li.querySelector('.att-name').textContent;b.disabled=true;const n=await attFetch(`members?group=${encodeURIComponent(gid)}&count=${li.dataset.id}`).catch(()=>({ok:false,data:{}}));b.disabled=false;if(!n.ok){error.textContent=n.data.error?attErr(n.data.error):'要連接網絡才可以修改名單。';return}const marks=n.data.marks;if(!await ui.ask({title:marks?`永久刪除「${name}」和 ${marks} 次點名紀錄？`:`永久刪除「${name}」？`,text:marks?'過去聚會、月訊表及統計的出席人數可能會減少，不能還原。如只是離團，請改按「已離團」。':'不能還原。',ok:'永久刪除'}))return;if(await send('DELETE',{id:Number(li.dataset.id),marks}))toast(`已刪除「${name}」`,'good')}));
  view.querySelectorAll('[data-rename]').forEach(b=>b.addEventListener('click',()=>{
   const li=b.closest('li'),old=li.querySelector('.att-name').textContent;
   li.innerHTML=`<form class="att-inline-form att-rename" novalidate><div class="field"><input maxlength="20" autocomplete="off" placeholder=" " id="att-rename-${li.dataset.id}" value="${esc(old)}"><label for="att-rename-${li.dataset.id}">新稱呼</label></div><button class="att-btn primary" type="submit">儲存</button><button class="att-btn" type="button" data-cancel>取消</button></form>`;
@@ -491,16 +493,25 @@ const SONG_ERR={backup_failed:'未能備份到教會 Google Drive，請稍後再
 const songErr=code=>SONG_ERR[code]||'未能完成，請稍後再試。';
 const SONG_KEYS=['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B','Cm','C♯m','Dm','Em','Fm','F♯m','Gm','Am','B♭m','Bm'];
 const SONG_VERSIONS=['簡譜','鋼琴','前奏','和弦','和音'],SONG_TAGS=['只有鼓譜','其他'];
-let sg={list:null,q:'',show:'all',tag:'',timer:0};
+let sg={list:null,q:'',show:'all',tag:'',timer:0,asked:new Map()};
 const sgParams=()=>new URLSearchParams(location.search);
 function sgUrl(params={}){const q=new URLSearchParams();for(const [k,v] of Object.entries(params))if(v!==''&&v!=null)q.set(k,v);const s=q.toString();return '/members/songs/'+(s?'?'+s:'')}
 async function sgFetch(path,{method='GET',body,raw,type,progress=()=>{}}={}){
+ if(method!=='GET')sg.asked.clear();
  let r,data;try{
   if(raw){r=await ui.send(SONG_API+path,{'Content-Type':type},raw,progress,method);r.ok=r.status>199&&r.status<300;data=r.json} // reports how much has gone
-  else{r=await fetch(SONG_API+path,{method,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});data=await r.json().catch(()=>({}))}
+  else{r=await fetch(SONG_API+path,{method,cache:path==='list'?'no-cache':'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});data=await r.json().catch(()=>({}))}
  }catch{return {ok:false,status:0,data:{error:'offline'}}}
  if(r.status===401){location.replace('/login/?next='+encodeURIComponent(location.pathname+location.search));throw new AttStop()}
  return {ok:r.ok,status:r.status,data};
+}
+// A search made in the last five minutes is not asked again (a letter deleted and typed back, or back
+// from a song to the list). Saving anything forgets them all, and one that found nothing is always
+// asked again, because the song may just have been added.
+function sgFind(q){
+ const had=sg.asked.get(q);if(had&&Date.now()-had.at<300000)return had.answer;
+ const answer=sgFetch('list?q='+encodeURIComponent(q)),mine={answer,at:Date.now()},forget=()=>{if(sg.asked.get(q)===mine)sg.asked.delete(q)};sg.asked.set(q,mine);
+ answer.then(r=>{if(!r.ok||!r.data.songs.length)forget()},forget);return answer;
 }
 const sgTitle=s=>s.title_zh||s.title_en;
 const sgSub=s=>s.title_zh&&s.title_en?`<span class="sg-en" lang="en">${esc(s.title_en)}</span>`:'';
@@ -542,7 +553,7 @@ async function sgList(root,sequence){
  ${sgTagFilter(r.data.tags||[])}
  <p class="sg-count" id="sg-count" role="status"></p><ol class="sg-list" id="sg-list"></ol>`;
  const input=$('#song-search');input.value=sg.q;
- bindMemberSearch('song-search',()=>{clearTimeout(sg.timer);const q=input.value;sg.timer=setTimeout(()=>sgSearch(q,sequence),q?180:0)});
+ bindMemberSearch('song-search',wait=>{clearTimeout(sg.timer);const q=input.value;sg.timer=setTimeout(()=>sgSearch(q,sequence),wait)});
  root.querySelectorAll('[data-sg-show]').forEach(b=>b.addEventListener('click',()=>{sg.show=b.dataset.sgShow;root.querySelectorAll('[data-sg-show]').forEach(x=>x.setAttribute('aria-pressed',x===b));sgPaint(sg.q?sg.found:null)}));
  root.querySelectorAll('[data-sg-tag]').forEach(b=>b.addEventListener('click',()=>{sg.tag=b.dataset.sgTag;root.querySelectorAll('[data-sg-tag]').forEach(x=>x.setAttribute('aria-pressed',x===b));sgPaint(sg.q?sg.found:null)}));
  if(sg.q)sgSearch(sg.q,sequence);else sgPaint(null);
@@ -550,7 +561,7 @@ async function sgList(root,sequence){
 async function sgSearch(q,sequence){
  sg.q=q.trim();
  if(!sg.q){sg.found=null;sgPaint(null);return}
- const r=await sgFetch('list?q='+encodeURIComponent(sg.q));
+ const r=await sgFind(sg.q);
  if(sequence!==routeSequence||!$('#sg-list')||sg.q!==q.trim())return;
  if(!r.ok){toast(songErr(r.data.error),'bad');return}
  sg.found=r.data.songs;sgPaint(sg.found);
@@ -709,8 +720,8 @@ function sgBindChooser(id,{allowNew=false,preset=null,onPick}={}){
   if(allowNew&&input.value.trim())opts.push(`<label class="sg-choice sg-new"><input type="radio" name="${id}-song" value="new" ${picked==='new'?'checked':''}><span><b>新增歌曲「${esc(input.value.trim())}」</b><small>詩歌庫未有這首歌</small></span></label>`);
   choices.innerHTML=opts.join('')||(input.value.trim()?'<p class="att-help">沒有符合的歌。</p>':'');
  };
- const search=async()=>{const q=input.value.trim(),mine=++seq;if(!q){paint(picked&&picked!=='new'?[picked]:[]);return}const r=await sgFetch('list?q='+encodeURIComponent(q));if(mine!==seq||!r.ok)return;sg.chooser=r.data.songs;paint(r.data.songs)};
- let t;bindMemberSearch(id+'-q',()=>{clearTimeout(t);t=setTimeout(search,160)});
+ const search=async()=>{const q=input.value.trim(),mine=++seq;if(!q){paint(picked&&picked!=='new'?[picked]:[]);return}const r=await sgFind(q);if(mine!==seq||!r.ok)return;sg.chooser=r.data.songs;paint(r.data.songs)};
+ let t;bindMemberSearch(id+'-q',wait=>{clearTimeout(t);t=setTimeout(search,wait)});
  choices.addEventListener('change',e=>{const v=e.target.value;picked=v==='new'?'new':(sg.chooser||[]).find(s=>s.id==v)||(preset&&preset.id==v?preset:null);onPick?.(picked,input.value.trim())});
  if(preset)paint([preset]);
  return {get:()=>picked,text:()=>input.value.trim()};
@@ -1039,7 +1050,7 @@ async function loadSlides(sequence){
  <details class="sl-all" id="sl-renumber"><summary>更新每首歌的頁碼（1 / 7）</summary><p class="att-help">在 PowerPoint 加插、刪除或貼上歌詞頁後，選擇該份簡報，便會重新編好每首歌的頁碼，並下載一份新檔案。其他內容不變；檔案只在這部裝置處理，不會上載。</p>${slDrop('id="sl-re-file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"','選擇 PPTX','或把檔案拖到這裏')}<p class="att-help" id="sl-re-note" role="status"></p></details>
  <p class="att-help">草稿及自選相片只留在這部裝置，按「登出」會清除。</p></section></div>
  <dialog class="sl-dialog" id="sl-check" aria-labelledby="sl-check-title"></dialog>`;
- bindMemberSearch('sl-search',()=>{clearTimeout(sl.timer);const q=$('#sl-search').value.trim();sl.q=q;if(!q){$('#sl-found').innerHTML='';return}sl.timer=setTimeout(()=>slSearch(q,sequence).catch(()=>{}),180)});
+ bindMemberSearch('sl-search',wait=>{clearTimeout(sl.timer);const q=$('#sl-search').value.trim();sl.q=q;if(!q){$('#sl-found').innerHTML='';return}sl.timer=setTimeout(()=>slSearch(q,sequence).catch(()=>{}),wait)});
  for(const k of ['size','small'])$('#sl-'+k).addEventListener('change',e=>{d[k]=Number(e.target.value);slSave();slView()});
  $('#sl-foot').addEventListener('change',e=>{d.footFont=e.target.value||undefined;slSave();slView()});
  root.addEventListener('click',e=>{
@@ -1060,7 +1071,7 @@ async function loadSlides(sequence){
  slSongs();slView();slFresh(sequence).catch(()=>{});
 }
 async function slSearch(q,sequence){
- const r=await sgFetch('list?q='+encodeURIComponent(q)),box=$('#sl-found');if(sequence!==routeSequence||!box||sl.q!==q)return;
+ const r=await sgFind(q),box=$('#sl-found');if(sequence!==routeSequence||!box||sl.q!==q)return;
  if(!r.ok){box.innerHTML=`<li class="empty">${esc(songErr(r.data.error))}</li>`;return}
  const list=r.data.songs,more=list.length-20;
  box.innerHTML=(list.slice(0,20).map(s=>`<li><span class="sg-name"><b>${esc(sgTitle(s))}</b>${sgSub(s)}${s.by_lyrics?'<em class="sg-hit">歌詞相符</em>':''}</span>${s.lyrics?`<button type="button" class="att-btn" data-sl-add="${s.id}" aria-label="加入《${esc(sgTitle(s))}》">加入</button>`:'<small>未有歌詞</small>'}</li>`).join('')||'<li class="empty">沒有符合的詩歌，請換個關鍵字。</li>')+(more>0?`<li class="empty">還有 ${more} 首，請輸入更多字。</li>`:'');
@@ -1325,7 +1336,16 @@ async function slDownload(){
 // ----- 講道及資源: public/assets/library.js -----
 let routeSequence=0;
 // A phone that holds only a fellowship's roll-call link (no member login) gets the roll call alone.
-async function route(){const sequence=++routeSequence,began=Date.now();try{const response=await fetch('/api/session',{cache:'no-store'});const session=await response.json();if(sequence!==routeSequence)return;att.linkOnly=false;cmsEdit=!!session.edit;cmsChanges=session.changes||0;googleLogin=session.role==='google';try{if(cmsEdit)localStorage.setItem('fhcem-editor',(session.types||[]).join(',')||'none');else localStorage.removeItem('fhcem-editor')}catch{}if(!response.ok||!session.authenticated){if(response.ok&&session.link&&location.pathname==='/members/attendance/')att.linkOnly=true;else{location.replace('/login/?next='+encodeURIComponent(location.pathname));return}}}catch{$('#app').innerHTML='<div class="workspace member-error"><h1>暫時無法確認登入狀態</h1><p>請檢查網絡後重新整理。</p><a class="link" href="/">返回主頁</a></div>';return}if(badSince<began-1000)toast('');const path=location.pathname;let view=path.split('/')[2]||'home';$('#app').innerHTML=({home:dashboard,attendance,songs:songScreen,rooms,ppt:slidesScreen,resources:library.screen,updates:updatesScreen}[view]||dashboard)();document.title=`${view==='home'?'肢體專區':(navItems.find(x=>x[0]===view)?.[1]||'肢體專區')+'・肢體專區'}・信望愛福音會筲箕灣堂`;bind();if(view==='resources')library.load(sequence);if(view==='attendance')loadAttendance(sequence);if(view==='songs')loadSongs(sequence);if(view==='ppt')loadSlides(sequence);if(view==='updates')loadUpdates(sequence);if(view==='home')loadRecentUpdates(sequence);window.scrollTo({top:0,behavior:'instant'})}
+// Who is logged in. The page brings the answer with it (#session). Moving inside 肢體專區 uses it for
+// up to five minutes, because each of these screens then asks the server for its own data, and that is
+// refused once the login has ended. Other screens, and editors, ask on every move.
+const OWN_DATA=['home','attendance','songs','resources','updates'];
+let known=null;try{known={session:JSON.parse($('#session').textContent),at:Date.now(),page:true}}catch{}
+async function whoIs(view){
+ const k=known;if(k&&(k.page||k.session.authenticated&&!k.session.edit&&OWN_DATA.includes(view)&&Date.now()-k.at<300000)){k.page=false;return {ok:true,session:k.session}}
+ const r=await fetch('/api/session',{cache:'no-store'}),session=await r.json();known=r.ok?{session,at:Date.now()}:null;return {ok:r.ok,session};
+}
+async function route(){const sequence=++routeSequence,began=Date.now();try{const {ok,session}=await whoIs(location.pathname.split('/')[2]||'home');if(sequence!==routeSequence)return;att.linkOnly=false;cmsEdit=!!session.edit;cmsChanges=session.changes||0;googleLogin=session.role==='google';try{if(cmsEdit)localStorage.setItem('fhcem-editor',(session.types||[]).join(',')||'none');else localStorage.removeItem('fhcem-editor')}catch{}if(!ok||!session.authenticated){if(ok&&session.link&&location.pathname==='/members/attendance/')att.linkOnly=true;else{location.replace('/login/?next='+encodeURIComponent(location.pathname));return}}}catch{$('#app').innerHTML='<div class="workspace member-error"><h1>暫時無法確認登入狀態</h1><p>請檢查網絡後重新整理。</p><a class="link" href="/">返回主頁</a></div>';return}if(badSince<began-1000)toast('');const path=location.pathname;let view=path.split('/')[2]||'home';$('#app').innerHTML=({home:dashboard,attendance,songs:songScreen,rooms,ppt:slidesScreen,resources:library.screen,updates:updatesScreen}[view]||dashboard)();document.title=`${view==='home'?'肢體專區':(navItems.find(x=>x[0]===view)?.[1]||'肢體專區')+'・肢體專區'}・信望愛福音會筲箕灣堂`;bind();if(view==='resources')library.load(sequence);if(view==='attendance')loadAttendance(sequence);if(view==='songs')loadSongs(sequence);if(view==='ppt')loadSlides(sequence);if(view==='updates')loadUpdates(sequence);if(view==='home')loadRecentUpdates(sequence);window.scrollTo({top:0,behavior:'instant'})}
 // ----- 網站更新: internal log of website changes. Every 會友 reads; only 網站管理員 writes. -----
 // 「新」 marks entries added since this browser last opened the page (localStorage, this device only).
 const UP_API='/api/updates',UP_SEEN='fhcem-updates-seen';
@@ -1436,4 +1456,4 @@ function attInPlace(){
 }
 // 會友消息 and 內容管理 are separate pages, so their links load normally.
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/members/"]');if(!a||/^\/members\/(news|edit)\//.test(a.getAttribute('href'))||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||a.target)return;e.preventDefault();const url=a.getAttribute('href');if(url!==location.pathname+location.search)go(url);else route()});
-window.addEventListener('popstate',()=>{if(!attInPlace())route()});window.addEventListener('pageshow',e=>{if(e.persisted){$('#app').innerHTML='';route()}});route();
+window.addEventListener('popstate',()=>{if(!attInPlace())route()});window.addEventListener('pageshow',e=>{if(e.persisted){known=null;$('#app').innerHTML='';route()}});route();

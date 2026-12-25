@@ -7,7 +7,7 @@ import { libraryApi } from './library.js';
 import { updatesApi } from './updates.js';
 import { cmsApi, cmsAccess, cmsFile, withLive, unseenChanges } from './cms.js';
 import { googleLogin, googleLoginOn, loginButton } from './google-login.js';
-import { configured, passwordMatches, sessionCookie, clearCookie, authenticated, revokeSession, SessionStorageUnavailable } from './auth.js';
+import { COOKIE, configured, passwordMatches, sessionCookie, clearCookie, authenticated, revokeSession, SessionStorageUnavailable } from './auth.js';
 import { identify, readLink } from './unit-access.js';
 // Member views share one protected page; the script picks the view from the path.
 const MEMBER_VIEWS = ['attendance', 'songs', 'rooms', 'ppt', 'resources', 'updates'];
@@ -61,6 +61,33 @@ export function siteRedirect(url) {
 }
 const PRIVATE_PREFIXES = ['/members', '/api/', '/login', '/attendance', '/files/'];
 export const indexable = url => url.hostname === CANONICAL_HOST && !PRIVATE_PREFIXES.some(p => url.pathname.startsWith(p));
+// Who is logged in, as the browser is told. The 肢體專區 pages bring this answer with them, so opening
+// one needs no second request; /api/session gives it again later.
+async function sessionAnswer(request, env, session) {
+ if(!session)return await readLink(request,env)?{authenticated:false,link:true}:{authenticated:false};
+ // `types`: the kinds of content this person edits, for the 「編輯」 links on the public pages.
+ const can=cmsAccess(session),n=can.admin?await unseenChanges(env,session.editor?.name):null;
+ return {authenticated:true,role:session.role,edit:can.edit,...(can.edit?{types:can.types}:{}),...(n?{changes:n.content+n.people}:{})};
+}
+// The scripts of 肢體專區 have a version in their address, so a browser keeps them until they change.
+// They hold no member data (the same text is in the public repository).
+const versions=new Map();
+async function versionOf(text) {
+ if(!versions.has(text))versions.set(text,Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))).slice(0,6),b=>b.toString(16).padStart(2,'0')).join(''));
+ return versions.get(text);
+}
+async function memberScriptFile(request, text) {
+ const kept=new URL(request.url).searchParams.get('v')===await versionOf(text);
+ return new Response(request.method==='HEAD'?null:text,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':kept?'private, max-age=31536000, immutable':'no-store'}});
+}
+async function memberPage(request, env, html, session, address='', script='') {
+ const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'};
+ if(request.method==='HEAD')return new Response(null,{headers});
+ const answer=JSON.stringify(await sessionAnswer(request,env,session)).replace(/</g,'\\u003c'),version=script&&await versionOf(script);
+ let text=html.replace('</head>',()=>`<script type="application/json" id="session">${answer}</script>\n</head>`);
+ if(script)text=text.replace(`"${address}"`,`"${address}?v=${version}"`);
+ return new Response(text,{headers});
+}
 async function handle(request, env, { memberScript, memberHTML, editScript, editHTML, newsHTML, waitUntil }) {
  const url=new URL(request.url), path=url.pathname;
  if (path==='/api/login'||path==='/api/logout') {
@@ -86,11 +113,7 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
  if(path.startsWith('/api/auth/google/'))return googleLogin(request,env);
  if(request.method!=='GET'&&request.method!=='HEAD')return json({error:'method_not_allowed'},405);
  if(path==='/api/session'){
-  const session=await authenticated(request,env);
-  // `types`: the kinds of content this person edits, for the 「編輯」 links on the public pages.
-  const can=session&&cmsAccess(session),n=can?.admin?await unseenChanges(env,session.editor?.name):null;
-  if(session)return json({authenticated:true,role:session.role,edit:can.edit,...(can.edit?{types:can.types}:{}),...(n?{changes:n.content+n.people}:{})});
-  return json(await readLink(request,env)?{authenticated:false,link:true}:{authenticated:false});
+  return json(await sessionAnswer(request,env,await authenticated(request,env)));
  }
  if(path==='/api/member-resources')return memberResources(request,env);
  if(path.startsWith('/api/'))return json({error:'not_found'},404);
@@ -100,19 +123,19 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
   const session=await authenticated(request,env);
   if(!session)return path.endsWith('.js')?json({error:'authentication_required'},401):new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(path),'Cache-Control':'no-store'}});
   if(path!=='/members/news/'&&!cmsAccess(session).edit)return path.endsWith('.js')?json({error:'forbidden'},403):new Response(null,{status:302,headers:{Location:'/members/','Cache-Control':'no-store'}});
-  const [text,type]=path==='/members/news/'?[newsHTML,'text/html']:path==='/members/edit/'?[editHTML,'text/html']:[editScript,'text/javascript'];
-  const page=new Response(request.method==='HEAD'?null:text,{headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'}});
-  return path==='/members/news/'?withLive(page,env):page;
+  if(path.endsWith('.js'))return memberScriptFile(request,editScript);
+  return path==='/members/news/'?withLive(await memberPage(request,env,newsHTML,session),env):memberPage(request,env,editHTML,session,'/members/edit/app.js',editScript);
  }
  if(path==='/members'||path.startsWith('/members/')) {
   if(path==='/members'||MEMBER_VIEWS.some(v=>path===`/members/${v}`))return new Response(null,{status:301,headers:{Location:path+'/'}});
-  if(!await authenticated(request,env)&&!(LINK_PATHS.includes(path)&&await readLink(request,env))) {
+  const session=await authenticated(request,env);
+  if(!session&&!(LINK_PATHS.includes(path)&&await readLink(request,env))) {
    if(path==='/members/app.js')return json({error:'authentication_required'},401);
    const next=memberPagePath(path)?path:'/members/';
    return new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(next),'Cache-Control':'no-store'}});
   }
-  if(path==='/members/app.js')return new Response(request.method==='HEAD'?null:memberScript,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}});
-  if(memberPagePath(path))return withLive(new Response(request.method==='HEAD'?null:memberHTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}}),env);
+  if(path==='/members/app.js')return memberScriptFile(request,memberScript);
+  if(memberPagePath(path))return withLive(await memberPage(request,env,memberHTML,session,'/members/app.js',memberScript),env);
   return new Response('Not found',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
  }
  // Test addresses (workers.dev etc.) stay out of search engines; www serves public/robots.txt.
@@ -138,6 +161,11 @@ export async function respond(request, env, files) {
  // Static PDFs open in the browser; API PDFs (詩歌庫) set their own inline/attachment name.
  if(new URL(request.url).pathname.endsWith('.pdf')&&response.headers.get('Content-Type')?.includes('application/pdf')&&!response.headers.has('Content-Disposition'))response.headers.set('Content-Disposition','inline');
  if(!indexable(new URL(request.url)))response.headers.set('X-Robots-Tag','noindex, nofollow, noarchive');
+ // A visitor's browser may show a public page again for a minute without asking. Someone who is
+ // logged in always gets the newest page, so an editor sees a change at once.
+ else if(request.method==='GET'&&response.status===200&&(response.headers.get('Content-Type')||'').includes('text/html')&&!(request.headers.get('Cookie')||'').includes(COOKIE+'=')) {
+  response.headers.set('Cache-Control','public, max-age=60');response.headers.set('Vary','Cookie');
+ }
  response.headers.set('X-Content-Type-Options','nosniff');
  response.headers.set('Referrer-Policy','no-referrer');
  const memberPage = memberPagePath(new URL(request.url).pathname) && response.status === 200;

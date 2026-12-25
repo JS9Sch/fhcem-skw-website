@@ -423,7 +423,7 @@ test('router: /api/songs/* behind the login, /members/songs/ still the member pa
   assert.equal((await respond(new Request(BASE + '/api/songs/list'), env, files)).status, 401);
   const member = await cookieFor(env, 'member');
   const r = await respond(new Request(BASE + '/api/songs/list', { headers: { Cookie: member } }), env, files);
-  assert.equal(r.status, 200); assert.equal(r.headers.get('Cache-Control'), 'no-store');
+  assert.equal(r.status, 200); assert.equal(r.headers.get('Cache-Control'), 'private, no-cache');
   assert.equal((await respond(new Request(BASE + '/members/songs/', { headers: { Cookie: member } }), env, files)).status, 200);
   assert.equal((await respond(new Request(BASE + '/api/google/connect', { headers: { Cookie: member } }), env, files)).status, 403);
 });
@@ -562,6 +562,20 @@ test('list: kept ready-made, never out of date', async () => {
   assert.equal((await member('GET', 'list')).data.total, 1); console.error = log;
 });
 
+test('list: a browser that has it is only told that it is the same, and only while it is', async () => {
+  const env = environment(); await asStaff(env);
+  const cookie = {}; for (const role of ['member', 'staff', 'admin']) cookie[role] = await cookieFor(env, role);
+  const ask = async (role, tag, path = 'list') => { const r = await respond(new Request(BASE + '/api/songs/' + path, { headers: { ...(cookie[role] ? { Cookie: cookie[role] } : {}), ...(tag ? { 'If-None-Match': tag } : {}) } }), env, {}); return { status: r.status, tag: r.headers.get('ETag'), kept: r.headers.get('Cache-Control'), text: await r.text() }; };
+  const staff = client(env, cookie.staff), id = (await staff('POST', 'song', { title_zh: '甲' })).data.song.id, a = await ask('member');
+  assert.deepEqual([a.status, a.kept], [200, 'private, no-cache']); assert.equal((await ask('member')).tag, a.tag, 'the same after it was made and kept');
+  for (const t of [a.tag, 'W/' + a.tag]) { const same = await ask('member', t); assert.deepEqual([same.status, same.text, same.tag], [304, '', a.tag]); }
+  // Another role, a changed list, another version or a wrong tag: the whole list.
+  const s = await ask('staff', a.tag); assert.equal(s.status, 200); assert.equal(JSON.parse(s.text).can.edit, true); assert.equal((await ask('staff', s.tag)).status, 304); assert.equal((await ask('member', s.tag)).status, 200);
+  for (const t of ['"view."', '""', '*', '"view.1:0"', '"view.%"']) assert.equal((await ask('member', t)).status, 200, t);
+  await staff('PATCH', 'song', { id, title_zh: '乙', title_en: '', tags: [] }); const b = await ask('member', a.tag); assert.equal(b.status, 200); assert.equal(JSON.parse(b.text).songs[0].title_zh, '乙'); assert.notEqual(b.tag, a.tag); assert.equal((await ask('member', b.tag)).status, 304);
+  // Nothing without a login; searches and 管理員 (whose answer has backup_problem) are never kept.
+  assert.equal((await ask('nobody', b.tag)).status, 401); assert.deepEqual([(await ask('admin')).kept, (await ask('admin')).tag], ['no-store', null]); assert.equal((await ask('member', b.tag, 'list?q=' + encodeURIComponent('乙'))).kept, 'no-store');
+});
 test('歌詞 search: packed 100 songs to a row, made again only where something changed', async () => {
   const env = environment(); await asStaff(env);
   const staff = client(env, await cookieFor(env, 'staff')), raw = env.ATT_DB.raw, { batch } = env.ATT_DB;

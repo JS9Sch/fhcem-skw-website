@@ -23,7 +23,8 @@ const side=document.querySelector('.side-nav[data-view]');
 if(side){
   let edit=side.dataset.view==='edit';try{edit=edit||!!localStorage.getItem('fhcem-editor')}catch{}
   side.innerHTML=links(side.dataset.view,{edit});
-  fetch('/api/session',{cache:'no-store'}).then(r=>r.json()).then(s=>{if(s.authenticated)side.innerHTML=links(side.dataset.view,{edit:!!s.edit,changes:s.changes||0})}).catch(()=>{});
+  const known=document.getElementById('session'); // the answer of /api/session, which the page brings with it
+  (known?Promise.resolve(JSON.parse(known.textContent)):fetch('/api/session',{cache:'no-store'}).then(r=>r.json())).then(s=>{if(s.authenticated)side.innerHTML=links(side.dataset.view,{edit:!!s.edit,changes:s.changes||0})}).catch(()=>{});
   document.getElementById('member-logout')?.addEventListener('click',e=>{const b=e.currentTarget;logout(b,()=>{b.textContent='登出未完成，請再試';window.ui?.toast(null,'登出未完成，請檢查網絡後再試。','bad')})});
   if(side.dataset.view==='news')side.closest('.member-shell').insertAdjacentHTML('afterbegin',bar('news'));
 }

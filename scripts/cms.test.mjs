@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { sessionCookie } from '../src/auth.js';
-import { respond } from '../src/router.js';
+import { respond, CANONICAL_HOST } from '../src/router.js';
 import { cmsNightly, liveHtml } from '../src/cms.js';
 import { normalEmail } from '../src/people.js';
 import { PERMS, TEMPLATES, CONTENT, LIBRARY, TOOLS, tidyPerms, can, roleFor } from '../src/access.js';
@@ -34,7 +34,7 @@ function environment() {
     ASSETS: { fetch: async r => { const p = new URL(r.url).pathname.slice(1), html = PAGES[p + (p === '' || p.endsWith('/') ? 'index.html' : '')]; return new Response(html ?? PAGES['404.html'], { status: html ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: '"x"' } }); } },
   };
 }
-const TEXT = { memberScript: '', memberHTML: PAGES['../src/member-index.txt'], editScript: 'edit', editHTML: PAGES['../src/edit-index.txt'], newsHTML: PAGES['../src/news-index.txt'] };
+const TEXT = { memberScript: 'member', memberHTML: PAGES['../src/member-index.txt'], editScript: 'edit', editHTML: PAGES['../src/edit-index.txt'], newsHTML: PAGES['../src/news-index.txt'] };
 async function client(env, role, person) {
   let cookie = '';
   // role alone = a row from before permissions; perms = a row of now.
@@ -380,13 +380,68 @@ test('a failed backup is shown to the 管理員; a backup file restores everythi
   for (const t of ['cms_items', 'cms_versions']) assert.deepEqual(other.ATT_DB.raw.prepare(`SELECT * FROM ${t} ORDER BY id`).all(), env.ATT_DB.raw.prepare(`SELECT * FROM ${t} ORDER BY id`).all());
 });
 
-test('pages read only what they can show', async () => {
-  const env = environment(), c = await client(env, 'admin'), add1 = env.ATT_DB.raw.prepare("INSERT INTO cms_items (type, data, created_at, updated_at, updated_by) VALUES (?, ?, '2026-01-01T00:00:00Z', '', '')");
+test('肢體專區 pages bring the login answer; browsers keep the scripts of this version, 公開 files and, for a minute, public pages', async () => {
+  const env = environment(), open = await client(env), member = await client(env, 'member'), admin = await client(env, 'admin'), given = t => JSON.parse(/<script type="application\/json" id="session">(.*)<\/script>/.exec(t)[1]);
+  for (const [who, path] of [[member, '/members/'], [member, '/members/songs/'], [member, '/members/news/'], [admin, '/members/'], [admin, '/members/news/'], [admin, '/members/edit/']]) {
+    const page = await who('GET', path); assert.equal(page.status, 200); assert.equal(page.headers.get('Cache-Control'), 'no-store'); assert.deepEqual(given(page.text), (await who('GET', '/api/session')).json, path);
+  }
+  assert.equal(given((await member('GET', '/members/')).text).edit, false); assert.equal(given((await admin('GET', '/members/')).text).edit, true);
+  assert.equal((await open('GET', '/members/')).status, 302); assert.doesNotMatch((await open('GET', '/')).text, /id="session"/);
+  // The address of a script changes with its content. Any other address, or no login, keeps nothing.
+  for (const [who, page, address] of [[member, '/members/', '/members/app.js'], [admin, '/members/edit/', '/members/edit/app.js']]) {
+    const src = new RegExp(`src="(${address}\\?v=[0-9a-f]{12})"`).exec((await who('GET', page)).text)[1], kept = await who('GET', src);
+    assert.equal(kept.headers.get('Cache-Control'), 'private, max-age=31536000, immutable'); assert.equal((await who('GET', address)).text, kept.text);
+    for (const other of [address, address + '?v=', address + '?v=000000000000']) assert.equal((await who('GET', other)).headers.get('Cache-Control'), 'no-store', other);
+    assert.equal((await open('GET', src)).status, 401);
+  }
+  assert.equal((await member('GET', '/members/edit/app.js')).status, 403);
+  // A visitor's browser may show a page again for a minute. Never for someone logged in, a page that is not there, or a private one.
+  const life = async (who, path) => (await who('GET', path)).headers.get('Cache-Control'), cookie = async role => (await sessionCookie(env, Date.now(), { role, version: 0 })).split(';')[0], live = await cookie('member');
+  const public_ = async (path, Cookie, host = CANONICAL_HOST) => { const r = await respond(new Request('https://' + host + path, { headers: Cookie ? { Cookie } : {} }), env, TEXT); return [r.headers.get('Cache-Control'), r.headers.get('Vary')]; };
+  for (const path of ['/', '/notices/', '/about/']) assert.deepEqual(await public_(path, 'other=1'), ['public, max-age=60', 'Cookie'], path);
+  for (const [path, who, host] of [['/notices/', live], ['/', live], ['/no-such-page/'], ['/login/'], ['/members/'], ['/notices/', '', 'preview.example']]) assert.notEqual((await public_(path, who, host))[0], 'public, max-age=60', path);
+  const [a, b] = [(await admin('POST', '/api/cms/files', JPG)).json.file, (await admin('POST', '/api/cms/files', PDF)).json.file];
+  await add(admin, 'notice', { title: 'a', images: [{ id: a.id }] }); await add(admin, 'notice', { title: 'b', visibility: 'members', files: [{ id: b.id }] });
+  assert.equal(await life(open, `/files/${a.id}/x`), 'public, max-age=2592000, immutable'); assert.equal(await life(member, `/files/${b.id}/x`), 'private, no-cache'); assert.equal((await open('GET', `/files/${b.id}/x`)).status, 404);
+});
+
+test('page content is kept ready-made: one row for a page view, never out of date', async () => {
+  const env = environment(), c = await client(env, 'admin'), open = await client(env), raw = env.ATT_DB.raw, { prepare } = env.ATT_DB; let asked = [];
+  const add1 = raw.prepare("INSERT INTO cms_items (type, data, created_at, updated_at, updated_by) VALUES (?, ?, '2026-01-01T00:00:00Z', '', '')");
   for (let i = 0; i < 300; i++) { add1.run('notice', JSON.stringify({ title: 'n' + i, visibility: 'public', ends: '2026-01-02' })); add1.run('event', JSON.stringify({ title: 'e' + i, visibility: 'public', start_date: `202${i % 6}-01-01` })); }
-  await add(c, 'event', { title: '未來活動', start_date: day(9) });
-  const counts = [], prepare = env.ATT_DB.prepare; env.ATT_DB.prepare = sql => { const st = prepare(sql), bind = st.bind; st.bind = (...a) => { const s = bind(...a), all = s.all; s.all = async () => { const r = await all(); counts.push(r.results.length); return r; }; return s; }; return st; };
-  await c('GET', '/about/'); await c('GET', '/notices/'); assert.ok(Math.max(...counts) <= 1, String(counts));
-  assert.match((await c('GET', '/activities/')).text, /未來活動[\s\S]*過往活動（12）/);
+  env.ATT_DB.prepare = sql => { asked.push(sql); return prepare(sql); };
+  const see = async (path, who = open) => { asked = []; const r = await who('GET', path); assert.ok([200, 404].includes(r.status)); return [r.text, asked.filter(q => /cms_(items|settings)/.test(q)).length]; };
+  // After each change the items are read again once; the next view is the same page from one row.
+  const fresh = async (what, path = '/notices/') => { const [t, n] = await see(path), [u, m] = await see(path); assert.ok(n > 0, what + ': read again'); assert.equal(m, 0, what + ': kept'); assert.equal(u, t, what); return t; };
+  await fresh('first'); for (const p of ['/', '/about/', '/activities/', '/contact/', '/meetings/', '/no-such-page/']) assert.equal((await see(p))[1], 0, p); assert.equal((await see('/members/', await client(env, 'member')))[1], 0);
+  assert.ok(JSON.parse(raw.prepare('SELECT body FROM cms_live').get().body).rows.length < 120, 'ended 通告 and old 活動 are left out');
+  const n = (await add(c, 'notice', { title: '第一則' })).json.item; assert.match(await fresh('publish'), /第一則/);
+  await c('PUT', '/api/cms/items', { id: n.id, version: 1, data: { title: '第二則', urgent: true, urgent_until: hkNow(Date.now() + 3600e3) } }); assert.match(await fresh('edit and 緊急橫額', '/about/'), /class="urgent"[\s\S]*第二則/); assert.match((await see('/notices/'))[0], /第二則/);
+  await c('DELETE', '/api/cms/items', { id: n.id, version: 2 }); assert.doesNotMatch(await fresh('removed', '/about/'), /第二則/);
+  await c('POST', '/api/cms/restore', { id: n.id, version: 3, to: 1 }); assert.match(await fresh('restored'), /第一則/);
+  const cards = [1, 2].map(i => add(c, 'notice', { title: `卡${i}號`, home: true, home_to: day(2) })), ids = []; for (const x of cards) ids.push((await x).json.item.id);
+  const order = t => [...t.matchAll(/卡(\d)號/g)].map(m => m[1]).join(''); await fresh('cards', '/');
+  await c('PUT', '/api/cms/settings', { home_order: ids }); assert.equal(order(await fresh('order on the home page', '/')).slice(0, 2), '12'); await c('PUT', '/api/cms/settings', { home_order: [...ids].reverse() }); assert.equal(order(await fresh('other order', '/')).slice(0, 2), '21');
+  raw.exec("UPDATE cms_settings SET value = '5' WHERE key = 'admin_seen'"); assert.equal((await see('/'))[1], 0, 'a setting no page uses');
+  raw.exec("PRAGMA foreign_keys = OFF; DELETE FROM cms_items WHERE type = 'notice'; PRAGMA foreign_keys = ON"); assert.doesNotMatch(await fresh('restored from a backup'), /第一則/);
+  // A change while the row is being made: that row is not kept.
+  raw.exec('UPDATE cms_live SET rev = rev + 1'); let once = true; const listen = env.ATT_DB.prepare;
+  env.ATT_DB.prepare = sql => { if (once && sql.startsWith('UPDATE cms_live')) { once = false; add1.run('notice', JSON.stringify({ title: '同時加入', visibility: 'public' })); } return listen(sql); };
+  await see('/notices/'); assert.match(await fresh('change meanwhile'), /同時加入/);
+  // The page is still right when the row cannot be kept (for example, over the daily limit of writes).
+  raw.exec('UPDATE cms_live SET rev = rev + 1'); const log = console.error; console.error = () => {};
+  env.ATT_DB.prepare = sql => sql.startsWith('UPDATE cms_live') ? { bind: () => ({ run: async () => { throw new Error('limit'); } }) } : prepare(sql);
+  assert.match((await open('GET', '/notices/')).text, /同時加入/); console.error = log;
+});
+
+test('a file is open to everyone exactly while a published 公開 item uses it', async () => {
+  const env = environment(), c = await client(env, 'admin'), open = await client(env), f = (await c('POST', '/api/cms/files', JPG)).json.file, url = `/files/${f.id}/x`, raw = env.ATT_DB.raw;
+  const status = async () => { const before = (await open('GET', url)).status; await open('GET', '/notices/'); const after = (await open('GET', url)).status; assert.equal(before, after, 'before and after the row is made'); return after; };
+  assert.equal(await status(), 404); const n = (await add(c, 'notice', { title: 'a', images: [{ id: f.id }] })).json.item; assert.equal(await status(), 200);
+  raw.prepare("UPDATE cms_items SET data = json_set(data, '$.ends', '2026-01-01') WHERE id = ?").run(n.id); assert.equal(await status(), 200, 'ended, still published');
+  await c('PUT', '/api/cms/items', { id: n.id, version: 1, data: { title: 'a', visibility: 'members', images: [{ id: f.id }] } }); assert.equal(await status(), 404);
+  await c('PUT', '/api/cms/items', { id: n.id, version: 2, data: { title: 'a', images: [{ id: f.id }] } }); assert.equal(await status(), 200);
+  await c('DELETE', '/api/cms/items', { id: n.id, version: 3 }); assert.equal(await status(), 404);
 });
 
 test('database outage: pages, banner and pictures come from the live copy; members-only stays private', async () => {

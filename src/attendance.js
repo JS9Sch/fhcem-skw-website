@@ -241,10 +241,13 @@ async function history(ctx) {
 
 async function listMembers(ctx) {
   const g = await allowedGroup(ctx, ctx.url.searchParams.get('group'), 'fellowship');
-  // marks = how many roll-call records the person has; the page shows it before deleting.
-  const rows = (await db(ctx.env).prepare(`SELECT m.id, m.display_name AS name, m.status, (SELECT COUNT(*) FROM attendance a WHERE a.member_id = m.id) AS marks
+  // ?count=<id>: how many roll-call records that person has; the page shows it before deleting. The
+  // list itself only says whether there are any, because counting reads every record.
+  const count = Number(ctx.url.searchParams.get('count'));
+  if (count) return [(await db(ctx.env).prepare('SELECT id, (SELECT COUNT(*) FROM attendance WHERE member_id = m.id) AS marks FROM members m WHERE id = ? AND group_id = ?').bind(count, g.id).first()) || fail(404, 'member_not_found')];
+  const rows = (await db(ctx.env).prepare(`SELECT m.id, m.display_name AS name, m.status, EXISTS (SELECT 1 FROM attendance a WHERE a.member_id = m.id) AS marked
     FROM members m WHERE m.group_id = ? ORDER BY m.id`).bind(g.id).all()).results;
-  return [{ group: publicGroup(g, false), members: rows }];
+  return [{ group: publicGroup(g, false), members: rows.map(m => ({ ...m, marked: !!m.marked })) }];
 }
 async function nameTaken(env, groupId, name, exceptId = 0) {
   return !!await db(env).prepare("SELECT 1 FROM members WHERE group_id = ? AND display_name = ? AND status = 'active' AND id != ?").bind(groupId, name, exceptId).first();

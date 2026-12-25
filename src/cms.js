@@ -54,8 +54,29 @@ async function pageRows(db, types, hk) {
     OR (type = 'notice' AND ${get('urgent_until')} > ?))`).bind(...types, day, day, hk).all();
   return results.map(row);
 }
+// The content of every page is kept ready-made in cms_live: one row to read for a page view, however
+// many items there are. Its triggers (migrations/0011_ready_made.sql) mark it out of date after a
+// change and the next visit makes it again. Items left out because they had ended stay ended until
+// someone changes them. After changing what is kept, raise LIVE_FORMAT.
+const LIVE_FORMAT = 1, PAGE_SETTING = /^(home|edited)_/, isMade = kept => kept.made === `${LIVE_FORMAT}:${kept.rev}`;
+async function pageData(db, types, now) {
+  const part = types.length ? 'body' : 'banner', kept = await db.prepare(`SELECT rev, made, ${part} AS data FROM cms_live WHERE id = 1`).first();
+  if (isMade(kept)) return JSON.parse(kept.data);
+  const [settings, rows, open] = await Promise.all([cmsSettings(db), pageRows(db, Object.keys(TYPES), hkNow(now)),
+    db.prepare("SELECT type, data FROM cms_items WHERE state = 'active' AND json_extract(data, '$.visibility') = 'public'").all()]);
+  const all = { settings: Object.fromEntries(Object.entries(settings).filter(([k]) => PAGE_SETTING.test(k))), rows }, banner = { ...all, rows: rows.filter(r => r.type === 'notice' && r.data.urgent_until > hkNow(now)) };
+  const files = [...new Set(open.results.flatMap(r => fileIds(r.type, JSON.parse(r.data))))].join(' ');
+  // Not kept if something changed meanwhile. The page is right even when this fails.
+  await db.prepare('UPDATE cms_live SET made = ?, body = ?, banner = ?, files = ? WHERE id = 1 AND rev = ?').bind(`${LIVE_FORMAT}:${kept.rev}`, JSON.stringify(all), JSON.stringify(banner), files, kept.rev).run().catch(e => console.error('cms_live: not kept', e?.message));
+  return types.length ? all : banner;
+}
+// Is the file in a published 公開 item?
+async function openToAll(db, id) {
+  const kept = await db.prepare('SELECT rev, made, instr(files, ?) > 0 AS y FROM cms_live WHERE id = 1').bind(id).first();
+  return isMade(kept) ? !!kept.y : !!await db.prepare("SELECT 1 AS y FROM cms_items WHERE state = 'active' AND json_extract(data, '$.visibility') = 'public' AND instr(data, ?) > 0 LIMIT 1").bind(id).first();
+}
 export async function liveHtml(html, env, { now = Date.now(), change } = {}) {
-  const [settings, stored] = await Promise.all([cmsSettings(env.ATT_DB), pageRows(env.ATT_DB, typesFor(html), hkNow(now))]);
+  const { settings, rows: stored } = await pageData(env.ATT_DB, typesFor(html), now);
   const rows = change ? [...stored.filter(r => r.id !== change.id), change] : stored;
   return applyLive(html, { rows, settings, now });
 }
@@ -135,7 +156,7 @@ export async function cmsFile(request, env) {
   let f, open;
   try {
   f = await env.ATT_DB.prepare('SELECT * FROM cms_files WHERE id = ?').bind(id).first(); if (!f) return none();
-  open = await env.ATT_DB.prepare("SELECT 1 AS y FROM cms_items WHERE state = 'active' AND json_extract(data, '$.visibility') = 'public' AND instr(data, ?) > 0 LIMIT 1").bind(id).first();
+  open = await openToAll(env.ATT_DB, id);
   } catch {
     // D1 is down: only files of 公開 items in the live copy, if Cloudflare still has them cached.
     const copy = await readCopy(env).catch(() => null);
@@ -143,8 +164,9 @@ export async function cmsFile(request, env) {
     f = { ...f, mime: { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' }[f.name.split('.').pop()] }; open = true;
   }
   if (!open && !await authenticated(request, env)) return none();
-  // A file never changes under its id, so a browser that has it only needs the permission check.
-  const cache = { ETag: `"${id}"`, 'Cache-Control': open ? 'public, max-age=300' : 'private, no-cache' };
+  // A file never changes under its id. A browser keeps a 公開 file for 30 days without asking (every
+  // question is a Worker request); for the others it only needs the permission check.
+  const cache = { ETag: `"${id}"`, 'Cache-Control': open ? 'public, max-age=2592000, immutable' : 'private, no-cache' };
   if (request.headers.get('If-None-Match')?.includes(id)) return new Response(null, { status: 304, headers: cache });
   let body = await cached(id);
   if (!body) {

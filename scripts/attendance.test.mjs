@@ -451,7 +451,7 @@ test('deleting a person: records go too, totals drop, the link may only delete s
   const add = async (name, group = 'paul') => (await staff.call('POST', 'members', { group, name })).body.member.id, a = await add('測試甲'), b = await add('測試乙'), c = await add('測試丙'), other = await add('測試丁', 'david');
   const mark = (member, status, scheduled_date = '2026-10-31') => staff.call('PUT', 'mark', { group: 'paul', kind: 'regular', scheduled_date, member, status }), del = (who, id, marks) => who.call('DELETE', 'members', { id, marks });
   await mark(a, 'present'); await mark(a, 'leave', '2026-10-24'); await mark(b, 'present');
-  assert.deepEqual((await phone.call('GET', 'members?group=paul')).body.members.map(m => m.marks), [2, 1, 0]);
+  assert.deepEqual((await phone.call('GET', 'members?group=paul')).body.members.map(m => m.marked), [true, true, false]);
   assert.equal((await del(member, c, 0)).status, 403); assert.equal((await del(phone, other, 0)).body.error, 'forbidden');
   assert.equal((await del(phone, a, 2)).body.error, 'member_has_marks'); assert.equal((await del(staff, a, 1)).body.error, 'member_changed'); assert.equal((await del(staff, a)).body.error, 'member_changed');
   assert.equal(n('SELECT COUNT(*) AS n FROM members'), 4); assert.equal(n('SELECT COUNT(*) AS n FROM attendance'), 3);
@@ -459,7 +459,7 @@ test('deleting a person: records go too, totals drop, the link may only delete s
   await staff.call('PATCH', 'members', { id: a, status: 'left' }); assert.deepEqual((await del(staff, a, 2)).body, { deleted: a, marks: 2 });
   assert.equal(n('SELECT COUNT(*) AS n FROM attendance'), 1); assert.equal(n('SELECT COUNT(*) AS n FROM meetings'), 2);
   assert.equal((await staff.call('GET', 'history?group=paul')).body.items.find(x => x.scheduled_date === '2026-10-31').total, 1);
-  assert.deepEqual((await staff.call('GET', 'members?group=paul')).body.members, [{ id: b, name: '測試乙', status: 'active', marks: 1 }]);
+  assert.deepEqual((await staff.call('GET', 'members?group=paul')).body.members, [{ id: b, name: '測試乙', status: 'active', marked: true }]);
   assert.equal((await mark(a, 'present')).body.error, 'invalid_member', 'a tap still waiting on another phone is refused'); assert.equal((await del(staff, a, 0)).status, 404);
   assert.ok(await add('測試甲') > other, 'ids are never used again'); assert.equal((await del(admin, b, 1)).status, 200);
 });
