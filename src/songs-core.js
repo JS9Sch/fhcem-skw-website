@@ -1,17 +1,16 @@
 // 詩歌庫 rules with no I/O: title clean-up, sort order, search, Drive file names.
 // Shared by src/songs.js and the node:test suite.
 
+// Names and how they are searched: shared with the page of 詩歌庫, which searches its own list.
+import '../public/assets/songs-find.js';
+const { rank } = globalThis.songsFind;
+export const { stripLeading, searchForm, searchWords, findPlaces } = globalThis.songsFind;
+
 // Chinese titles in stroke order (ICU zh-Hant / zh-HK default collation is stroke count),
 // then songs with only an English title, A–Z.
 const zh = new Intl.Collator('zh-HK');
 const en = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 const HAN = /\p{Script=Han}/u;
-
-// Leading catalogue numbers and punctuation are not part of the name: "0002 我心所慕" → "我心所慕".
-const LEADING = /^[\s\p{P}\p{S}\d０-９]+/u;
-export const stripLeading = s => String(s ?? '').normalize('NFKC').replace(LEADING, '').trim();
-// Search form: NFKC (full-width → half-width), lower case, no spaces / punctuation / symbols.
-export const searchForm = s => stripLeading(s).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 
 export function cleanTitle(s, max = 60) {
   if (typeof s !== 'string') return '';
@@ -38,25 +37,6 @@ export function searchSongs(list, query) {
   if (!q) return sortSongs(list);
   return list.map(s => [rank(searchWords(s), q), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0] || compareSongs(a[1], b[1])).map(([, s]) => s);
 }
-// What a search looks at in a song: its titles and its tags. The song list keeps them ready-made.
-export const searchWords = song => [[song.title_zh, song.title_en].map(searchForm).filter(Boolean), (song.tags || []).map(searchForm)];
-function rank([titles, tags], q) {
-  let best = 9;
-  for (const f of titles) {
-    if (f === q) best = Math.min(best, 0);
-    else if (f.startsWith(q)) best = Math.min(best, 1);
-    else if (f.includes(q)) best = Math.min(best, 2);
-  }
-  // A tag that matches (「其他」, 「只有鼓譜」) puts the song after every title match.
-  return best === 9 && tags.some(t => t.includes(q)) ? 3 : best;
-}
-// The same search on the ready-made words of a list already in order: the places of the songs found.
-export function findPlaces(words, query) {
-  const q = searchForm(query), found = [];
-  words.forEach((w, i) => { const r = rank(w, q); if (r < 9) found.push([r, i]); });
-  return found.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, i]) => i);
-}
-
 // 調: one of the 12 major keys written the usual way (B♭, F♯…), optional minor "m"; '' = none.
 const KEY = /^([A-Ga-g])([b♭#♯]?)(m?)$/;
 export function cleanKey(s) {

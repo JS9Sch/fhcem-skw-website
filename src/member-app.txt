@@ -23,12 +23,12 @@ function title(t,p,action=''){return `<div class="work-title"><div><h1>${t}</h1>
 function dashboard(){return workShell('home',title('歡迎回來','從今天要做的事開始。')+`<div class="quick-links">${navItems.filter(x=>x[0]==='attendance'||x[0]==='songs'||x[0]==='ppt'||DEV.includes(x[0])).map(([i,t,u])=>`<a class="quick-card" href="${u}">${icon(i)}<strong>${t}${DEV.includes(i)?' <span class="wip" title="這項功能仍在開發中">WIP・開發中</span>':''}</strong><small>${{attendance:'記錄出席及查看統計',songs:'樂譜及鼓譜 PDF',rooms:'查空檔、安排聚會',ppt:'選歌製成 PowerPoint'}[i]}</small></a>`).join('')}</div><div class="dashboard-grid"><section class="panel"><div class="panel-title"><h2>本週聚會</h2><span class="wip" title="這項功能仍在開發中">WIP・開發中</span></div><div class="agenda-item"><span class="agenda-time">週六<br>14:30</span><div><h3>團契聚會</h3><p>一起查經與分享</p></div></div><div class="agenda-item"><span class="agenda-time">主日<br>10:30</span><div><h3>主日崇拜</h3><p>筲箕灣堂</p></div></div><a class="text-link ui-action" href="/members/attendance/">為聚會點名 ${actionArrow()}</a></section><section class="panel"><div class="panel-title"><h2>常用資源</h2><a href="/members/resources/" class="text-link ui-action">全部 ${actionArrow()}</a></div><a class="resource-link" href="/members/resources/?tab=weekly">週刊及崇拜程序 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/?tab=monthly">月訊 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/">講道集 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/?tab=photos">相片集 <span aria-hidden="true">→</span></a><div class="outline-note">講道、週刊和月訊可在站內閱讀；相片集沿用原有 Google 入口。</div></section></div><section class="panel up-recent" aria-labelledby="up-recent-title"><div class="panel-title"><h2 id="up-recent-title">最近網站更新</h2><a href="/members/updates/" class="text-link ui-action">全部 ${actionArrow()}</a></div><div id="up-recent" aria-live="polite"><p class="att-help">正在讀取…</p></div></section>`)}
 // Search treatment adapted from Uiverse / satyamchaudharydev (see credits.html).
 function memberSearch(id,label,placeholder,clearLabel){return `<div class="ui-search"><label for="${id}">${label}</label><div class="ui-search-field"><input type="search" id="${id}" placeholder="${placeholder}" autocomplete="off"><svg class="ui-search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><button type="button" class="ui-search-clear" data-clear-search="${id}" aria-label="${clearLabel}" hidden><span aria-hidden="true">×</span></button></div></div>`}
-// update(wait): how long to wait for the next key before asking the server. Longer while Chinese is
-// being composed, when every key would otherwise be a request.
+// update(wait, composing): how long to wait for the next key before asking the server. Longer while
+// Chinese is being composed, when every key would otherwise be a request.
 function bindMemberSearch(id,update){
  const input=document.getElementById(id);if(!input)return;
  const clear=document.querySelector(`[data-clear-search="${id}"]`);
- const sync=e=>{clear.hidden=input.value.length===0;update(!input.value?0:e?.isComposing?700:350)};
+ const sync=e=>{clear.hidden=input.value.length===0;update(!input.value?0:e?.isComposing?700:350,!!e?.isComposing)};
  const reset=()=>{input.value='';sync();input.focus()};
  input.addEventListener('input',sync);input.addEventListener('compositionend',sync);clear.addEventListener('click',reset);
  input.addEventListener('keydown',event=>{if(event.key==='Escape'&&input.value){event.preventDefault();reset()}});
@@ -493,7 +493,7 @@ const SONG_ERR={backup_failed:'未能備份到教會 Google Drive，請稍後再
 const songErr=code=>SONG_ERR[code]||'未能完成，請稍後再試。';
 const SONG_KEYS=['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B','Cm','C♯m','Dm','Em','Fm','F♯m','Gm','Am','B♭m','Bm'];
 const SONG_VERSIONS=['簡譜','鋼琴','前奏','和弦','和音'],SONG_TAGS=['只有鼓譜','其他'];
-let sg={list:null,q:'',show:'all',tag:'',timer:0,asked:new Map()};
+let sg={list:null,q:'',show:'all',tag:'',timer:0,asking:false,asked:new Map()};
 const sgParams=()=>new URLSearchParams(location.search);
 function sgUrl(params={}){const q=new URLSearchParams();for(const [k,v] of Object.entries(params))if(v!==''&&v!=null)q.set(k,v);const s=q.toString();return '/members/songs/'+(s?'?'+s:'')}
 async function sgFetch(path,{method='GET',body,raw,type,progress=()=>{}}={}){
@@ -508,10 +508,10 @@ async function sgFetch(path,{method='GET',body,raw,type,progress=()=>{}}={}){
 // A search made in the last five minutes is not asked again (a letter deleted and typed back, or back
 // from a song to the list). Saving anything forgets them all, and one that found nothing is always
 // asked again, because the song may just have been added.
-function sgFind(q){
- const had=sg.asked.get(q);if(had&&Date.now()-had.at<300000)return had.answer;
- const answer=sgFetch('list?q='+encodeURIComponent(q)),mine={answer,at:Date.now()},forget=()=>{if(sg.asked.get(q)===mine)sg.asked.delete(q)};sg.asked.set(q,mine);
- answer.then(r=>{if(!r.ok||!r.data.songs.length)forget()},forget);return answer;
+function sgFind(q,only=''){
+ const path=`list?${only}q=`+encodeURIComponent(q),had=sg.asked.get(path);if(had&&Date.now()-had.at<300000)return had.answer;
+ const answer=sgFetch(path),mine={answer,at:Date.now()},forget=()=>{if(sg.asked.get(path)===mine)sg.asked.delete(path)};sg.asked.set(path,mine);
+ answer.then(r=>{if(!r.ok||!(r.data.songs||r.data.ids).length)forget()},forget);return answer;
 }
 const sgTitle=s=>s.title_zh||s.title_en;
 const sgSub=s=>s.title_zh&&s.title_en?`<span class="sg-en" lang="en">${esc(s.title_en)}</span>`:'';
@@ -553,18 +553,25 @@ async function sgList(root,sequence){
  ${sgTagFilter(r.data.tags||[])}
  <p class="sg-count" id="sg-count" role="status"></p><ol class="sg-list" id="sg-list"></ol>`;
  const input=$('#song-search');input.value=sg.q;
- bindMemberSearch('song-search',wait=>{clearTimeout(sg.timer);const q=input.value;sg.timer=setTimeout(()=>sgSearch(q,sequence),wait)});
+ bindMemberSearch('song-search',(wait,composing)=>{clearTimeout(sg.timer);const q=input.value;
+  // Names show at once; while Chinese is being composed, only when there are some.
+  if(q.trim()&&(!composing||sgNames(q).length))sgNamesFirst(q);
+  sg.timer=setTimeout(()=>sgSearch(q,sequence),wait)});
  root.querySelectorAll('[data-sg-show]').forEach(b=>b.addEventListener('click',()=>{sg.show=b.dataset.sgShow;root.querySelectorAll('[data-sg-show]').forEach(x=>x.setAttribute('aria-pressed',x===b));sgPaint(sg.q?sg.found:null)}));
  root.querySelectorAll('[data-sg-tag]').forEach(b=>b.addEventListener('click',()=>{sg.tag=b.dataset.sgTag;root.querySelectorAll('[data-sg-tag]').forEach(x=>x.setAttribute('aria-pressed',x===b));sgPaint(sg.q?sg.found:null)}));
  if(sg.q)sgSearch(sg.q,sequence);else sgPaint(null);
 }
+// Names are found in the list this page already has (public/assets/songs-find.js); only the songs whose
+// 歌詞 have the words come from the server.
+const sgNames=(q,ids)=>songsFind.find(sg.list.songs,sg.list.words||=sg.list.songs.map(songsFind.searchWords),q,ids);
+function sgNamesFirst(q){sg.q=q.trim();sg.asking=songsFind.asksWords(sg.q);sg.found=sgNames(sg.q);sgPaint(sg.found)}
 async function sgSearch(q,sequence){
- sg.q=q.trim();
- if(!sg.q){sg.found=null;sgPaint(null);return}
- const r=await sgFind(sg.q);
+ if(!q.trim()){sg.q='';sg.found=null;sgPaint(null);return}
+ sgNamesFirst(q);if(!sg.asking)return;
+ const r=await sgFind(sg.q,'only=words&');
  if(sequence!==routeSequence||!$('#sg-list')||sg.q!==q.trim())return;
- if(!r.ok){toast(songErr(r.data.error),'bad');return}
- sg.found=r.data.songs;sgPaint(sg.found);
+ sg.asking=false;if(r.ok)sg.found=sgNames(sg.q,r.data.ids);sgPaint(sg.found);
+ if(!r.ok)toast(songErr(r.data.error),'bad');
 }
 // 標籤 filter: the list API already sends every song with its tags, so the page filters
 // in place (no extra request; works the same on search results and 最近加入).
@@ -581,8 +588,8 @@ function sgPaint(found){
  const list=$('#sg-list');if(!list)return;
  const recent=sg.show==='recent'&&!found,all=found||(recent?sg.list.recent:sg.list.songs),items=sg.tag?all.filter(s=>(s.tags||[]).includes(sg.tag)):all;
  const tagNote=sg.tag?`標籤「${sg.tag}」：`:'';
- $('#sg-count').textContent=found?`${tagNote}找到 ${items.length} 首`:recent?`${tagNote}最近加入的 20 首${sg.tag?`中有 ${items.length} 首`:''}，新的在前。`:sg.tag?`${tagNote}共 ${items.length} 首。`:`共 ${sg.list.total} 首，中文歌名按筆劃排列，英文歌名在後。`;
- list.innerHTML=items.map(sgRow).join('')||`<li class="empty">${found?'沒有符合的詩歌，請換個關鍵字。':sg.tag?'沒有這個標籤的詩歌。':'詩歌庫未有歌曲。'}</li>`;
+ $('#sg-count').textContent=found?tagNote+(sg.asking?(items.length?`找到 ${items.length} 首，`:'')+'正在搜尋歌詞…':`找到 ${items.length} 首`):recent?`${tagNote}最近加入的 20 首${sg.tag?`中有 ${items.length} 首`:''}，新的在前。`:sg.tag?`${tagNote}共 ${items.length} 首。`:`共 ${sg.list.total} 首，中文歌名按筆劃排列，英文歌名在後。`;
+ list.innerHTML=items.map(sgRow).join('')||(found&&sg.asking?'':`<li class="empty">${found?'沒有符合的詩歌，請換個關鍵字。':sg.tag?'沒有這個標籤的詩歌。':'詩歌庫未有歌曲。'}</li>`);
 }
 // ----- 歌頁 -----
 async function sgSong(root,id,sequence){

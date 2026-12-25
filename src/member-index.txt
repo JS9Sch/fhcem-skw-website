@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="/assets/library.css">
 <script src="/assets/pptxgen.bundle.js" defer></script>
 <script src="/assets/slides-core.js" defer></script>
+<script src="/assets/songs-find.js" defer></script>
 <script src="/assets/ui.js" defer></script>
 <script src="/assets/member-nav.js" defer></script>
 <script src="/assets/library.js" defer></script>

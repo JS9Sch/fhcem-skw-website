@@ -576,6 +576,20 @@ test('list: a browser that has it is only told that it is the same, and only whi
   // Nothing without a login; searches and 管理員 (whose answer has backup_problem) are never kept.
   assert.equal((await ask('nobody', b.tag)).status, 401); assert.deepEqual([(await ask('admin')).kept, (await ask('admin')).tag], ['no-store', null]); assert.equal((await ask('member', b.tag, 'list?q=' + encodeURIComponent('乙'))).kept, 'no-store');
 });
+test('the page of 詩歌庫 finds names itself and asks only for 歌詞: the same answer as the API', async () => {
+  const env = environment(); await asStaff(env);
+  const staff = client(env, await cookieFor(env, 'staff')), member = client(env, await cookieFor(env, 'member')), { searchWords, asksWords, find } = globalThis.songsFind;
+  for (const [title_zh, title_en, tags, body] of [['0002 我心所慕', '', [], '主祢是我心所慕'], ['主愛', 'The Love of God', ['其他'], '神的愛何等偉大'], ['神的愛', '', [], '主愛何等長闊'], ['主愛長闊高深', '', ['只有鼓譜'], ''], ['', 'Amazing Grace', [], 'how sweet the sound'], ['奇異恩典', 'Amazing Grace', ['其他'], '奇異恩典何等甘甜']]) {
+    const id = (await staff('POST', 'song', { title_zh, title_en, tags })).data.song.id; if (body) await staff('POST', 'lyrics', { song: id, label: '中文', body });
+  }
+  const songs = (await member('GET', 'list')).data.songs, words = songs.map(searchWords); let byWords = 0;
+  for (const q of ['主', '主愛', '主 愛', '神的愛', '何等', '恩典', 'amazing', 'AMAZING  grace', 'sweet the', '其他', '只有', '袮是', '你是', '0002', '2 我心', '１２', '!!', '沒有這首', 'g', '。愛。']) {
+    const api = (await member('GET', 'list?q=' + encodeURIComponent(q))).data.songs, ids = (await member('GET', 'list?only=words&q=' + encodeURIComponent(q))).data.ids;
+    assert.deepEqual(find(songs, words, q, asksWords(q) ? ids : []), api, q); byWords += api.filter(s => s.by_lyrics).length;
+    if (!asksWords(q)) assert.equal(api.some(s => s.by_lyrics), false, q + ': nothing to ask');
+  }
+  assert.ok(byWords > 5); assert.equal((await client(env, null)('GET', 'list?only=words&q=x')).status, 401);
+});
 test('歌詞 search: packed 100 songs to a row, made again only where something changed', async () => {
   const env = environment(); await asStaff(env);
   const staff = client(env, await cookieFor(env, 'staff')), raw = env.ATT_DB.raw, { batch } = env.ATT_DB;

@@ -101,7 +101,15 @@ async function songsWithWords(env, words) {
   }
   return ids;
 }
+// The page of 詩歌庫 finds names in the list it has (public/assets/songs-find.js) and asks only this: the
+// songs whose 歌詞 have the words. Reading and matching all the titles for each search took most of the
+// 10 ms of CPU that Workers Free allows.
+async function wordsOnly(ctx) {
+  const words = lyricForm(ctx.url.searchParams.get('q') || '');
+  return [{ ids: words.length >= 2 ? [...await songsWithWords(ctx.env, words.slice(0, 60))] : [] }];
+}
 async function listSongs(ctx) {
+  if (ctx.url.searchParams.get('only') === 'words') return wordsOnly(ctx);
   const q = ctx.url.searchParams.get('q') || '', plain = !searchForm(q), role = ctx.access.edit ? 'edit.' : 'view.';
   // The browser keeps the plain list (song names only) and asks each time whether it has changed. A
   // 管理員 also gets backup_problem, which changes by itself. After going back to an older D1 by Time
