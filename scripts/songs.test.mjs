@@ -14,7 +14,7 @@ import { restoreSongsSql } from './songs-restore.mjs';
 import { sessionCookie } from '../src/auth.js';
 import { respond } from '../src/router.js';
 
-const MIGRATIONS = ['0001_attendance.sql', '0002_songs.sql', '0003_song_versions.sql', '0006_song_lyrics.sql', '0007_library.sql', '0009_song_list.sql', '0010_fewer_reads.sql'].map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
+const MIGRATIONS = ['0001_attendance.sql', '0002_songs.sql', '0003_song_versions.sql', '0006_song_lyrics.sql', '0007_library.sql', '0009_song_list.sql', '0010_fewer_reads.sql', '0012_song_credits.sql'].map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 function d1() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON'); for (const m of MIGRATIONS) db.exec(m);
@@ -173,12 +173,12 @@ test('tags: set on create and edit, kept when not sent, listed with counts, sear
   const member = client(env, await cookieFor(env, 'member')), staff = client(env, await cookieFor(env, 'staff'));
   assert.equal((await staff('POST', 'song', { title_zh: '甲', tags: '其他' })).data.error, 'invalid_tags');
   assert.equal((await staff('POST', 'song', { title_zh: '甲', tags: ['1', '2', '3', '4', '5', '6'] })).data.error, 'invalid_tags');
-  const a = (await staff('POST', 'song', { title_zh: '平安', title_en: 'Peace', copyright: 'X', copyright_guess: false, note: '', tags: ['其他', ' 其他 '] })).data.song;
+  const a = (await staff('POST', 'song', { title_zh: '平安', title_en: 'Peace', tags: ['其他', ' 其他 '] })).data.song;
   assert.deepEqual(a.tags, ['其他']);
   const b = (await staff('POST', 'song', { title_zh: '讚美' })).data.song;
   assert.deepEqual(b.tags, []);
   await staff('POST', 'song', { title_zh: '鼓聲', tags: ['只有鼓譜', '其他'] });
-  const kept = await staff('PATCH', 'song', { id: a.id, note: '改了' });
+  const kept = await staff('PATCH', 'song', { id: a.id, title_en: 'Peace 2' });
   assert.deepEqual(kept.data.song.tags, ['其他']);
   const cleared = await staff('PATCH', 'song', { id: a.id, tags: [] });
   assert.deepEqual(cleared.data.song.tags, []);
@@ -213,7 +213,7 @@ test('API: login needed, 會友 read-only, writes need Origin, 同工 make a son
   assert.equal((await staff('POST', 'song', { title_zh: '奇異恩典' }, { origin: 'https://evil.example' })).status, 403);
   assert.equal((await staff('POST', 'song', { title_zh: '' })).data.error, 'title_required');
   assert.equal((await staff('POST', 'song', { title_zh: 'Amazing' })).data.error, 'invalid_title_zh');
-  const made = await staff('POST', 'song', { title_zh: '奇異恩典', title_en: 'Amazing Grace', copyright: 'Public Domain', copyright_guess: true });
+  const made = await staff('POST', 'song', { title_zh: '奇異恩典', title_en: 'Amazing Grace', credits: { copyright: 'Public Domain' }, copyright_guess: true });
   assert.equal(made.status, 201); assert.equal(made.data.song.updated_role, '傳道同工'); assert.equal(made.data.song.copyright_guess, true);
   const dup = await staff('POST', 'song', { title_zh: '  奇異恩典！' });
   assert.equal(dup.status, 409); assert.equal(dup.data.song.id, made.data.song.id);
@@ -531,6 +531,38 @@ test('歌詞: 同工 add, edit and delete; 會友 only read; every wording is ke
   assert.equal(JSON.parse(env.ATT_DB.raw.prepare('SELECT data FROM song_lyric_versions WHERE lyric_id = ? AND version = 1').get(l.id).data).body, WORDS);
 });
 
+test('作者及版權: kept with the song, shared by its 歌詞, unless one has its own set', async () => {
+  const env = environment(); await asStaff(env); const staff = client(env, await cookieFor(env, 'staff')), member = client(env, await cookieFor(env, 'member'));
+  const song = (await staff('POST', 'song', { title_zh: '測試歌', credits: { words: '甲', other: 'x' }, copyright_guess: true })).data.song, id = song.id;
+  assert.deepEqual(song.credits, { words: '甲' }); assert.equal(song.copyright_guess, false, 'no 版權, so nothing to guess');
+  const add = (label, more) => staff('POST', 'lyrics', { song: id, label, body: '第一行', ...more }).then(r => r.data.lyrics), of = async () => (await member('GET', 'song?id=' + id)).data.lyrics.map(l => [l.label, l.own_credits, l.credits]);
+  const zh = await add('中文', { own_credits: false, credits: { words: '不會儲存' } }), en = await add('English', { own_credits: true, credits: { translator: '乙' } });
+  assert.deepEqual(await of(), [['中文', false, { words: '甲' }], ['English', true, { translator: '乙' }]], 'the whole set is replaced');
+  const s2 = (await staff('PATCH', 'song', { id, updated_at: song.updated_at, credits: { words: '丙', copyright: '某機構' }, copyright_guess: true })).data.song; assert.equal(s2.copyright_guess, true);
+  assert.deepEqual(await of(), [['中文', false, { words: '丙' }], ['English', true, { translator: '乙' }]], '估計 stays with the song'); await staff('PATCH', 'song', { id, copyright_guess: false });
+  assert.deepEqual((await of())[0][2], s2.credits);
+  assert.deepEqual((await staff('PATCH', 'song', { id, title_en: 'Test' })).data.song.credits, s2.credits, 'kept when not sent');
+  assert.equal((await staff('PATCH', 'song', { id, updated_at: '2020-01-01', title_en: 'Old' })).data.error, 'song_changed'); assert.equal((await staff('PATCH', 'song', { id, credits: [] })).data.error, 'invalid_credits');
+  // a page opened before the change: no own_credits
+  const old = (l, credits) => staff('PATCH', 'lyrics', { id: l.id, version: l.version, label: l.label, body: '改', credits }).then(r => r.data.lyrics);
+  const same = await old(zh, s2.credits); assert.equal(same.own_credits, false); assert.equal((await old(same, { words: '丁' })).own_credits, true);
+  assert.deepEqual((await staff('PATCH', 'lyrics', { ...en, own_credits: false })).data.lyrics.credits, s2.credits, 'back to those of the song');
+});
+
+test('作者及版權: moving the earlier data to the song', async () => {
+  const old = MIGRATIONS.slice(0, -1), db = new DatabaseSync(':memory:'); for (const sql of old) db.exec(sql);
+  const song = (id, copyright = '', guess = 0) => db.prepare("INSERT INTO songs (id, title_zh, copyright, copyright_guess, created_at, updated_at, updated_role) VALUES (?, ?, ?, ?, '', '', '')").run(id, '歌' + id, copyright, guess);
+  const lyric = (id, label, credits, state = 'active') => db.prepare("INSERT INTO song_lyrics (song_id, label, body, credits, search, state, created_at, updated_at, updated_role) VALUES (?, ?, '字', ?, '字', ?, '', '', '')").run(id, label, JSON.stringify(credits), state);
+  song(1, '甲社', 1); lyric(1, '中文', { words: 'a', copyright: '© 1999 甲社' }); lyric(1, 'English', { words: 'a', copyright: '© 1999 甲社' }); lyric(1, '舊', { words: 'z' }, 'deleted'); // the same: shared
+  song(2); lyric(2, 'English', { translator: 'b' }); lyric(2, '中文', { words: 'a' });                    // a pair: the Chinese set is that of the song
+  song(3, '乙社', 1); lyric(3, '第一首', { words: 'a', copyright: '乙' }); lyric(3, '第二首', {});        // several songs: nothing is mixed up
+  song(4, '丙社', 1); lyric(4, '中文', { words: 'a' }); song(5, '丁社', 0);                               // only the song had 版權
+  song(6); lyric(6, '中文', { translator: 'a' }); lyric(6, '另一中文版本', { translator: 'b' });
+  db.exec(MIGRATIONS.at(-1));
+  assert.deepEqual(db.prepare('SELECT id, credits, copyright_guess AS g FROM songs ORDER BY id').all().map(r => [r.id, JSON.parse(r.credits), r.g]), [[1, { words: 'a', copyright: '© 1999 甲社' }, 0], [2, { words: 'a' }, 0], [3, {}, 0], [4, { words: 'a', copyright: '丙社' }, 1], [5, { copyright: '丁社' }, 0], [6, {}, 0]]);
+  assert.deepEqual(db.prepare('SELECT song_id || label AS l FROM song_lyrics WHERE own_credits = 1 ORDER BY id').all().map(r => r.l), ['1舊', '2English', '3第一首', '3第二首', '6中文', '6另一中文版本']);
+});
+
 test('list: kept ready-made, never out of date', async () => {
   const env = environment(); await asStaff(env);
   const staff = client(env, await cookieFor(env, 'staff')), member = client(env, await cookieFor(env, 'member')), { prepare } = env.ATT_DB, raw = env.ATT_DB.raw;
@@ -638,6 +670,9 @@ test('每晚備份: small steps, a copy only after changes, exact restore, probl
     const all = e => e.ATT_DB.raw.prepare(`SELECT * FROM ${t} ORDER BY ${TABLES[t][0]}`).all(); assert.deepEqual(all(other), all(env), t); // `search` included
     assert.deepEqual(new Set(env.ATT_DB.raw.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name).filter(c => t !== 'song_lyrics' || c !== 'search')), new Set(TABLES[t][2]), t + ': a new column must be added to the backup');
   }
+  // a copy from before 作者及版權 moved to the song
+  const before = environment(), past = texts.map(t => t.trimEnd().split('\n').map(line => { const x = JSON.parse(line); if (x.t === 'songs') delete x.r.credits; if (x.t === 'song_lyrics') { delete x.r.own_credits; x.r.credits = '{"words":"作者"}'; } return JSON.stringify(x); }).join('\n') + '\n');
+  before.ATT_DB.raw.exec(restoreSongsSql({ ...manifest, format: 'fhcem-songs-2' }, past)); assert.ok(before.ATT_DB.raw.prepare("SELECT 1 FROM songs WHERE credits = '{\"words\":\"作者\"}'").get());
   assert.throws(() => restoreSongsSql(manifest, texts.slice(1)), /incomplete/); assert.throws(() => restoreSongsSql(manifest, [texts[0].split('\n').slice(1).join('\n'), ...texts.slice(1)]), /incomplete/); assert.throws(() => restoreSongsSql({ items: [] }, texts), /Not a/);
   // Problems are kept for the 管理員 and the step is tried again; the last good copy stays on record.
   const log = console.error; console.error = () => {};

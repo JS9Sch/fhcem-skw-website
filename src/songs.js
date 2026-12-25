@@ -47,14 +47,13 @@ async function readBytes(request, max = MAX_UPLOAD) {
 }
 
 // ---- songs ----
-const SONG_COLUMNS = 'id, title_zh, title_en, copyright, copyright_guess, note, created_at, updated_at, updated_role';
 async function songRow(env, id) {
   const n = Number(id);
   if (!Number.isSafeInteger(n) || n < 1) return null;
   return db(env).prepare("SELECT * FROM songs WHERE id = ? AND state = 'active'").bind(n).first();
 }
 const title = s => s.title_zh || s.title_en;
-const songOut = s => ({ id: s.id, title_zh: s.title_zh, title_en: s.title_en, copyright: s.copyright, copyright_guess: !!s.copyright_guess, note: s.note, tags: parseTags(s.tags), created_at: s.created_at, updated_at: s.updated_at, updated_role: s.updated_role });
+const songOut = s => ({ id: s.id, title_zh: s.title_zh, title_en: s.title_en, credits: JSON.parse(s.credits), copyright_guess: !!s.copyright_guess, tags: parseTags(s.tags), created_at: s.created_at, updated_at: s.updated_at, updated_role: s.updated_role });
 const fileOut = f => ({ id: f.id, kind: f.kind, kind_name: KINDS[f.kind], key: f.song_key, version: f.version, size: f.size, photos: f.photos, state: f.state, created_at: f.created_at, created_role: f.created_role, changed_at: f.changed_at, changed_role: f.changed_role });
 
 // What the page shows before a search, as JSON text: the songs in order, 最近加入 and the tags. Kept
@@ -135,19 +134,24 @@ async function getSong(ctx) {
   const states = ctx.access.edit ? "('current', 'old')" : "('current')";
   const files = (await db(ctx.env).prepare(`SELECT * FROM song_files WHERE song_id = ? AND state IN ${states} ORDER BY state = 'old', kind = 'drum', song_key, version <> '', version, created_at DESC`).bind(s.id).all()).results;
   const lyrics = (await db(ctx.env).prepare("SELECT * FROM song_lyrics WHERE song_id = ? AND state = 'active' ORDER BY id").bind(s.id).all()).results;
-  return [{ can: { edit: ctx.access.edit, admin: ctx.access.admin }, song: songOut(s), lyrics: lyrics.map(l => ctx.access.edit ? lyricOut(l) : { ...lyricOut(l), note: '' }), files: files.filter(f => f.state === 'current').map(fileOut), old: files.filter(f => f.state === 'old').map(fileOut) }];
+  return [{ can: { edit: ctx.access.edit, admin: ctx.access.admin }, song: songOut(s), lyrics: lyrics.map(l => lyricOut({ ...l, song_credits: s.credits, song_guess: s.copyright_guess, note: ctx.access.edit ? l.note : '' })), files: files.filter(f => f.state === 'current').map(fileOut), old: files.filter(f => f.state === 'old').map(fileOut) }];
 }
 // ---- 歌詞 ----
-const lyricOut = l => ({ id: l.id, label: l.label, body: l.body, sections: parseLyrics(l.body), sequence: JSON.parse(l.sequence), credits: JSON.parse(l.credits), note: l.note, checked: !!l.checked, version: l.version, updated_at: l.updated_at, updated_role: l.updated_role });
-const lyricRow = (env, id) => Number.isSafeInteger(Number(id)) && Number(id) > 0 ? db(env).prepare("SELECT l.* FROM song_lyrics l JOIN songs s ON s.id = l.song_id WHERE l.id = ? AND l.state = 'active' AND s.state = 'active'").bind(Number(id)).first() : null;
-function lyricFields(body) {
+// credits: those that go with these words, also on 詩歌簡報: the ones of the song, without a 版權 that is only
+// 「估計」, or its own set when own_credits.
+const sharedCredits = s => { const c = JSON.parse(s.credits); if (s.copyright_guess) delete c.copyright; return c; };
+const lyricOut = l => ({ id: l.id, label: l.label, body: l.body, sections: parseLyrics(l.body), sequence: JSON.parse(l.sequence), credits: l.own_credits ? JSON.parse(l.credits) : sharedCredits({ credits: l.song_credits, copyright_guess: l.song_guess }), own_credits: !!l.own_credits, note: l.note, checked: !!l.checked, version: l.version, updated_at: l.updated_at, updated_role: l.updated_role });
+const lyricRow = (env, id) => Number.isSafeInteger(Number(id)) && Number(id) > 0 ? db(env).prepare("SELECT l.*, s.credits AS song_credits, s.copyright_guess AS song_guess FROM song_lyrics l JOIN songs s ON s.id = l.song_id WHERE l.id = ? AND l.state = 'active' AND s.state = 'active'").bind(Number(id)).first() : null;
+// A page opened before 作者及版權 moved to the song does not send own_credits: another set is then its own.
+function lyricFields(body, song) {
   const label = cleanText(body.label, MAX_LABEL), text = cleanLyrics(body.body), sequence = cleanSequence(body.sequence ?? []), credits = cleanCredits(body.credits ?? {}), note = cleanText(body.note, 300);
   if (!label) fail(400, 'invalid_label');
   if (!text) fail(400, 'invalid_lyrics');
   if (!sequence) fail(400, 'invalid_sequence');
   if (!credits) fail(400, 'invalid_credits');
   if (note === null) fail(400, 'invalid_note');
-  return { label, body: text, sequence, credits, note, checked: body.checked === true };
+  const own = body.own_credits === undefined ? Object.keys(credits).length > 0 && JSON.stringify(credits) !== JSON.stringify(cleanCredits(sharedCredits(song))) : body.own_credits === true;
+  return { label, body: text, sequence, credits: own ? credits : {}, own_credits: own, note, checked: body.checked === true };
 }
 async function labelTaken(env, songId, label, exceptId = 0) {
   if (await db(env).prepare("SELECT 1 AS x FROM song_lyrics WHERE song_id = ? AND label = ? AND state = 'active' AND id <> ?").bind(songId, label, exceptId).first()) fail(409, 'duplicate_label');
@@ -155,11 +159,11 @@ async function labelTaken(env, songId, label, exceptId = 0) {
 async function createLyrics(ctx) {
   const s = await songRow(ctx.env, ctx.body.song);
   if (!s) fail(404, 'song_not_found');
-  const f = lyricFields(ctx.body), t = iso(ctx.now), who = ctx.access.who;
+  const f = lyricFields(ctx.body, s), t = iso(ctx.now), who = ctx.access.who;
   await labelTaken(ctx.env, s.id, f.label);
   const r = await db(ctx.env).batch([
-    db(ctx.env).prepare('INSERT INTO song_lyrics (song_id, label, body, sequence, credits, note, checked, search, created_at, updated_at, updated_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(s.id, f.label, f.body, JSON.stringify(f.sequence), JSON.stringify(f.credits), f.note, f.checked ? 1 : 0, lyricSearch(f.body), t, t, who),
+    db(ctx.env).prepare('INSERT INTO song_lyrics (song_id, label, body, sequence, credits, own_credits, note, checked, search, created_at, updated_at, updated_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(s.id, f.label, f.body, JSON.stringify(f.sequence), JSON.stringify(f.credits), f.own_credits ? 1 : 0, f.note, f.checked ? 1 : 0, lyricSearch(f.body), t, t, who),
     db(ctx.env).prepare("INSERT INTO song_lyric_versions (lyric_id, version, data, action, at, role) VALUES (last_insert_rowid(), 1, ?, 'create', ?, ?)").bind(JSON.stringify(f), t, who),
   ]);
   return [{ lyrics: lyricOut(await lyricRow(ctx.env, r[0].meta.last_row_id)) }, 201];
@@ -169,12 +173,12 @@ async function editLyrics(ctx) {
   const l = await lyricRow(ctx.env, ctx.body.id);
   if (!l) fail(404, 'lyrics_not_found');
   if (ctx.body.version !== l.version) fail(409, 'lyrics_changed');
-  const f = lyricFields(ctx.body), t = iso(ctx.now), who = ctx.access.who, v = l.version + 1;
+  const f = lyricFields(ctx.body, { credits: l.song_credits, copyright_guess: l.song_guess }), t = iso(ctx.now), who = ctx.access.who, v = l.version + 1;
   await labelTaken(ctx.env, l.song_id, f.label, l.id);
   const r = await db(ctx.env).batch([
     db(ctx.env).prepare("INSERT INTO song_lyric_versions (lyric_id, version, data, action, at, role) SELECT id, ?, ?, 'edit', ?, ? FROM song_lyrics WHERE id = ? AND version = ? AND state = 'active'").bind(v, JSON.stringify(f), t, who, l.id, l.version),
-    db(ctx.env).prepare("UPDATE song_lyrics SET label = ?, body = ?, sequence = ?, credits = ?, note = ?, checked = ?, search = ?, version = ?, updated_at = ?, updated_role = ? WHERE id = ? AND version = ? AND state = 'active'")
-      .bind(f.label, f.body, JSON.stringify(f.sequence), JSON.stringify(f.credits), f.note, f.checked ? 1 : 0, lyricSearch(f.body), v, t, who, l.id, l.version),
+    db(ctx.env).prepare("UPDATE song_lyrics SET label = ?, body = ?, sequence = ?, credits = ?, own_credits = ?, note = ?, checked = ?, search = ?, version = ?, updated_at = ?, updated_role = ? WHERE id = ? AND version = ? AND state = 'active'")
+      .bind(f.label, f.body, JSON.stringify(f.sequence), JSON.stringify(f.credits), f.own_credits ? 1 : 0, f.note, f.checked ? 1 : 0, lyricSearch(f.body), v, t, who, l.id, l.version),
   ]);
   if (!r[1].meta.changes) fail(409, 'lyrics_changed');
   return [{ lyrics: lyricOut(await lyricRow(ctx.env, l.id)) }];
@@ -185,7 +189,7 @@ async function deleteLyrics(ctx) {
   if (ctx.body.version !== l.version) fail(409, 'lyrics_changed');
   const t = iso(ctx.now), who = ctx.access.who, last = lyricOut(l);
   await db(ctx.env).batch([
-    db(ctx.env).prepare("INSERT INTO song_lyric_versions (lyric_id, version, data, action, at, role) VALUES (?, ?, ?, 'delete', ?, ?)").bind(l.id, l.version + 1, JSON.stringify({ label: last.label, body: last.body, sequence: last.sequence, credits: last.credits, note: last.note, checked: last.checked }), t, who),
+    db(ctx.env).prepare("INSERT INTO song_lyric_versions (lyric_id, version, data, action, at, role) VALUES (?, ?, ?, 'delete', ?, ?)").bind(l.id, l.version + 1, JSON.stringify({ label: last.label, body: last.body, sequence: last.sequence, credits: last.credits, own_credits: last.own_credits, note: last.note, checked: last.checked }), t, who),
     db(ctx.env).prepare("UPDATE song_lyrics SET state = 'deleted', version = version + 1, updated_at = ?, updated_role = ? WHERE id = ?").bind(t, who, l.id),
   ]);
   return [{ deleted: l.id }];
@@ -195,8 +199,11 @@ async function deleteLyrics(ctx) {
 // no Chinese title) names the Drive folder, so it must be unique.
 function songFields(body, old = {}) {
   const pick = (k, max) => { if (body[k] === undefined) return old[k] ?? ''; const v = cleanTitle(body[k], max); if (v === null) fail(400, 'invalid_' + k); return v; };
-  const out = { title_zh: pick('title_zh', 60), title_en: pick('title_en', 80), copyright: pick('copyright', 60), note: pick('note', 300),
-    copyright_guess: body.copyright_guess === undefined ? (old.copyright_guess ?? 0) : body.copyright_guess ? 1 : 0 };
+  const out = { title_zh: pick('title_zh', 60), title_en: pick('title_en', 80) };
+  const credits = cleanCredits(body.credits === undefined ? JSON.parse(old.credits ?? '{}') : body.credits);
+  if (!credits) fail(400, 'invalid_credits');
+  out.credits = JSON.stringify(credits);
+  out.copyright_guess = credits.copyright && (body.copyright_guess === undefined ? old.copyright_guess : body.copyright_guess) ? 1 : 0; // 版權 is 「估計」
   if (body.tags === undefined) out.tags = old.tags ?? '[]';
   else { const tags = cleanTags(body.tags); if (tags === null) fail(400, 'invalid_tags'); out.tags = JSON.stringify(tags); }
   if (!out.title_zh && !out.title_en) fail(400, 'title_required');
@@ -212,13 +219,15 @@ async function createSong(ctx) {
   const fields = songFields(ctx.body), dup = await duplicateOf(ctx.env, fields);
   if (dup) fail(409, 'duplicate_title', { song: { id: dup.id, title_zh: dup.title_zh, title_en: dup.title_en } });
   const t = iso(ctx.now);
-  const r = await db(ctx.env).prepare('INSERT INTO songs (title_zh, title_en, copyright, copyright_guess, note, tags, created_at, updated_at, updated_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(fields.title_zh, fields.title_en, fields.copyright, fields.copyright_guess, fields.note, fields.tags, t, t, ctx.access.who).run();
+  const r = await db(ctx.env).prepare('INSERT INTO songs (title_zh, title_en, credits, copyright_guess, tags, created_at, updated_at, updated_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(fields.title_zh, fields.title_en, fields.credits, fields.copyright_guess, fields.tags, t, t, ctx.access.who).run();
   return [{ song: songOut(await songRow(ctx.env, r.meta.last_row_id)) }, 201];
 }
 async function editSong(ctx) {
   const s = await songRow(ctx.env, ctx.body.id);
   if (!s) fail(404, 'song_not_found');
+  // The page sends the updated_at it loaded: a save over someone else's newer details is refused.
+  if (ctx.body.updated_at !== undefined && ctx.body.updated_at !== s.updated_at) fail(409, 'song_changed');
   const fields = songFields(ctx.body, s), dup = await duplicateOf(ctx.env, fields, s.id);
   if (dup) fail(409, 'duplicate_title', { song: { id: dup.id, title_zh: dup.title_zh, title_en: dup.title_en } });
   if (s.folder_id && title(fields) !== title(s)) {
@@ -226,8 +235,8 @@ async function editSong(ctx) {
     await drive.rename(s.folder_id, folderName(title(fields)));
     await db(ctx.env).prepare('DELETE FROM drive_folders WHERE drive_id = ?').bind(s.folder_id).run();
   }
-  await db(ctx.env).prepare('UPDATE songs SET title_zh = ?, title_en = ?, copyright = ?, copyright_guess = ?, note = ?, tags = ?, updated_at = ?, updated_role = ? WHERE id = ?')
-    .bind(fields.title_zh, fields.title_en, fields.copyright, fields.copyright_guess, fields.note, fields.tags, iso(ctx.now), ctx.access.who, s.id).run();
+  await db(ctx.env).prepare('UPDATE songs SET title_zh = ?, title_en = ?, credits = ?, copyright_guess = ?, tags = ?, updated_at = ?, updated_role = ? WHERE id = ?')
+    .bind(fields.title_zh, fields.title_en, fields.credits, fields.copyright_guess, fields.tags, iso(ctx.now), ctx.access.who, s.id).run();
   return [{ song: songOut(await songRow(ctx.env, s.id)) }];
 }
 // Deleting a song moves every shown file to 已刪除 (nothing is erased) and hides the song.

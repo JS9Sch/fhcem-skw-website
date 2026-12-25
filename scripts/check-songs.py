@@ -225,11 +225,11 @@ def admin_flow(browser):
     ok('second 版本 beside 標準; replacing 簡譜 leaves 標準 alone, old 簡譜 in 舊版')
     # 4. edit details
     page.locator('.sg-edit summary').click()
-    page.fill('#sg-copyright', '測試機構'); page.check('#sg-guess', force=True)
+    page.fill('#sg-copyright', '測試機構'); page.fill('#sg-words', '測試作者'); page.check('#sg-guess', force=True)
     page.get_by_role('button', name='儲存').click()
     expect(page.locator('.sg-meta')).to_contain_text('測試機構')
     expect(page.locator('.sg-guess')).to_have_text('估計')
-    ok('edit details (版權機構 估計)')
+    expect(page.locator('.sg-meta')).to_contain_text('測試作者'); ok('edit details (作者, 版權 估計)')
     # 4b. 標籤: add two, remove one, save; chip on the song page and in the list; filter and search
     page.locator('.sg-edit summary').click()
     for t in ['其他', '暫時']:

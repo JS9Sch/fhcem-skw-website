@@ -313,7 +313,7 @@
 .workspace .sg-title-en{font-size:16px;color:var(--ink-soft);margin-top:4px;overflow-wrap:anywhere}
 .workspace .sg-meta{display:grid;gap:4px;margin:14px 0}
 .workspace .sg-meta div{display:flex;gap:12px;font-size:14px}
-.workspace .sg-meta dt{font-weight:700;flex:none}
+.workspace .sg-meta dt{font-weight:700;flex:none;min-width:2.2em}.workspace .sg-meta dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .workspace .sg-guess{font-size:12px;border:1px dashed var(--tile);padding:0 5px;border-radius:2px;color:var(--ink-soft)}
 .workspace .sg-files{list-style:none;margin:0 0 16px;padding:0;border-top:1px solid var(--tile-light)}
 .workspace .sg-file{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:14px 0;border-bottom:1px solid var(--tile-light)}
@@ -342,6 +342,8 @@
 .workspace .sg-tag-add .att-pick{flex:1 1 180px;max-width:280px}
 .workspace .sg-tag-add input{padding:0 12px}
 .workspace .sg-edit summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.workspace .sg-edit-song{margin-bottom:16px}.workspace .sg-edit-song>summary{display:inline-flex;gap:8px;padding:0 16px;border:1.5px solid var(--ink-soft);border-radius:3px;list-style:none}.workspace .sg-edit-song>summary::-webkit-details-marker{display:none}.workspace .sg-edit-song>summary::after{content:'';width:7px;height:7px;border:solid;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}.workspace .sg-edit-song[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+.workspace #sg-edit{gap:28px;margin:18px 0 28px}.workspace #sg-edit .sg-set{grid-template-columns:minmax(0,1fr)}.workspace #sg-edit .att-help{margin:0}
 .workspace .sg-edit form{display:grid;gap:14px;margin-top:12px;max-width:560px}
 .workspace .sg-check{min-height:44px}
 .workspace #sg-up{display:grid;gap:18px;max-width:680px}
@@ -439,7 +441,7 @@ dialog.sg-dialog .sg-pick-list label{min-height:44px;overflow-wrap:anywhere}
 .workspace .ly-text h4 small{font-weight:400;font-size:12px;color:var(--ink-soft);border:1px dashed var(--ink-soft);border-radius:2px;padding:0 5px}
 .workspace .ly-text p{margin:0 0 12px;break-inside:avoid;overflow-wrap:anywhere}
 .workspace .ly-credits{font-size:13px;line-height:1.6;margin:4px 0 14px;display:grid;gap:2px}.workspace .ly-credits div{display:flex;gap:10px}.workspace .ly-credits dt{font-weight:700;flex:none;min-width:2.2em}.workspace .ly-credits dd{margin:0;overflow-wrap:anywhere;min-width:0}
-.workspace .ly-form{display:grid;gap:14px;max-width:640px}.workspace .ly-form .att-help{margin:0}.workspace .ly-form textarea{width:100%;resize:vertical}.workspace .ly-credit-in{display:grid;gap:12px;margin-top:10px}
+.workspace .ly-form{display:grid;gap:14px;max-width:640px}.workspace .ly-form .att-help{margin:0}.workspace .ly-form textarea{width:100%;resize:vertical}.workspace .ly-credit-in{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}.workspace .ly-own{font-size:13px;margin:16px 0 4px}.workspace .ly-own-in{display:grid;gap:8px}
 .workspace .sg-tags em.sg-hit{border-color:var(--green);color:var(--green)}
 /* 詩歌簡報. A .sl-page is a 16:9 slide; its sizes come from slides-core.js in cqw (1/9.6 of a point). */
 .workspace .sl-found{list-style:none;margin:12px 0 0;padding:0}
