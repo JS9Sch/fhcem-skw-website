@@ -25,7 +25,7 @@
   <a class="brand" href="/"><img src="/assets/img/church-seal.png" alt="" width="38" height="38"><span><b>信望愛福音會</b><small>筲箕灣堂</small></span></a>
   <nav aria-label="主選單">
     <ul class="nav"><li><a href="/about/">認識我們</a></li><li><a href="/meetings/">聚會時間</a></li><li><a href="/activities/">教會活動</a></li><li><a href="/notices/">教會通告</a></li><li><a href="/contact/">聯絡我們</a></li><li><a class="members" href="/members/" aria-current="page">肢體專區</a></li></ul>
-    <details class="menu"><summary>選單</summary><ul><li><a href="/about/">認識我們</a></li><li><a href="/meetings/">聚會時間</a></li><li><a href="/activities/">教會活動</a></li><li><a href="/notices/">教會通告</a></li><li><a href="/contact/">聯絡我們</a></li><li><a href="/members/">肢體專區</a></li></ul></details>
+    <details class="menu"><summary><span class="burger" aria-hidden="true"></span>選單</summary><ul><li><a href="/about/">認識我們</a></li><li><a href="/meetings/">聚會時間</a></li><li><a href="/activities/">教會活動</a></li><li><a href="/notices/">教會通告</a></li><li><a href="/contact/">聯絡我們</a></li><li><a href="/members/">肢體專區</a></li></ul></details>
   </nav>
 </header>
 <main id="main">
@@ -34,20 +34,6 @@
 <div class="work-main"><header id="cms-top" class="cms-top"><h1>內容管理</h1></header><div id="cms-note" role="status" aria-live="polite"></div>
 <div id="cms" class="cms"><p role="status">正在讀取內容管理…</p></div></div></div></div><div id="cms-toast" class="ui-toasts" role="status" aria-live="polite"></div>
 </main>
-<footer class="foot">
-  <div>
-    <h2>信望愛福音會筲箕灣堂</h2>
-    <p>筲箕灣道 <span class="nw">334–346</span> 號華寶商業中心 2 樓 <span class="nw">202–203</span>、<span class="nw">205–209</span> 室<br>電話及 WhatsApp <a href="tel:+85225609640">2560 9640</a>・電郵 <a href="mailto:fhcem@yahoo.com.hk">fhcem@yahoo.com.hk</a></p>
-  </div>
-  <div>
-    <h2>其他堂會</h2>
-    <ul><li><a href="/about/churches/">旺角堂・2392 3422</a></li><li><a href="/about/churches/">北角堂・2882 2482</a></li></ul>
-  </div>
-  <div>
-    <h2>網站</h2>
-    <ul><li><a href="/members/">肢體專區</a></li><li><a href="/privacy/">私隱政策</a></li><li><a href="/credits/">鳴謝及授權</a></li></ul>
-  </div>
-  <p class="copy"><span>© 信望愛福音會筲箕灣堂</span><span lang="en">Faith Hope Charity Evangelical Mission</span></p>
-</footer>
+<footer class="foot slim"><p class="rights"><span>© 信望愛福音會筲箕灣堂</span><span><a href="/">教會主頁</a><a href="/contact/">聯絡我們</a><a href="/privacy/">私隱政策</a></span></p></footer>
 </body>
 </html>

@@ -17,6 +17,8 @@ const dates = [
 const shownDates = [
   { key: 'starts', label: '開始顯示', type: 'date', half: true, help: '留空＝即時顯示。' }, { key: 'ends', label: '最後顯示日期', type: 'date', half: true, help: '留空＝一直顯示。' },
 ];
+// 團契點名: whether a 聚會 has a name list, one number, or nothing (src/rolls.js).
+const ROLLS = [['fellowship', '有名單'], ['headcount', '只填總人數'], ['none', '不用點名']];
 const home = [
   { key: 'home', label: '在首頁顯示', type: 'bool', help: '只有「公開」的項目會在首頁出現。' },
   { key: 'home_from', label: '首頁開始日期', type: 'date', half: true, when: 'home', help: '留空＝即時顯示。' }, { key: 'home_to', label: '首頁最後日期', type: 'date', half: true, when: 'home' },
@@ -32,11 +34,14 @@ export const TYPES = {
   spare: { name: '其他消息（備用區域）', one: '消息', page: '/', ordered: true, sections: [['內容', [title, body()]], ['圖片、短片及附件', [imgs(), youtube, pdfs]], ['誰可以看及顯示日期', [VISIBILITY, ...shownDates]]] },
   outside: { name: '堂外聚會推介', one: '堂外聚會', page: '/activities/', sections: [['聚會資料', [title, { key: 'host', label: '主辦機構', type: 'text', max: 60 }, ...dates, body('簡介', 1000)]], ['海報及連結', [{ key: 'url', label: '詳情連結', type: 'url' }, imgs('海報', 2)]], ['誰可以看', [VISIBILITY]]] },
   resource: { name: '信仰資源連結', one: '連結', page: '/activities/', ordered: true, sections: [['', [{ ...title, label: '名稱' }, { key: 'url', label: '連結', type: 'url', required: true }, { ...body('一句簡介', 100), type: 'text', help: '' }, VISIBILITY]]] },
-  meeting: { name: '聚會時間', one: '聚會', page: '/meetings/', ordered: true, sections: [['', [{ key: 'name', label: '聚會名稱', type: 'text', max: 30, required: true },
+  meeting: { name: '聚會時間', one: '聚會', page: '/meetings/', ordered: true, sections: [['聚會資料', [{ key: 'name', label: '聚會名稱', type: 'text', max: 30, required: true },
     { key: 'category', label: '類別', type: 'choice', options: CATEGORIES.map(c => [c, c]), initial: '團契' },
     { key: 'slots', label: '日子和時間', type: 'slots', max: 4, help: '沒有固定日子的聚會可以不加，並在備註說明。' },
-    { key: 'note', label: '備註', type: 'text', max: 40, help: '例如「每月第二週」。' },
-    { key: 'main', label: '主要崇拜（主頁顯示，時間表用紅字）', type: 'bool', help: '主頁大標題會用每週第一堂主要崇拜的時間，並自動更新。' }]]] },
+    { key: 'either', label: '每次只在其中一日聚會', type: 'bool', help: '例如「週五或週六」。點名時當作同一次聚會。' },
+    { key: 'note', label: '備註', type: 'text', max: 40, help: '例如「初中小組」。每月哪幾週會自動寫在時間表。' },
+    { key: 'main', label: '主要崇拜（主頁顯示，時間表用紅字）', type: 'bool', help: '主頁大標題會用每週第一堂主要崇拜的時間，並自動更新。' }]],
+    ['團契點名', [{ key: 'roll', label: '怎樣點名', type: 'choice', options: ROLLS, initial: 'none', help: '發佈後，「團契點名」會即時跟著更新。有名單的聚會，可在點名的「設定」選「記名」或「只記人數」。' },
+      { key: 'report', label: '月訊人數表的名稱', type: 'text', max: 20, when: 'roll', help: '與聚會名稱相同可留空。' }]]] },
   staff: { name: '同工名單', one: '同工', page: '/contact/', ordered: true, sections: [['', [{ key: 'role', label: '職銜', type: 'text', max: 12, required: true }, { key: 'name', label: '姓名及稱謂', type: 'text', max: 20, required: true, help: '只限傳道同工及幹事。' }]]] },
   weather: { name: '颱風及暴雨安排', one: '颱風及暴雨安排', page: '/notices/weather/', single: true, sections: [['', [
     { key: 'sunday', label: '主日崇拜安排', type: 'lines', max: 600, required: true }, { key: 'cancel', label: '聚會取消', type: 'lines', max: 600, required: true }, { key: 'lowered', label: '訊號除下後', type: 'lines', max: 600, required: true }]]] },
@@ -64,7 +69,13 @@ function cleanField(f, v) {
   if (f.type === 'slots') {
     if (v === undefined || v === null) return [];
     if (!Array.isArray(v) || v.length > f.max) bad(`最多 ${f.max} 個時段。`);
-    return v.map(s => DAY_NAMES.includes(s?.day) && TIME_RE.test(s?.time || '') ? { day: s.day, time: s.time } : bad('每個時段都要選日子和時間。'));
+    return v.map(s => {
+      if (!DAY_NAMES.includes(s?.day) || !TIME_RE.test(s?.time || '')) bad('每個時段都要選日子和時間。');
+      if (s.weeks === undefined && s.months === undefined) return { day: s.day, time: s.time };
+      const weeks = [1, 2, 3, 4, 5].filter(n => Array.isArray(s.weeks) && s.weeks.includes(n));
+      if (!weeks.length) bad('請選擇每月哪幾週。');
+      return { day: s.day, time: s.time, ...(weeks.length < 5 || s.months ? { weeks } : {}), ...(['odd', 'even'].includes(s.months) ? { months: s.months } : {}) };
+    });
   }
   if (v !== undefined && v !== null && typeof v !== 'string') bad('格式不正確。');
   let t = (v || '').normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ');
@@ -100,7 +111,13 @@ export function clean(type, input) {
   if (d.urgent && d.visibility !== 'public') no('urgent', '緊急通告必須是「公開」。');
   if (d.urgent && !d.urgent_until) no('urgent_until', '請填橫額消失時間。');
   if (!d.urgent && 'urgent' in d) d.urgent_until = '';
-  if (type === 'meeting' && d.main && !d.slots.length) no('slots', '主要崇拜要有日子和時間。');
+  if (type === 'meeting') {
+    if (d.main && !d.slots.length) no('slots', '主要崇拜要有日子和時間。');
+    if (d.roll !== 'none' && !d.slots.length) no('slots', '要點名的聚會要有日子和時間。');
+    if (new Set(d.slots.map(s => s.day)).size < 2) d.either = false;
+    if (d.either && new Set(d.slots.map(s => JSON.stringify([s.weeks, s.months]))).size > 1) no('slots', '每次只在其中一日聚會時，各日的週次要相同。');
+    if (d.roll === 'none' || d.report === d.name) d.report = '';
+  }
   const all = TYPES[type].fields.filter(f => wrong.has(f.key)).map(f => ({ field: f.key, message: wrong.get(f.key) }));
   if (all.length) throw new Invalid(all[0].field, all[0].message, all);
   return d;

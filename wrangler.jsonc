@@ -54,6 +54,15 @@
         "limit": 30,
         "period": 60
       }
+    },
+    {
+      // 寫信給我們 from one address (src/letters.js).
+      "name": "LETTER_LIMITER",
+      "namespace_id": "261226",
+      "simple": {
+        "limit": 5,
+        "period": 60
+      }
     }
   ]
 }

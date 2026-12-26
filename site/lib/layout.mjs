@@ -3,6 +3,8 @@ export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
 
 // Arrow from the adapted Uiverse button (nathAd17/heavy-warthog-57), see /credits/.
 export const arrow = '<svg class="arr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
+// A copy button that turns into a tick: Galahhad/kind-cheetah-52. site.js shows it and does the copying.
+export const copyButton = (what, text) => `<button type="button" class="copy" data-copy="${esc(text)}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><i aria-hidden="true">複製</i><span class="vh">複製${what}</span></button>`;
 export const external = '<svg class="ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>';
 
 export const NAV = [
@@ -30,11 +32,13 @@ function header(path) {
   <a class="brand" href="/"><img src="/assets/img/church-seal.png" alt="" width="38" height="38"><span><b>信望愛福音會</b><small>筲箕灣堂</small></span></a>
   <nav aria-label="主選單">
     <ul class="nav">${NAV.map(link).join('')}<li><a class="members" href="/members/"${here === '/members/' ? ' aria-current="page"' : ''}>肢體專區</a></li></ul>
-    <details class="menu"><summary>選單</summary><ul>${NAV.map(link).join('')}<li><a href="/members/">肢體專區</a></li></ul></details>
+    <details class="menu"><summary><span class="burger" aria-hidden="true"></span>選單</summary><ul>${NAV.map(link).join('')}<li><a href="/members/">肢體專區</a></li></ul></details>
   </nav>
 </header>`;
 }
 
+// 肢體專區 ends with one line: its long lists and save bars need the room.
+const slimFooter = () => `<footer class="foot slim"><p class="rights"><span>© 信望愛福音會筲箕灣堂</span><span><a href="/">教會主頁</a><a href="/contact/">聯絡我們</a><a href="/privacy/">私隱政策</a></span></p></footer>`;
 function footer() {
   return `<footer class="foot">
   <div>
@@ -49,11 +53,12 @@ function footer() {
     <h2>網站</h2>
     <ul><li><a href="/members/">肢體專區</a></li><li><a href="/privacy/">私隱政策</a></li><li><a href="/credits/">鳴謝及授權</a></li></ul>
   </div>
-  <p class="copy"><span>© 信望愛福音會筲箕灣堂</span><span lang="en">Faith Hope Charity Evangelical Mission</span></p>
-</footer>`;
+  <p class="rights"><span>© 信望愛福音會筲箕灣堂</span><span lang="en">Faith Hope Charity Evangelical Mission</span></p>
+</footer>
+<a class="to-top" href="#top" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5m-7 7 7-7 7 7"/></svg><span>回到頁頂</span></a>`;
 }
 
-export function page({ path, title, description, body, bodyClass = '', head = '' }) {
+export function page({ path, title, description, body, bodyClass = '', head = '', slim = false }) {
   const full = path === '/' ? '信望愛福音會筲箕灣堂' : `${title}・信望愛福音會筲箕灣堂`;
   return `<!doctype html>
 <html lang="zh-Hant-HK">
@@ -77,7 +82,7 @@ ${header(path)}
 <main id="main">
 ${body}
 </main>
-${footer()}
+${slim ? slimFooter() : footer()}
 </body>
 </html>
 `;
@@ -105,10 +110,8 @@ export function sec({ id, label, body, cls = '', labelId }) {
 // Unfinished features carry this badge so visitors can tell what is not ready yet.
 // Hidden link to 內容管理; site.js shows it on a browser that is signed in as an editor.
 export const edit = (type, label) => `<p class="edit-link" hidden><a href="/members/edit/#/${type}">編輯${label}</a></p>`;
-export const wip = () => '<span class="wip" title="這項功能仍在開發中">WIP・開發中</span>';
+export const wip = () => '<span class="wip" title="這項功能仍在開發中">開發中</span>';
 export const draft = (text = '本段文字為新網站草稿，待教會審閱。') => `<p class="draft"><span class="tag">草稿</span>${text}</p>`;
 // Address with number ranges kept on one line ("205–209" must not break after the dash).
 export const addressHtml = () => CHURCH.address.replace(/(\d+–\d+)/g, '<span class="nw">$1</span>');
-export const reportNote = '<p class="src">按 2026 年 10 月 25 日主日報告整理；以教會最新公布為準。</p>';
-export const scheduleNote = '<p class="src">按教會 2026–2027 年度聚會時間表整理；以教會最新公布為準。</p>';
 export const sourceNote = '<p class="src">以教會最新公布為準。</p>';

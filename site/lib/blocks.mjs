@@ -1,8 +1,8 @@
 // Blocks shared by the homepage and inner pages.
 import { readFileSync } from 'node:fs';
 import content from '../data/content.mjs';
-import { esc, arrow, external, CHURCH, addressHtml } from './layout.mjs';
-import { mark, stormList } from './live.mjs';
+import { esc, arrow, external, copyButton, CHURCH, addressHtml } from './layout.mjs';
+import { stormList, mark } from './live.mjs';
 import { STOPS, EAST, WEST, TERMINUS, NIGHT, SPECIAL } from '../data/bus.mjs';
 import { WALKS } from '../data/walks.mjs';
 
@@ -23,26 +23,19 @@ function busBlock(open) {
         <p class="bus-note">以筲箕灣總站為終點的路線（${TERMINUS.join('、')}），請在南康街或南安里下車，不要坐到總站。</p>
         <p class="bus-note"><span class="rt-tag">通宵</span>通宵線　<span class="rt-tag">特別班</span>只在特定時段行駛。</p>
       </details>
-      <p class="src">班次以運輸公司公布為準。資料來源：城巴、九巴及運輸署開放數據（2026 年 11 月）。</p>`;
+      <p class="src">班次以運輸公司公布為準。</p>`;
 }
 
 // First copy of the timetable; once the CMS is live, D1 is the record and this is the fallback.
-const MAIN_WORSHIP = ['主日崇拜', '週六晚崇拜'];
-// A meeting held on two days is written "星期五／星期六" with times "20:00／17:00"; it shows in both day columns.
-export const meetings = content.meetings.map(([category, name, day, time, note]) => {
-  const days = day ? day.split('／') : [], times = time ? time.split('／') : [];
-  return { category, name, slots: days.map((d, i) => ({ day: d, time: times[i] || times[0] })), note, main: MAIN_WORSHIP.includes(name) };
-});
-export const count = mark('count', String(meetings.length));
-
+export const { meetings } = content;
 export const mapSvg = readFileSync(new URL('./map.svg', import.meta.url), 'utf8');
 
 export function factsBlock({ address = false } = {}) {
   return `<dl class="facts">${address ? `
-    <div><dt>地址</dt><dd>${addressHtml()}</dd></div>` : ''}
-    <div><dt>電話</dt><dd><a href="tel:${CHURCH.tel}">${CHURCH.phone}</a></dd></div>
+    <div><dt>地址</dt><dd>${addressHtml()}</dd>${copyButton('地址', CHURCH.address)}</div>` : ''}
+    <div><dt>電話</dt><dd><a href="tel:${CHURCH.tel}">${CHURCH.phone}</a></dd>${copyButton('電話號碼', CHURCH.phone)}</div>
     <div><dt>WhatsApp</dt><dd><a href="${CHURCH.whatsapp}" target="_blank" rel="noopener">${CHURCH.phone}<span class="vh">（在新分頁開啟 WhatsApp）</span></a></dd></div>
-    <div><dt>電郵</dt><dd><a href="mailto:${CHURCH.email}">${CHURCH.email}</a></dd></div>
+    <div><dt>電郵</dt><dd><a href="mailto:${CHURCH.email}">${CHURCH.email}</a></dd>${copyButton('電郵地址', CHURCH.email)}</div>
   </dl>`;
 }
 
@@ -59,19 +52,19 @@ export function waysBlock({ open = false } = {}) {
   return `<div class="mapwrap" tabindex="0" role="group" aria-label="附近地圖（可左右捲動）">${mapSvg}</div>
   <p class="walk-note" id="walk-note" aria-live="polite"></p>
   <p class="maphint">地圖可以左右拖動。</p>
-  <p class="walk-hint">按下面的站名，地圖會畫出步行到教會的路線。</p>
+  <p class="walk-hint">按站名，看步行路線。</p>
   <ul class="ways">
-    <li><span class="mode tram">電車</span><div>${walk('tram-namhong', '南康街站')}就在門前（往筲箕灣方向）。往西行的${walk('tram-sunsing', '新成街站')}步行約 150 米。</div></li>
+    <li><span class="mode tram">電車</span><div>${walk('tram-namhong', '南康街站')}就在門前（往筲箕灣方向）。往西行的${walk('tram-sunsing', '新成街站')}步行約 130 米。</div></li>
     <li><span class="mode mtr">港鐵</span><div>${walk('mtr-a3', '筲箕灣站 A3 出口')}最近，步行約 310 米；A1、A2 出口亦在附近。</div></li>
     <li><span class="mode bus">巴士</span><div>${busBlock(open)}</div></li>
-  </ul>
-  <p class="src">地圖、步行路線、電車站及港鐵出口資料來自 OpenStreetMap（2026 年 11 月）。</p>`;
+  </ul>`;
 }
 
+// Needs the street picture (scene.mjs) on the same page: step 1 is a part of it.
 export const steps = `<ol class="steps reveal">
-  <li class="step-text"><p><b>1</b>在筲箕灣道找到香港賽馬會，大廈入口就在它左邊，門上寫「華寶商業中心」。乘升降機到 2 樓。</p></li>
-  <li><figure><img src="/assets/img/entrance.jpg" alt="2 樓升降機大堂：直排燈箱名牌「信望愛福音會筲箕灣堂」和黑色十字架" loading="lazy" width="1100" height="1467"><figcaption><b>2</b>出升降機，第一眼見到直排燈箱名牌</figcaption></figure></li>
-  <li><figure><img src="/assets/img/wall-wide.jpg" alt="白色牆上，灰色石磚嵌着紅色「信望愛」三字，雙紅線沿牆伸向十字架" loading="lazy" width="1800" height="1350"><figcaption><b>3</b>再往內走，見到紅字牆</figcaption></figure></li>
+  <li><figure><svg viewBox="-2 246 264 165" aria-hidden="true"><use href="#street-front"/></svg><figcaption><b>1</b><span>入口在香港賽馬會左邊，門上寫「華寶商業中心」。乘升降機到 2 樓。</span></figcaption></figure></li>
+  <li><figure><img src="/assets/img/entrance.jpg" alt="2 樓升降機大堂：直排燈箱名牌「信望愛福音會筲箕灣堂」和黑色十字架" loading="lazy" width="1100" height="1467"><figcaption><b>2</b><span>出升降機，便見到直排燈箱名牌。</span></figcaption></figure></li>
+  <li><figure><img src="/assets/img/wall-wide.jpg" alt="白色牆上，灰色石磚嵌着紅色「信望愛」三字，雙紅線沿牆伸向十字架" loading="lazy" width="1800" height="1350"><figcaption><b>3</b><span>再往內走，見到紅字牆。</span></figcaption></figure></li>
 </ol>`;
 
 export const DOCS = [
@@ -92,7 +85,7 @@ export function stormCard(documents) {
 }
 
 export function docList({ skip = [] } = {}) {
-  return `<ul class="doclist">${DOCS.filter(d => !skip.includes(d.slug)).map(d => `<li><a href="/notices/${d.slug}/"><span><b>${d.title}</b><small>${d.kind}</small></span><span class="kind">閱讀</span></a></li>`).join('')}</ul>
+  return `<ul class="doclist">${DOCS.filter(d => !skip.includes(d.slug)).map(d => `<li><a href="/notices/${d.slug}/"><span><b>${d.title}</b><small>${d.kind}</small></span>${arrow}</a></li>`).join('')}</ul>
   <p class="archived">舊通告：<a href="/notices/covid-2023/">聯會有關疫情的通告（2023 年 2 月 28 日）</a></p>`;
 }
 

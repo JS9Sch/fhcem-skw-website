@@ -9,14 +9,16 @@ import { people, templates } from './people.js';
 import { applyLive, typesFor, phase, onHome, isUrgent, hkNow, homeCards } from '../site/lib/live.mjs';
 import { TYPES, clean, checkUrgent, Invalid, nameOf, fileIds, sniff, FILE_ID } from './cms-core.js';
 import { openDrive, driveMode, refreshToken } from './drive.js';
+import { rollStatements } from './rolls.js';
+import { letters, newLetters, forgetLetters } from './letters.js';
 
 export const MAX_FILE = 20 * 1024 * 1024;
 const FILE_RETENTION = 365 * 86400e3;
 const permOf = type => ['spare', 'outside', 'resource'].includes(type) ? 'extra' : type;
 // The one place that decides what a session may do here. The shared 同工 password alone: nothing.
 export function cmsAccess(session) {
-  const types = Object.keys(TYPES).filter(t => may(session, permOf(t))), list = may(session, 'people');
-  return { edit: types.length > 0 || list, types, urgent: may(session, 'urgent'), people: list, admin: session?.role === 'admin' };
+  const types = Object.keys(TYPES).filter(t => may(session, permOf(t))), list = may(session, 'people'), mail = may(session, 'letters');
+  return { edit: types.length > 0 || list || mail, types, urgent: may(session, 'urgent'), people: list, letters: mail, admin: session?.role === 'admin' };
 }
 const whoIs = s => s.editor?.name || '網站管理員';
 const stop = (status, error, extra = {}) => { throw Object.assign(new Error(error), { status, body: { error, ...extra } }); };
@@ -38,6 +40,9 @@ export async function unseenChanges(env, who = '網站管理員') {
     return await db.prepare(`SELECT (SELECT COUNT(*) FROM cms_versions WHERE ${theirs}) AS content, (SELECT COUNT(*) FROM cms_log WHERE kind = 'people' AND ${theirs}) AS people`).bind(admin_seen, who, people_seen, who).first();
   } catch { return { content: 0, people: 0 }; }
 }
+
+// 來信 not dealt with yet, for the same mark.
+export const unreadLetters = env => newLetters(env.ATT_DB).catch(() => 0);
 
 // ---- public pages ----
 async function liveRows(db, types) {
@@ -192,6 +197,7 @@ async function save(ctx, item, base, { data = item.data, state = item.state, act
     db.prepare('UPDATE cms_items SET data = ?, state = ?, version = ?, updated_at = ?, updated_by = ? WHERE id = ? AND version = ?').bind(JSON.stringify(data), state, v, at, ctx.who, item.id, base),
     db.prepare(VERSION_SQL).bind(action, item.id, v, at, ctx.who),
     setting(db, 'edited_' + item.type, true),
+    ...rollStatements(db, { type: item.type, data, state, today: hkNow(ctx.now).slice(0, 10) }, 'id = ? AND version = ? AND updated_at = ? AND updated_by = ?', [item.id, v, at, ctx.who]),
   ]);
   if (!r.meta.changes) {
     // The same save sent again after its reply was lost is not a conflict.
@@ -234,6 +240,7 @@ async function create(ctx, b) {
     db.prepare('INSERT OR IGNORE INTO cms_items (type, data, pos, create_key, created_at, updated_at, updated_by) VALUES (?, ?, (SELECT COALESCE(MAX(pos), 0) + 10 FROM cms_items WHERE type = ?), ?, ?, ?, ?)').bind(b.type, JSON.stringify(data), b.type, key, at, at, ctx.who),
     db.prepare("INSERT OR IGNORE INTO cms_versions (item_id, version, type, data, state, action, at, by) SELECT id, version, type, data, state, 'create', updated_at, updated_by FROM cms_items WHERE create_key = ? AND version = 1").bind(key),
     setting(db, 'edited_' + b.type, true),
+    ...rollStatements(db, { type: b.type, data, state: 'active', today: hkNow(ctx.now).slice(0, 10) }, 'create_key = ? AND version = 1 AND updated_at = ?', [key, at]),
   ]);
   const made = row(await db.prepare('SELECT * FROM cms_items WHERE create_key = ?').bind(key).first());
   // Sent again with corrections after a lost reply: keep the corrections.
@@ -256,7 +263,8 @@ async function remove(ctx, b) {
 async function restore(ctx, b) {
   const db = ctx.env.ATT_DB, item = await getItem(db, b.id); mustEdit(ctx, item.type);
   const old = await db.prepare('SELECT * FROM cms_versions WHERE item_id = ? AND version = ?').bind(item.id, base(b.to)).first(); if (!old) stop(404, 'not_found');
-  const data = await withFiles(db, item.type, JSON.parse(old.data), { keepMissing: true });
+  // A field that did not exist at the time of the old version keeps its present value.
+  const data = await withFiles(db, item.type, { ...item.data, ...JSON.parse(old.data) }, { keepMissing: true });
   checkBanner(ctx, item.type, item.state === 'active' && item.data, data);
   return save(ctx, item, base(b.version), { data, state: 'active', action: 'restore' });
 }
@@ -291,6 +299,7 @@ async function overview(ctx) {
   const db = ctx.env.ATT_DB, settings = await cmsSettings(db);
   const { results } = await db.prepare('SELECT * FROM cms_items ORDER BY type, pos, id').all(), rows = results.map(row), active = rows.filter(r => r.state === 'active');
   return { can: ctx.can, who: ctx.who, types: Object.fromEntries(ctx.can.types.map(t => [t, TYPES[t]])), files: await driveReady(ctx.env), now: hkNow(ctx.now), home_max: settings.home_max, library: await newest(ctx),
+    ...(ctx.can.letters ? { letters: await newLetters(db) } : {}),
     ...(ctx.can.people ? { people: (await db.prepare('SELECT COUNT(*) AS n FROM cms_editors').first()).n } : {}),
     ...(ctx.can.admin ? { unseen: await unseenChanges(ctx.env, ctx.who), seen: { content: settings.admin_seen, people: settings.people_seen }, backup: { ok: settings.backup_ok || null, error: settings.backup_error || null, late: !settings.backup_ok || ctx.now - Date.parse(settings.backup_ok) > 2 * 86400e3 } } : {}),
     home: seesHome(ctx) ? homeNow(ctx, active, settings.home_order) : [], items: rows.filter(r => ctx.can.types.includes(r.type)).map(r => out(r, ctx)) };
@@ -338,7 +347,7 @@ async function settingsPut(ctx, b) {
   return { ok: true };
 }
 
-const ROUTES = { '': ['GET'], items: ['POST', 'PUT', 'DELETE'], restore: ['POST'], order: ['POST'], history: ['GET'], preview: ['POST'], settings: ['PUT'], files: ['POST'], editors: ['GET', 'POST', 'DELETE'], templates: ['POST', 'DELETE'] };
+const ROUTES = { '': ['GET'], items: ['POST', 'PUT', 'DELETE'], restore: ['POST'], order: ['POST'], history: ['GET'], preview: ['POST'], settings: ['PUT'], files: ['POST'], editors: ['GET', 'POST', 'DELETE'], templates: ['POST', 'DELETE'], letters: ['GET', 'PUT', 'DELETE'] };
 export async function cmsApi(request, env, { now = Date.now(), newsHTML = '', waitUntil } = {}) {
   const url = new URL(request.url), route = url.pathname.replace(/^\/api\/cms\/?/, ''), method = request.method === 'HEAD' ? 'GET' : request.method;
   if (!Object.hasOwn(ROUTES, route)) return reply(request, { error: 'not_found' }, 404);
@@ -368,6 +377,7 @@ export async function cmsApi(request, env, { now = Date.now(), newsHTML = '', wa
     }
     if (route === 'history') return reply(request, await history(ctx, url.searchParams));
     if (route === 'preview') return reply(request, await preview(ctx, b));
+    if (route === 'letters') return can.letters ? reply(request, await letters(ctx, method, b, url.searchParams)) : stop(403, 'forbidden');
     return reply(request, await (route === 'templates' ? templates : people)(ctx, method, b));
   } catch (e) {
     if (e instanceof Invalid) return reply(request, { error: 'invalid', field: e.field, message: e.message, all: e.all }, 400);
@@ -380,8 +390,10 @@ export async function cmsApi(request, env, { now = Date.now(), newsHTML = '', wa
 // 1. Files no published item uses are marked, and go to the Drive bin a year later.
 // 2. Files in use that someone removed from Drive are reported to the 管理員.
 // 3. If anything changed, a full copy of the content goes to the church Drive 網站／內容備份.
+// 4. 來信 older than a year are deleted.
 export async function cmsNightly(env, options = {}) {
   const db = env.ATT_DB, at = new Date(options.now ?? Date.now()).toISOString();
+  await forgetLetters(db, Date.parse(at)).catch(e => console.error('letters: old ones not deleted', e?.message));
   try {
     const r = await nightly(env, options);
     if (r.backup) await db.batch([setting(db, 'backup_ok', at), setting(db, 'backup_error', r.missing.length ? `有 ${r.missing.length} 個使用中的檔案在教會 Google Drive 找不到，或已放進垃圾桶：${r.missing.slice(0, 5).join('、')}。` : '')]); else await setting(db, 'backup_error', '網站未連接教會 Google Drive。').run();

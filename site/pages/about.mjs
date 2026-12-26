@@ -1,5 +1,5 @@
 import content from '../data/content.mjs';
-import { page, pagehead, sec, esc, arrow, sourceNote } from '../lib/layout.mjs';
+import { page, pagehead, sec, esc, arrow } from '../lib/layout.mjs';
 
 const CRUMB = [['/about/', '認識我們']];
 
@@ -35,12 +35,12 @@ export function about() {
   const { items } = faithItems();
   const body = pagehead({ crumbs: [], title: '認識我們', lead: '信望愛福音會始於 1973 年的西灣河，今天有筲箕灣堂、旺角堂和北角堂。' }) +
     sec({ id: 'story', label: '本會故事', cls: 'story', body: `<ol class="timeline">${TIMELINE.map(([y, d, p, t]) => `<li class="reveal"><span class="yr">${y}</span><span class="pl">${p}<small>${d}</small></span><p>${t}</p></li>`).join('')}</ol>
-      <p class="src">摘自本會歷史。<a class="link" href="/about/history/">閱讀全文</a></p>` }) +
-    sec({ id: 'more', label: '再認識', body: `<ul class="cards">
-      <li class="reveal"><a href="/about/faith/"><b>信仰立場</b><span>本會之基本信仰共八款：${items.map(i => i.title).join('、')}。</span><i>閱讀 ${arrow}</i></a></li>
-      <li class="reveal"><a href="/about/history/"><b>本會歷史</b><span>由西灣河海澄樓到筲箕灣現址，以及植堂的經過。</span><i>閱讀 ${arrow}</i></a></li>
-      <li class="reveal"><a href="/about/churches/"><b>其他堂會</b><span>旺角堂、北角堂的地址、電話及崇拜時間。</span><i>閱讀 ${arrow}</i></a></li>
-      <li class="reveal"><a href="/contact/"><b>傳道同工</b><span>堂主任、傳道人及幹事，以及聯絡方法。</span><i>閱讀 ${arrow}</i></a></li>
+      <p class="more"><a class="link" href="/about/history/">本會歷史全文</a></p>` }) +
+    sec({ id: 'more', label: '更多資料', body: `<ul class="cards">
+      <li class="reveal"><a href="/about/faith/"><b>信仰立場</b><span>本會之基本信仰共八款：${items.map(i => i.title).join('、')}。</span>${arrow}</a></li>
+      <li class="reveal"><a href="/about/history/"><b>本會歷史</b><span>由西灣河海澄樓到筲箕灣現址，以及植堂的經過。</span>${arrow}</a></li>
+      <li class="reveal"><a href="/about/churches/"><b>其他堂會</b><span>旺角堂、北角堂的地址、電話及崇拜時間。</span>${arrow}</a></li>
+      <li class="reveal"><a href="/contact/"><b>傳道同工</b><span>堂主任、傳道人及幹事，以及聯絡方法。</span>${arrow}</a></li>
     </ul>` });
   return page({ path: '/about/', title: '認識我們', description: '信望愛福音會筲箕灣堂的故事、信仰立場、歷史及其他堂會。', body });
 }
@@ -52,7 +52,7 @@ export function faith() {
       const refs = i.text.match(/\s*\(([^()]*[:：][^()]*)\)。?$/);
       const text = refs ? i.text.slice(0, refs.index) + '。' : i.text;
       return `<li class="reveal"><span class="no" aria-hidden="true">${'一二三四五六七八'[i.n - 1]}</span><h3>${esc(i.title)}</h3><p>${esc(text.replace(/。。$/, '。'))}</p>${refs ? `<p class="ref">${esc(refs[1])}</p>` : ''}</li>`;
-    }).join('')}</ol>${sourceNote}` });
+    }).join('')}</ol>` });
   return page({ path: '/about/faith/', title: '信仰立場', description: '信望愛福音會宗旨及基本信仰八款。', body });
 }
 
@@ -65,9 +65,9 @@ export function history() {
     html += `<p>${esc(line)}</p>`;
   }
   void open;
-  const body = pagehead({ crumbs: CRUMB, title: '本會歷史', lead: '「信望愛福音會的前身曾幾經風雨，但也屢蒙神的恩典和蔭庇。」' }) +
+  const body = pagehead({ crumbs: CRUMB, title: '本會歷史' }) +
     `<div class="history-layout">
-      <article class="prose reveal">${html}${sourceNote}</article>
+      <article class="prose reveal">${html}</article>
       <aside class="mini-timeline" aria-label="年份一覽"><h2>年份一覽</h2><ol>${TIMELINE.map(([y, d, p]) => `<li><b>${y}</b><span>${p}・${d}</span></li>`).join('')}</ol></aside>
     </div>`;
   return page({ path: '/about/history/', title: '本會歷史', description: '信望愛福音會由 1973 年西灣河開始，至 1993 年遷入筲箕灣現址的歷史。', body });

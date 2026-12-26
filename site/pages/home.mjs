@@ -1,8 +1,8 @@
 import documents from '../data/documents.mjs';
 import { page, arrow, edit } from '../lib/layout.mjs';
 import { scene } from '../lib/scene.mjs';
-import { mark, worshipCards, heroTime, worshipCount } from '../lib/live.mjs';
-import { count, meetings, addressBlock, mapsButton, waysBlock, steps, stormCard, docList } from '../lib/blocks.mjs';
+import { mark, worshipCards, heroTime } from '../lib/live.mjs';
+import { meetings, addressBlock, mapsButton, waysBlock, steps, stormCard, docList } from '../lib/blocks.mjs';
 
 export default function home() {
   const body = `${mark('news')}
@@ -36,9 +36,8 @@ ${edit('home', '最新消息')}
 <section class="sec" id="week" aria-labelledby="week-h">
   <h2 class="vlabel" id="week-h">每週聚會</h2>
   <div class="sec-body">
-    <p class="lead reveal">每週${mark('worship-count', worshipCount(meetings))}堂崇拜，歡迎第一次來的朋友。</p>
     ${mark('worship', worshipCards(meetings))}
-    <div class="weeknote"><span>另有主日學、祈禱會及團契，一星期共 ${count} 項恆常聚會。</span><a class="link" href="/meetings/">全部聚會時間</a></div>
+    <div class="weeknote"><span>另有主日學、祈禱會及團契。</span><a class="link" href="/meetings/">全部聚會時間</a></div>
   </div>
 </section>
 
@@ -48,7 +47,7 @@ ${mark('spare')}
   <div class="visit">
     <div class="reveal">
       ${addressBlock()}
-      <div class="cta">${mapsButton}<a class="link" href="/contact/">傳道同工及聯絡表格</a></div>
+      <div class="cta">${mapsButton}<a class="link" href="/contact/">聯絡我們</a></div>
     </div>
     <div class="mapcol reveal">${waysBlock()}</div>
   </div>
@@ -72,11 +71,11 @@ ${mark('spare')}
     </div>
     <div class="verse">
       <img src="/assets/img/church-seal.png" alt="" width="64" height="64">
-      <div><q>這殿日後的榮耀比先前更大。</q><cite>哈該書 2:9・本會歷史引用</cite></div>
+      <div><q>這殿日後的榮耀比先前更大。</q><cite>哈該書 2:9</cite></div>
     </div>
     <div class="links">
       <a class="link" href="/about/history/">本會歷史</a>
-      <a class="link" href="/about/faith/">信仰立場（八款）</a>
+      <a class="link" href="/about/faith/">信仰立場</a>
       <a class="link" href="/about/churches/">其他堂會</a>
     </div>
   </div>

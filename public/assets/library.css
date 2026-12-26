@@ -36,10 +36,10 @@
 #lib-root .lib-issue{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 18px;padding:12px 4px}
 #lib-root .lib-issue b>span{white-space:nowrap}
 #lib-root .lib-issue b>i{font-style:normal}
+#lib-root .lib-issue .att-btn:not(:first-child){border-color:var(--tile-light)}#lib-root .lib-issue .att-btn:hover{border-color:var(--ink)}
 #lib-root .lib-gap{visibility:hidden}  /* no 講道 that day: the other buttons stay in line */
 #lib-root :is(.lib-sermon,.lib-issue){scroll-margin-top:84px}
 #lib-root .resource-entry{padding:0;border:0}
-#lib-root .text-link{text-decoration:none}
 #lib-root h2:focus{outline:none}
 /* form */
 #lib-root .lib-form{display:grid;gap:22px;max-width:720px;margin-top:20px}

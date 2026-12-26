@@ -23,6 +23,11 @@ Components from https://github.com/uiverse-io/galaxy adapted for this website
 - kennyotsu/fast-emu-70  https://uiverse.io/kennyotsu/fast-emu-70
 - Yaya12085/grumpy-fox-39  https://uiverse.io/Yaya12085/grumpy-fox-39
 - dylanharriscameron/ancient-falcon-18  https://uiverse.io/dylanharriscameron/ancient-falcon-18
+- adamgiebl/smart-moth-68  https://uiverse.io/adamgiebl/smart-moth-68
+- Galahhad/kind-cheetah-52  https://uiverse.io/Galahhad/kind-cheetah-52
+- 3bdel3ziz-T/angry-grasshopper-50  https://uiverse.io/3bdel3ziz-T/angry-grasshopper-50
+- vinodjangid07/afraid-falcon-17  https://uiverse.io/vinodjangid07/afraid-falcon-17
+- arshshaikh06/purple-sheep-4  https://uiverse.io/arshshaikh06/purple-sheep-4
 Each component is copyright its author and provided under the MIT License below.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

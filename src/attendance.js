@@ -1,4 +1,5 @@
 // /api/attendance/* — group roll call stored in D1 (binding ATT_DB).
+// The groups follow 聚會時間 in 內容管理 (src/rolls.js); nothing here adds or renames one.
 // Who: a 同工 or admin session (all groups), or a fellowship's roll-call link cookie
 // (that group only, no member login needed). A plain 會友 session sees only `me`.
 // Writes check Origin. Each tap saves one person's mark (PUT mark), and meeting
@@ -6,7 +7,7 @@
 // overwrite each other.
 import { authenticated } from './auth.js';
 import { can } from './access.js';
-import { hkToday, validDate, validMonth, addDays, daysBetween, onRule, lastScheduled, currentScheduled, altDates, isMoved, nearbyDates, total, membersPresent, monthTable, monthTitle, tableCsv, cleanName, validCount, validStatus, normalizeCode, generateCode, newLinkToken, validLinkToken, linkHash, sealLink, unsealLink } from './attendance-core.js';
+import { hkToday, validDate, validMonth, addDays, daysBetween, onRule, lastScheduled, currentScheduled, altDates, isMoved, nearbyDates, nextScheduled, total, membersPresent, monthTable, monthTitle, tableCsv, cleanName, validCount, validStatus, normalizeCode, generateCode, newLinkToken, validLinkToken, linkHash, sealLink, unsealLink } from './attendance-core.js';
 import { attendanceBackup, attendanceBackupStatus } from './attendance-backup.js';
 import { linkCookie, clearLinkCookie, readLink, newCodeHash, adminHash, staffPassword, staffSalt, signingReady, covers, isStaff, roleName } from './unit-access.js';
 
@@ -84,7 +85,6 @@ async function me(ctx) {
     out.staffHasPassword = !!(await staffPassword(ctx.env));
     const b = await attendanceBackupStatus(ctx.env, ctx.now); out.backup_problem = !!b.error || (b.late && !!b.ok);
   }
-  if (staff) out.sheetsExport = (await db(ctx.env).prepare("SELECT value FROM settings WHERE key = 'sheets_export'").first())?.value ?? null;
   return [out];
 }
 
@@ -96,8 +96,10 @@ async function marksFor(env, meetingId) {
   if (meetingId) for (const a of (await db(env).prepare('SELECT member_id, status FROM attendance WHERE meeting_id = ?').bind(meetingId).all()).results) marks[a.member_id] = a.status;
   return marks;
 }
+// 今次: the latest date reachable today; null for a 聚會 that was only just added, or moved to another day.
+const currentDate = (g, today) => { const d = currentScheduled(g.rule, today); return d && d >= (g.since || '') ? d : null; };
 async function meetingPayload(ctx, g, m, scheduled) {
-  const today = hkToday(ctx.now), date = scheduled ?? m?.scheduled_date ?? null, current = currentScheduled(g.rule, today);
+  const today = hkToday(ctx.now), date = scheduled ?? m?.scheduled_date ?? null, current = currentDate(g, today);
   const members = g.kind === 'fellowship' ? await membersFor(ctx.env, g.id, m?.id) : [];
   return { group: publicGroup(g, false), today, scheduled_date: date, current_date: current, current: !!scheduled && scheduled === current, alt_dates: date ? altDates(g.rule, date) : [], meeting: meetingOut(m), members, marks: await marksFor(ctx.env, m?.id), nearby: nearbyDates(g.rule, today) };
 }
@@ -121,7 +123,7 @@ async function getMeeting(ctx) {
   } else {
     // 今次: a meeting moved to today wins; otherwise the latest scheduled date reachable today.
     const moved = await db(ctx.env).prepare("SELECT scheduled_date FROM meetings WHERE group_id = ? AND kind = 'regular' AND actual_date = ? AND state = 'held'").bind(g.id, today).first();
-    date = moved?.scheduled_date || currentScheduled(g.rule, today);
+    date = moved?.scheduled_date || currentDate(g, today) || nextScheduled(g.rule, today);
     if (!date) fail(404, 'no_meeting');
   }
   const m = await db(ctx.env).prepare('SELECT * FROM meetings WHERE group_id = ? AND scheduled_date = ?').bind(g.id, date).first();
@@ -183,6 +185,7 @@ async function putMeeting(ctx) {
   }
   if (!Object.keys(set).length) fail(400, 'invalid_request');
   const e = loc.existing;
+  if (g.kind === 'fellowship' && e) set.headcount = null; // from when this 聚會 had only one number
   const state = set.state ?? e?.state ?? 'held', actual = set.actual_date ?? e?.actual_date ?? loc.defaultDate;
   checkDates(ctx, b.kind, b.scheduled_date, actual, state);
   const stamp = iso(ctx.now), who = roleName(ctx.role);
@@ -214,7 +217,7 @@ async function putMark(ctx) {
     ? db(env).prepare(`DELETE FROM attendance WHERE meeting_id = ${id} AND member_id = ?`).bind(...loc.args, member)
     : db(env).prepare(`INSERT INTO attendance (meeting_id, member_id, status, updated_at, updated_role) VALUES (${id}, ?, ?, ?, ?)
         ON CONFLICT (meeting_id, member_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, updated_role = excluded.updated_role`).bind(...loc.args, member, b.status, stamp, who));
-  statements.push(db(env).prepare(`UPDATE meetings SET updated_at = ?, updated_role = ? WHERE ${loc.where}`).bind(stamp, who, ...loc.args));
+  statements.push(db(env).prepare(`UPDATE meetings SET headcount = NULL, updated_at = ?, updated_role = ? WHERE ${loc.where}`).bind(stamp, who, ...loc.args));
   await db(env).batch(statements);
   const saved = await db(env).prepare(`SELECT * FROM meetings WHERE ${loc.where}`).bind(...loc.args).first();
   return [{ meeting: meetingOut(saved), member, status: b.status, marks: await marksFor(env, saved.id) }];
@@ -226,11 +229,12 @@ async function history(ctx) {
   const rows = (await db(ctx.env).prepare(`${MEETING_TOTALS} WHERE m.group_id = ? ORDER BY m.actual_date DESC, m.id DESC LIMIT 40`).bind(g.id).all()).results;
   const items = rows.map(m => ({ ...meetingOut(m), moved: m.kind === 'regular' && isMoved(g.rule, m.scheduled_date, m.actual_date), present: g.kind === 'fellowship' ? membersPresent(m, m.present) : null, total: total(m, m.present) }));
   // Past scheduled dates in the last 12 weeks without a record are listed as 未點名, but only
-  // since the group started using the tool (its first meeting record or roster entry).
+  // since the group started using the tool (its first meeting record or roster entry) and has met
+  // on these days.
   const first = await db(ctx.env).prepare('SELECT MIN(d) AS d FROM (SELECT MIN(COALESCE(scheduled_date, actual_date)) AS d FROM meetings WHERE group_id = ?1 UNION ALL SELECT MIN(substr(created_at, 1, 10)) FROM members WHERE group_id = ?1)').bind(g.id).first();
-  const recorded = new Set(rows.map(m => m.scheduled_date)), from = [addDays(today, -84), first?.d || today].sort()[1];
+  const recorded = new Set(rows.map(m => m.scheduled_date)), since = g.since || '', from = [addDays(today, -84), first?.d || today, since].sort()[2];
   let d = currentScheduled(g.rule, today);
-  if (d && d < from && !recorded.has(d)) items.push({ id: null, kind: 'regular', state: 'missing', scheduled_date: d, actual_date: d, total: null });
+  if (d && d < from && d >= since && !recorded.has(d)) items.push({ id: null, kind: 'regular', state: 'missing', scheduled_date: d, actual_date: d, total: null });
   while (d && d >= from) {
     if (!recorded.has(d)) items.push({ id: null, kind: 'regular', state: 'missing', scheduled_date: d, actual_date: d, total: null });
     d = lastScheduled(g.rule, addDays(d, -1));
@@ -297,9 +301,10 @@ async function deleteMember(ctx) {
 async function reportData(ctx) {
   const month = ctx.url.searchParams.get('month') || hkToday(ctx.now).slice(0, 7);
   if (!validMonth(month)) fail(400, 'invalid_month');
-  const groups = (await activeGroups(ctx.env)).filter(g => covers(ctx.role, g.id));
   const start = `${month}-01`, end = `${month}-31`;
   const meetings = (await db(ctx.env).prepare(`${MEETING_TOTALS} WHERE m.kind = 'regular' AND (m.actual_date BETWEEN ?1 AND ?2 OR m.scheduled_date BETWEEN ?1 AND ?2) ORDER BY m.id`).bind(start, end).all()).results;
+  // A 聚會 that has ended since is still in the months in which it met.
+  const all = (await db(ctx.env).prepare('SELECT * FROM groups ORDER BY sort').all()).results, groups = all.filter(g => covers(ctx.role, g.id) && (g.active || meetings.some(m => m.group_id === g.id)));
   return { month, title: monthTitle(month), rows: monthTable(groups, meetings, month, hkToday(ctx.now)) };
 }
 async function report(ctx) { return [await reportData(ctx)]; }

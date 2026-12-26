@@ -8,13 +8,15 @@ import { sessionCookie } from '../src/auth.js';
 import { respond, CANONICAL_HOST } from '../src/router.js';
 import { cmsNightly, liveHtml } from '../src/cms.js';
 import { normalEmail } from '../src/people.js';
-import { PERMS, TEMPLATES, CONTENT, LIBRARY, TOOLS, tidyPerms, can, roleFor } from '../src/access.js';
-import { clean, sniff } from '../src/cms-core.js';
+import { PERMS, TEMPLATES, CONTENT, LIBRARY, TOOLS, tidyPerms, can, roleFor, rowPerms, oldRole } from '../src/access.js';
+import { clean, sniff, Invalid } from '../src/cms-core.js';
+import { ruleOf } from '../src/rolls.js';
+import { parseRule, scheduledDates } from '../src/attendance-core.js';
 import { openDrive } from '../src/drive.js';
 import { builtCopy } from './cms-refresh.mjs';
 import { restoreSql } from './cms-restore.mjs';
 import { googleLogin } from '../src/google-login.js';
-import { applyLive, richText, whenText, youtubeId, hkNow, phase, zhTime } from '../site/lib/live.mjs';
+import { applyLive, richText, whenText, youtubeId, hkNow, phase, zhTime, weekGrid, agendaDays } from '../site/lib/live.mjs';
 import { render } from '../site/build.mjs';
 
 const BASE = 'https://preview.example', PAGES = render(null);
@@ -30,7 +32,7 @@ function environment() {
   return {
     PREVIEW_PASSWORD_HASH: createHash('sha256').update('test-only').digest('hex'), PREVIEW_SESSION_SECRET: randomBytes(32).toString('hex'), ATTENDANCE_ADMIN_CODE_HASH: 'a'.repeat(32) + ':' + 'b'.repeat(64), ATT_DB: d1(),
     SESSIONS: { idFromName: id => id, get: id => ({ keepCopy: async t => records.set('copy', t), readCopy: async () => records.get('copy') ?? null, create: async e => records.set(id, e), active: async e => records.get(id) === e, revoke: async () => records.delete(id) }) },
-    SONGS_FAKE_DRIVE: '1',
+    SONGS_FAKE_DRIVE: '1', LETTER_LIMITER: { limit: async () => ({ success: true }) },
     ASSETS: { fetch: async r => { const p = new URL(r.url).pathname.slice(1), html = PAGES[p + (p === '' || p.endsWith('/') ? 'index.html' : '')]; return new Response(html ?? PAGES['404.html'], { status: html ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: '"x"' } }); } },
   };
 }
@@ -181,10 +183,101 @@ test('home cards, dates, urgent banner, past events', async () => {
 test('timetable, staff and order changes show; hostile text stays text', async () => {
   const env = environment(), c = await client(env, 'admin'), all = (await c('GET', '/api/cms')).json.items, staff = all.filter(i => i.type === 'staff');
   await add(c, 'meeting', { name: '<img src=x onerror=1>', category: '團契', slots: [{ day: '星期一', time: '19:00' }] });
-  const t = (await c('GET', '/meetings/')).text; assert.match(t, /共 <b>21<\/b> 項/); assert.match(t, /&lt;img src=x/); assert.doesNotMatch(t, /<img src=x/); assert.doesNotMatch(t, /2026–2027 年度/);
+  const t = (await c('GET', '/meetings/')).text; assert.match(t, /&lt;img src=x/); assert.doesNotMatch(t, /<img src=x/);
   const r = await c('POST', '/api/cms/order', { type: 'staff', ids: staff.map(s => s.id).reverse() }); assert.equal(r.status, 200);
   assert.ok((await c('GET', '/contact/')).text.indexOf(staff.at(-1).data.name) < (await c('GET', '/contact/')).text.indexOf(staff[0].data.name));
   assert.equal((await c('POST', '/api/cms/order', { type: 'staff', ids: [staff[0].id] })).status, 409);
+});
+
+test('the time of a 聚會: weeks and months, once a week on one of two days, its rule for 點名', () => {
+  const make = d => clean('meeting', { name: '測試團', ...d }), words = d => weekGrid([make(d)]).match(/<small>[^<]*(?=<\/small><\/li>)/g)?.map(x => x.slice(7)) || [];
+  const fri = { day: '星期五', time: '20:00' }, sat = { day: '星期六', time: '17:00' }, sun = { day: '星期日', time: '10:30' };
+  assert.deepEqual(words({ slots: [{ ...sat, weeks: [3] }, { ...sat, weeks: [1], months: 'even' }], note: '初中' }), ['每月第三週及雙月第一週・初中']);
+  assert.deepEqual(words({ slots: [fri, sat], either: true }), ['每週一次，週五或週六', '每週一次，週五或週六']);
+  assert.deepEqual(words({ slots: [{ ...fri, weeks: [2] }, { ...sat, weeks: [2] }], either: true }), ['每月第二週・週五或週六', '每月第二週・週五或週六']);
+  assert.deepEqual(words({ slots: [{ ...sat, weeks: [5, 4, 3, 2, 1] }, sun] }), []); // all five weeks is every week
+  const rule = d => ruleOf(make(d));
+  assert.deepEqual(rule({ slots: [fri, sat], either: true }), { weekday: 6, alt: [-1] });
+  assert.deepEqual(rule({ slots: [sun, sat], either: true }), { weekday: 0, alt: [-1] });
+  assert.deepEqual(rule({ slots: [fri, sat] }), [{ weekday: 5 }, { weekday: 6 }]);
+  assert.deepEqual(rule({ slots: [sun, { ...sun, time: '12:00' }] }), { weekday: 0 }); // two services on one day are one roll call
+  assert.deepEqual(rule({ slots: [{ ...sat, weeks: [1], months: 'odd' }] }), { weekday: 6, weeks: [1], months: [1, 3, 5, 7, 9, 11] });
+  for (const day of [fri, sat, sun]) for (const other of [fri, sat, sun, { day: '星期二', time: '10:00' }]) if (day !== other) assert.ok(parseRule(rule({ slots: [day, other], either: true })));
+  assert.deepEqual(scheduledDates(rule({ slots: [{ ...sat, weeks: [3] }, { ...sat, weeks: [1], months: 'even' }] }), '2027-02'), ['2027-02-06', '2027-02-20']);
+  const wrong = d => { try { make(d); } catch (e) { assert.ok(e instanceof Invalid); return e.all.map(x => x.field); } return []; };
+  assert.deepEqual(wrong({ slots: [{ ...sat, weeks: [] }] }), ['slots']); assert.deepEqual(wrong({ slots: [{ ...sat, months: 'odd' }] }), ['slots']); assert.deepEqual(wrong({ roll: 'headcount' }), ['slots']);
+  assert.deepEqual(wrong({ slots: [{ ...fri, weeks: [1] }, sat], either: true }), ['slots']); assert.deepEqual(wrong({ slots: [sat], roll: 'x' }), ['roll']);
+  assert.equal(make({ slots: [sat], either: true }).either, false); assert.equal(make({ slots: [sat], roll: 'none', report: 'x' }).report, ''); assert.equal(make({ slots: [sat], roll: 'headcount', report: '測試團' }).report, '');
+});
+
+test('團契點名 follows 聚會時間: add, change, remove, restore; a refused save changes nothing', async () => {
+  const env = environment(), c = await client(env, 'admin'), raw = env.ATT_DB.raw, today = day(0);
+  const group = id => { const g = raw.prepare('SELECT * FROM groups WHERE item_id = ?').get(id); return g && { ...g }; }, all = () => raw.prepare('SELECT * FROM groups ORDER BY id').all().map(g => ({ ...g }));
+  const items = (await c('GET', '/api/cms')).json.items.filter(i => i.type === 'meeting'), named = n => items.find(i => i.name === n);
+  // As it is after the migration: the 16 groups are linked, and saving without a change alters none of them.
+  assert.equal(items.filter(i => i.data.roll !== 'none').length, 16); const before = all(); assert.equal(before.length, 16);
+  for (const i of items) { assert.deepEqual(clean('meeting', i.data), clean('meeting', clean('meeting', i.data))); assert.equal((await c('PUT', '/api/cms/items', { id: i.id, version: 1, data: i.data })).status, 200, i.name); }
+  assert.deepEqual(all(), before);
+
+  const slots = [{ day: '星期四', time: '20:00', weeks: [2, 4] }], key = randomUUID(), a = (await add(c, 'meeting', { name: '新團契', slots, roll: 'fellowship' }, key)).json.item;
+  assert.deepEqual([group(a.id).name, group(a.id).kind, group(a.id).rule, group(a.id).since, group(a.id).active, group(a.id).sort], ['新團契', 'fellowship', '{"weekday":4,"weeks":[2,4]}', today, 1, 170]);
+  await add(c, 'meeting', { name: '新團契', slots, roll: 'fellowship' }, key); assert.equal(all().length, 17);
+  const put = async (id, data, version) => c('PUT', '/api/cms/items', { id, version: version ?? (await c('GET', '/api/cms')).json.items.find(i => i.id === id).version, data });
+  raw.prepare("UPDATE groups SET since = '2026-01-01' WHERE item_id = ?").run(a.id);
+  // Another time or name keeps the past; another day starts again from today.
+  await put(a.id, { ...a.data, name: '新團', slots: [{ ...slots[0], time: '19:30' }], report: '新團(月訊)' }); assert.deepEqual([group(a.id).name, group(a.id).since], ['新團(月訊)', '2026-01-01']);
+  assert.equal((await put(a.id, { ...a.data, slots: [{ day: '星期三', time: '19:30' }] }, 1)).status, 409); assert.equal(group(a.id).rule, '{"weekday":4,"weeks":[2,4]}');
+  await put(a.id, { ...a.data, slots: [{ day: '星期三', time: '19:30' }] }); assert.deepEqual([group(a.id).rule, group(a.id).since], ['{"weekday":3}', today]);
+  // 不用點名 and 移除 only put it out of use; the names and records stay.
+  raw.prepare("INSERT INTO members (group_id, display_name, created_at, updated_at) VALUES (?, '阿明', '', '')").run(group(a.id).id); raw.prepare("UPDATE groups SET since = '2026-01-01', link_hash = 'x' WHERE item_id = ?").run(a.id);
+  await put(a.id, { ...a.data, roll: 'none' }); assert.equal(group(a.id).active, 0);
+  await put(a.id, { ...a.data, slots: [{ day: '星期三', time: '19:30' }], roll: 'headcount' }); assert.deepEqual([group(a.id).active, group(a.id).kind, group(a.id).since, group(a.id).link_hash], [1, 'headcount', today, 'x']);
+  const paul = named('保羅團'); assert.equal((await c('DELETE', '/api/cms/items', { id: paul.id, version: 2 })).status, 200); assert.deepEqual([group(paul.id).id, group(paul.id).active], ['paul', 0]);
+  assert.equal((await c('POST', '/api/cms/restore', { id: paul.id, version: 3, to: 3 })).status, 200); assert.deepEqual([group(paul.id).id, group(paul.id).active, group(paul.id).since], ['paul', 1, today]);
+  // A version from before 點名 was part of a 聚會 keeps the present choice.
+  raw.prepare("UPDATE cms_versions SET data = json_remove(data, '$.roll', '$.report', '$.either') WHERE item_id = ? AND version = 1").run(paul.id);
+  await c('POST', '/api/cms/restore', { id: paul.id, version: 4, to: 1 }); assert.deepEqual([group(paul.id).active, group(paul.id).kind], [1, 'fellowship']);
+  // A new one records names or only numbers, as most of the others do.
+  assert.equal(group(a.id).record_mode, 'names'); raw.prepare("UPDATE groups SET record_mode = 'count' WHERE kind = 'fellowship' AND id <> 'paul'").run();
+  const b = (await add(c, 'meeting', { name: '另一團契', slots, roll: 'fellowship' })).json.item; assert.deepEqual([group(b.id).record_mode, group(b.id).kind, group(paul.id).record_mode], ['count', 'fellowship', 'names']);
+  // Nothing else touches the groups.
+  const now = all(); await add(c, 'notice', { title: '通告' }); await c('POST', '/api/cms/order', { type: 'meeting', ids: (await c('GET', '/api/cms')).json.items.filter(i => i.type === 'meeting' && i.state === 'active').map(i => i.id).reverse() }); assert.deepEqual(all(), now);
+});
+
+test('寫信給我們: anyone may send, only 來信 may read; checked, kept once, limited, gone after a year', async () => {
+  const env = environment(), [none, member, staff, office, notices, admin] = [await client(env), await client(env, 'member'), await client(env, 'staff'), await client(env, 'google', { name: '幹事', perms: ['letters'] }), await client(env, 'google', { name: '通告', perms: ['notice'] }), await client(env, 'admin')];
+  const letter = { name: ' 陳 小姐 ', contact: 'chan@example.com', subject: '', body: '第一行\r\n\r\n\r\n\r\n<b>第二行</b>', key: randomUUID() }, send = (more = {}, headers) => none('POST', '/api/letters', { ...letter, key: randomUUID(), ...more }, headers);
+  const first = await send({ key: letter.key }); assert.equal(first.status, 201); assert.deepEqual(first.json, { sent: true }); assert.equal(first.headers.get('Cache-Control'), 'no-store');
+  assert.equal((await send({ key: letter.key })).status, 201); // the same letter once more, after a broken connection
+  assert.equal(env.ATT_DB.raw.prepare('SELECT COUNT(*) AS n FROM letters').get().n, 1);
+  // What is wrong is named, all at once.
+  assert.deepEqual((await send({ name: '', contact: 'abc', body: ' ' })).json.all.map(x => x.field), ['name', 'contact', 'body']);
+  assert.deepEqual((await send({ subject: 'x'.repeat(81), body: 'x'.repeat(2001), name: 5 })).json.all.map(x => x.field), ['name', 'subject', 'body']);
+  for (const contact of ['9123 4567', '+852 9123-4567', '(852) 2560 9640', 'a.b+c@mail.example.org']) assert.equal((await send({ contact })).status, 201, contact);
+  for (const contact of ['1234567', 'a@b', 'a b@example.com', 'a@example.com?bcc=x@example.com', 'javascript:alert(1)', '9123 4567 or mail']) assert.equal((await send({ contact })).status, 400, contact);
+  // Not from this site, not JSON, too long, or a box filled in that people do not see: nothing is kept.
+  const n = () => env.ATT_DB.raw.prepare('SELECT COUNT(*) AS n FROM letters').get().n, before = n();
+  assert.deepEqual([(await send({}, { Origin: 'https://evil.example' })).status, (await send({}, { 'Content-Type': 'text/plain' })).status, (await send({ body: 'x'.repeat(20000) })).status, (await send({ website: 'x' })).status, (await send({ key: 'x' })).status, (await none('GET', '/api/letters')).status], [403, 415, 400, 400, 400, 405]);
+  env.LETTER_LIMITER.limit = async () => ({ success: false }); assert.equal((await send()).status, 429); env.LETTER_LIMITER.limit = async () => ({ success: true });
+  assert.equal(n(), before);
+  // Reading: only with the permission; the count is in the login answer.
+  for (const [c, status] of [[none, 401], [member, 403], [staff, 403], [notices, 403]]) { assert.equal((await c('GET', '/api/cms/letters')).status, status); assert.equal((await c('GET', '/api/session')).json.letters, undefined); }
+  assert.deepEqual((await office('GET', '/api/session')).json, { authenticated: true, role: 'member', edit: true, types: [], letters: 5 });
+  const list = (await office('GET', '/api/cms/letters')).json, mine = list.letters.at(-1); assert.equal(list.new, 5); assert.equal(list.more, false);
+  assert.deepEqual([mine.name, mine.body, mine.email, 'send_key' in mine], ['陳 小姐', '第一行\n\n<b>第二行</b>', true, false]);
+  assert.equal((await office('GET', '/api/cms')).json.letters, 5); assert.equal((await notices('GET', '/api/cms')).json.letters, undefined);
+  assert.equal((await office('PUT', '/api/cms/letters', { id: mine.id, state: 'done' })).json.new, 4);
+  const done = (await office('GET', '/api/cms/letters?state=done')).json.letters; assert.deepEqual([done.length, done[0].done_by], [1, '幹事']);
+  assert.equal((await office('PUT', '/api/cms/letters', { id: mine.id, state: 'new' })).json.new, 5);
+  assert.equal((await notices('DELETE', '/api/cms/letters', { id: mine.id })).status, 403); assert.equal((await office('DELETE', '/api/cms/letters', { id: mine.id })).json.new, 4);
+  // At most 100 in a day; the visitor is told that it was not sent.
+  const put = env.ATT_DB.raw.prepare("INSERT INTO letters (at, name, contact, subject, body, send_key) VALUES (?, 'a', 'b', '', 'c', ?)"), ago = d => new Date(Date.now() - d * 86400e3).toISOString();
+  for (let i = 0; i < 95; i++) put.run(ago(0.5), 'k' + i); assert.equal((await send()).status, 201); assert.equal((await send()).status, 503);
+  // 30 at a time.
+  const page = (await admin('GET', '/api/cms/letters')).json; assert.deepEqual([page.letters.length, page.more], [30, true]);
+  assert.ok((await admin('GET', '/api/cms/letters?before=' + page.letters.at(-1).id)).json.letters[0].id < page.letters.at(-1).id);
+  // The night after a year; other content is not changed by it.
+  put.run(ago(366), 'old'); put.run(ago(364), 'young'); await cmsNightly(env); const keys = env.ATT_DB.raw.prepare('SELECT send_key FROM letters').all().map(r => r.send_key); assert.ok(!keys.includes('old') && keys.includes('young'));
 });
 
 test('preview shows the unsaved change, keeps nothing and has no scripts', async () => {
@@ -220,12 +313,14 @@ test('Google login: listed people only, tied to one Google account', async () =>
 });
 
 test('the permission list: known keys, templates, shared passwords and old rows', () => {
-  assert.equal(PERMS.length, 13); assert.deepEqual([...CONTENT, ...LIBRARY, ...TOOLS, 'people'], PERMS.map(p => p.key));
+  assert.equal(PERMS.length, 14); assert.deepEqual([...CONTENT, ...LIBRARY, ...TOOLS, 'people'], PERMS.map(p => p.key));
   assert.deepEqual(tidyPerms(['songs', 'x', 'urgent', 'songs']), ['notice', 'urgent', 'songs']); assert.deepEqual(tidyPerms(['admin', 'songs']), ['admin']); assert.deepEqual(tidyPerms('admin'), []);
   assert.deepEqual(TEMPLATES.map(t => t.name), ['網站管理員', '幹事', '傳道同工', '執事', '週刊及錄音', '詩歌', '點名']);
   for (const t of TEMPLATES) { assert.deepEqual(tidyPerms(t.perms), t.perms, t.name); assert.ok(!t.perms.includes('people')); }
   for (const p of PERMS) { assert.equal(can({ role: 'member' }, p.key), false); assert.equal(can({ role: 'staff' }, p.key), TOOLS.includes(p.key)); assert.equal(can({ role: 'admin' }, p.key), true); assert.equal(can(false, p.key), false); }
   assert.deepEqual([['admin'], TOOLS, ['songs'], CONTENT].map(roleFor), ['admin', 'staff', 'member', 'member']);
+  // 來信 is personal: a row from before permissions does not get it by itself, and is still 編輯 for an older version.
+  const old = rowPerms({ role: 'editor' }); assert.deepEqual(TEMPLATES[1].perms.filter(k => !old.includes(k)), ['letters']); assert.deepEqual([old, TEMPLATES[1].perms, TOOLS].map(oldRole), ['editor', 'editor', 'staff']);
 });
 
 test('each permission opens its own part only', async () => {
@@ -450,6 +545,27 @@ test('page content is kept ready-made: one row for a page view, never out of dat
   raw.exec('UPDATE cms_live SET rev = rev + 1'); const log = console.error; console.error = () => {};
   env.ATT_DB.prepare = sql => sql.startsWith('UPDATE cms_live') ? { bind: () => ({ run: async () => { throw new Error('limit'); } }) } : prepare(sql);
   assert.match((await open('GET', '/notices/')).text, /同時加入/); console.error = log;
+});
+
+test('總覽: the next seven days follow 聚會時間 and 活動, on the same dates as 點名', async () => {
+  const slot = (day, time, more) => ({ day, time, ...more }), found = (meetings, events, hk) => agendaDays(meetings, events, hk).map(d => [d.day.slice(5), ...d.items.map(x => `${x.time} ${x.name}`.trim())].join(' | ')).filter(x => x.includes('|'));
+  const list = [{ name: '崇拜', slots: [slot('星期日', '10:00'), slot('星期日', '08:30')] }, { name: '雙週', slots: [slot('星期五', '20:00', { weeks: [2, 4] })] }, { name: '單月', slots: [slot('星期日', '13:00', { weeks: [1], months: 'odd' })] }];
+  const trip = { id: 7, type: 'event', data: { title: '旅行', start_date: '2027-01-06', start_time: '09:00', end_date: '2027-01-07', place: '碼頭', visibility: 'members' } };
+  assert.deepEqual(found(list, [trip], '2027-01-01T23:59'), ['01-03 | 08:30 崇拜 | 10:00 崇拜 | 13:00 單月', '01-06 | 09:00 旅行', '01-07 | 旅行']);
+  assert.deepEqual(found(list, [trip], '2027-01-08T00:00'), ['01-08 | 20:00 雙週', '01-10 | 08:30 崇拜 | 10:00 崇拜']); assert.deepEqual(found(list, [], '2027-02-06T00:00'), ['02-07 | 08:30 崇拜 | 10:00 崇拜', '02-12 | 20:00 雙週']);
+  assert.equal(agendaDays(list, [trip], '2027-01-06')[0].items[0].href, '/members/news/#item-7');
+  // Every 聚會 of the church that is on 團契點名, for a year.
+  const env = environment(), meetings = env.ATT_DB.raw.prepare("SELECT data FROM cms_items WHERE type = 'meeting'").all().map(r => JSON.parse(r.data)).filter(d => d.roll !== 'none' && !d.either); assert.ok(meetings.length > 10);
+  const seen = Object.fromEntries(meetings.map(d => [d.name, new Set()])); for (let t = Date.parse('2026-12-01'); t < Date.parse('2027-12-01'); t += 7 * 864e5) for (const d of agendaDays(meetings, [], new Date(t).toISOString())) for (const x of d.items) seen[x.name].add(d.day);
+  for (const d of meetings) { const want = []; for (let m = 0; m < 12; m++) want.push(...scheduledDates(parseRule(JSON.stringify(ruleOf(d))), new Date(Date.UTC(2026, 11 + m, 1)).toISOString().slice(0, 7))); assert.deepEqual([...seen[d.name]].filter(x => x < '2027-12-01').sort(), want.sort(), d.name); }
+
+  // It comes with 總覽 only, from the one row that every page reads; members-only news stay inside.
+  const admin = await client(env, 'admin'), member = await client(env, 'member'), open = await client(env), { prepare } = env.ATT_DB; let asked = [];
+  assert.doesNotMatch((await member('GET', '/members/')).text, /home-news/); const n = (await add(admin, 'notice', { title: '只給會友', visibility: 'members' })).json.item; await member('GET', '/members/');
+  env.ATT_DB.prepare = sql => { asked.push(sql); return prepare(sql); }; const see = async (who, path) => { asked = []; const t = (await who('GET', path)).text; return [t, asked.filter(q => /cms_/.test(q)).map(q => /(body|banner) AS data FROM cms_live/.exec(q)?.[1] || q)]; };
+  let [t, q] = await see(member, '/members/'); assert.match(t, /<template id="home-live">[\s\S]*未來七日聚會[\s\S]*只給會友[\s\S]*<\/template>/); assert.ok(t.includes(`/members/news/#item-${n.id}`)); assert.deepEqual(q, ['body']);
+  [t, q] = await see(member, '/members/songs/'); assert.doesNotMatch(t, /home-live|<!--home|只給會友/); assert.deepEqual(q, ['banner']);
+  for (const path of ['/', '/notices/', '/activities/', '/login/']) assert.doesNotMatch((await see(open, path))[0], /只給會友|home-live/, path);
 });
 
 test('a file is open to everyone exactly while a published 公開 item uses it', async () => {

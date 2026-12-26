@@ -93,6 +93,18 @@ def copy(g):
     snap(g, 'copy-2', g.locator('[data-f=start_date]'), up=40)
 
 
+def meeting(g):
+    home(g); snap(g, 'meeting-1', g.locator('.cms-work a[href="#/meeting/new"]')); g.goto(EDIT + '#/meeting/new'); g.fill('#f-name', '（示範）讀經組'); g.locator('[data-slot-add]').click()
+    g.locator('[data-slot="0"][data-k=day]').select_option('星期四'); g.locator('[data-slot="0"][data-k=time]').fill('20:00'); g.locator('[data-freq="0"]').select_option('all')
+    for week in (1, 3): g.locator('.slot .weeks label').nth(week).click()
+    snap(g, 'meeting-2', g.locator('.slot'), pad=9); part = g.locator('.cms-sec', has_text='團契點名'); part.locator('summary').click(); snap(g, 'meeting-3', part.locator('[data-f=roll]'), up=-20); snap(g, 'meeting-4', g.locator('.cms-actions [type=submit]'))
+
+
+def letters(g):
+    home(g); snap(g, 'letters-1', g.locator('.cms-work li', has_text='來信'), pad=2); g.goto(EDIT + '#/letters'); mine = g.locator('.cms-mail>li', has_text='（示範）')
+    snap(g, 'letters-2', mine.get_by_role('link', name='用電郵回覆'), up=20); snap(g, 'letters-3', mine.get_by_role('button', name='標示已處理'), up=20)
+
+
 def library(g):
     home(g); plus = g.locator('[data-lib]'); snap(g, 'library-1', plus); plus.click(); snap(g, 'library-2', g.locator('.ui-menu').get_by_role('link', name='一次過加入多項'))
     g.locator('.ui-menu').get_by_role('link', name='一次過加入多項').click(); g.set_input_files('#lib-weekly-pdf', {'name': '示範 12月20日 週刊.pdf', 'mimeType': 'application/pdf', 'buffer': b'%PDF-1.4\n%' + b'x' * 400_000}); expect(g.locator('[data-slot=pdf] li')).to_be_visible()
@@ -115,8 +127,10 @@ with sync_playwright() as p:
     for kind, title, more_data in [('notice', '（示範）義工招募', {'home': True, 'home_to': day(20)}), ('notice', '（示範）舊通告', {}), ('event', '（示範）秋季旅行', {'start_date': day(-60), 'start_time': '09:00', 'place': '示範地點'}), ('event', '（示範）聖誕聯歡會', {'start_date': day(9), 'start_time': '14:30', 'place': '示範地點', 'home': True, 'home_to': day(9)}), ('event', '（示範）新春聚餐', {'start_date': day(40), 'start_time': '18:30', 'place': '示範地點', 'home': True, 'home_to': day(40)})]:
         if title in have: continue
         r = c.request.post(BASE + '/api/cms/items', headers={'Origin': BASE}, data={'type': kind, 'key': str(uuid.uuid4()), 'data': {'title': title, 'body': '（示範內容）', 'visibility': 'public', **more_data}}); assert r.ok, r.text()[:200]
+    if not any('（示範）' in x['body'] for x in c.request.get(BASE + '/api/cms/letters?state=new').json()['letters']):  # what a visitor would send
+        r = c.request.post(BASE + '/api/letters', headers={'Origin': BASE}, data={'name': '示範訪客', 'contact': 'visitor@example.com', 'subject': '查詢主日崇拜', 'body': '（示範）你好，我想在這個星期日來參加崇拜。請問需要先報名嗎？', 'key': str(uuid.uuid4())}); assert r.ok, r.text()[:200]
     errors, state = [], c.storage_state()  # each topic gets its own window, without the drafts of the one before
-    for topic in (publish, files, urgent, order, copy, library, people, restore):
+    for topic in (publish, files, urgent, order, copy, meeting, letters, library, people, restore):
         if ONLY and topic.__name__ not in ONLY: continue
         w = window(storage_state=state); g = w.new_page(); g.set_default_timeout(8000); g.on('pageerror', lambda e: errors.append(str(e))); g.on('dialog', lambda d: d.accept()); topic(g); w.unroute_all(behavior='ignoreErrors'); w.close(); print('ok', topic.__name__, f'({time.time() - start:.0f}s)', flush=True)
     b.close()

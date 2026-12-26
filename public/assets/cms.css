@@ -61,8 +61,12 @@
 .pick span{display:grid;place-items:center;min-height:46px;padding:6px 18px;border:1.5px solid var(--ink);margin-right:-1.5px;background:#fff}
 .pick input:checked+span{background:var(--ink);color:#fff}
 .pick input:focus-visible+span{outline:3px solid var(--red);outline-offset:2px}
-.slots{display:grid;gap:8px;margin-bottom:10px}
-.slot{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center}
+.slots{display:grid;gap:10px;margin-bottom:10px}
+.slot{display:grid;grid-template-columns:minmax(102px,9fr) minmax(0,11fr) auto;gap:8px;align-items:center;padding:10px;border:1px solid var(--tile);background:rgba(255,255,255,.55)}
+.slot input{grid-column:2/4}.slot .freq{grid-column:1/3}
+.slot :is(select,input){padding-inline:10px;min-width:0}
+.slot .weeks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-column:1/-1}
+.slot .weeks span{padding:6px 2px;font-size:clamp(13px,3.9vw,15px)}
 .ups{list-style:none;display:grid;gap:8px;margin-bottom:10px}
 .ups:empty{display:none}
 .ups li{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px;border:1.5px solid var(--tile-light);border-radius:4px;background:#fff}
@@ -146,6 +150,19 @@
 .diff del{background:#F3D3D3;color:var(--red-deep)}
 .diff ins{background:#CFE5D6;color:#1D4A37;text-decoration:none;font-weight:700}
 
+/* 來信 */
+.cms-mail{list-style:none;margin:16px 0 20px;border-top:2px solid var(--ink)}
+.cms-mail>li{padding:18px 0 16px;border-bottom:1px solid var(--tile-light);scroll-margin-top:76px}
+.cms-mail p:first-child{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 16px}
+.cms-mail b{font-size:18px;overflow-wrap:anywhere}
+.cms-mail small{font-size:14px;color:var(--ink-soft);overflow-wrap:anywhere}
+.cms .cms-mail h2{margin:4px 0 0;font-size:19px;overflow-wrap:anywhere}
+.cms-letter{max-width:42em;margin:8px 0 10px;white-space:pre-line;overflow-wrap:anywhere}
+.cms-mail .cms-bar{gap:8px;margin:12px 0 0}
+.cms-mail .cms-bar .ui-b{flex:0 0 auto;padding-inline:16px;white-space:nowrap}
+.cms-mail .ui-side{margin-left:auto}
+.cms-mail:empty{display:none}
+
 /* 准許名單 */
 .cms-person{max-width:760px}
 .cms-person h2{margin:30px 0 2px}
@@ -186,6 +203,8 @@
   .cms-actions{margin-left:calc(-1*var(--edge));margin-right:calc(-1*var(--edge));padding:9px var(--edge) calc(10px + env(safe-area-inset-bottom))}
   .cms-actions .primary{flex:1}
 }
+@media(max-width:379px){.cms-mail .cms-bar .ui-b{padding-inline:12px}}
+@media(max-width:340px){.cms-mail .cms-bar .ui-b{padding-inline:10px}.cms-mail [data-as] svg{display:none}}
 @media(max-width:480px){
   .ups img{width:56px;height:56px}.ups li>span{flex-basis:78px}
   .fields{gap:18px 10px}

@@ -12,9 +12,10 @@ import { copiedRows, insertSql, readCopy } from './songs-restore.mjs';
 export function restoreAttendanceSql(manifest, texts) {
   const rows = copiedRows(manifest, texts, { format: FORMAT, tables: TABLES, name: '點名備份' }), names = Object.keys(TABLES);
   if (!manifest.counts.groups) throw new Error('The backup has no groups.');
-  const keepLinks = ` ON CONFLICT (id) DO UPDATE SET ${TABLES.groups[2].slice(1).map(c => `${c} = excluded.${c}`).join(', ')};`;
+  // Only what the copy has: one from before 2026-12-25 does not say which 聚會 a group follows.
+  const keepLinks = r => ` ON CONFLICT (id) DO UPDATE SET ${Object.keys(r).slice(1).map(c => `${c} = excluded.${c}`).join(', ')};`;
   return [...names.filter(t => t !== 'groups').toReversed().map(t => `DELETE FROM ${t};`),
-    ...names.flatMap(t => rows.filter(r => r.t === t).map(({ r }) => t === 'groups' ? insertSql(t, r).slice(0, -1) + keepLinks : insertSql(t, r)))].join('\n') + '\n';
+    ...names.flatMap(t => rows.filter(r => r.t === t).map(({ r }) => t === 'groups' ? insertSql(t, r).slice(0, -1) + keepLinks(r) : insertSql(t, r)))].join('\n') + '\n';
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!process.argv[2]) { console.error('usage: node scripts/attendance-restore.mjs <folder>'); process.exit(2); }

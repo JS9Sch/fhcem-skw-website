@@ -16,11 +16,24 @@ function download(content,name,type){const url=URL.createObjectURL(new Blob([con
 function enter(){ $('#unit').value=data.unit;$('#entry').showModal() }
 $('#enter-demo').addEventListener('click',()=>{data.unit=$('#unit').value;persist();$('#entry').close();route()});
 $('#entry').addEventListener('click',e=>{if(e.target===$('#entry'))$('#entry').close()});
-let cmsEdit=false,cmsChanges=0,googleLogin=false;
+let cmsEdit=false,cmsNews={},googleLogin=false;
 const actionArrow=()=>'<svg class="arr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
-function workShell(view,content){const item=navItems.find(x=>x[0]===view);return `<div class="workspace">${memberNav.bar(view)}<div class="member-head"><nav class="crumbs" aria-label="位置"><ol><li><a href="/">主頁</a></li>${view==='home'?'<li aria-current="page">肢體專區</li>':`<li><a href="/members/">肢體專區</a></li><li aria-current="page">${item[1]}</li>`}</ol></nav><div class="work-actions">${view==='rooms'?`<span class="unit-label">示範單位：${esc(data.unit)}</span><button class="link-button" type="button" data-enter>切換單位</button>`:''}<button id="member-logout" class="logout-button" type="button">登出</button></div></div><div class="work-grid"><aside class="sidebar"><nav class="side-nav" aria-label="肢體專區功能">${memberNav.links(view,{edit:cmsEdit,changes:cmsChanges})}</nav><div class="sidebar-note"><p>團契點名存在教會網站的資料庫；詩歌庫的樂譜存在教會的 Google Drive（試行）。詩歌簡報的草稿只存在這部裝置的瀏覽器。房間預約仍在開發中，使用示範資料，紀錄只存在這部裝置的瀏覽器。講道、週刊和月訊的檔案存在教會的 Google Drive。</p><button class="link-button" type="button" id="reset">重設示範資料</button></div></aside><div class="work-main">${DEV.includes(view)?'<p class="dev-note"><span class="wip" title="這項功能仍在開發中">WIP・開發中</span>這個工具仍在開發中：現時用示範資料，請勿輸入真實會友資料；紀錄只存在這部裝置的瀏覽器。</p>':''}${content}</div></div></div>`}
-function title(t,p,action=''){return `<div class="work-title"><div><h1>${t}</h1><p>${p}</p></div>${action}</div>`}
-function dashboard(){return workShell('home',title('歡迎回來','從今天要做的事開始。')+`<div class="quick-links">${navItems.filter(x=>x[0]==='attendance'||x[0]==='songs'||x[0]==='ppt'||DEV.includes(x[0])).map(([i,t,u])=>`<a class="quick-card" href="${u}">${icon(i)}<strong>${t}${DEV.includes(i)?' <span class="wip" title="這項功能仍在開發中">WIP・開發中</span>':''}</strong><small>${{attendance:'記錄出席及查看統計',songs:'樂譜及鼓譜 PDF',rooms:'查空檔、安排聚會',ppt:'選歌製成 PowerPoint'}[i]}</small></a>`).join('')}</div><div class="dashboard-grid"><section class="panel"><div class="panel-title"><h2>本週聚會</h2><span class="wip" title="這項功能仍在開發中">WIP・開發中</span></div><div class="agenda-item"><span class="agenda-time">週六<br>14:30</span><div><h3>團契聚會</h3><p>一起查經與分享</p></div></div><div class="agenda-item"><span class="agenda-time">主日<br>10:30</span><div><h3>主日崇拜</h3><p>筲箕灣堂</p></div></div><a class="text-link ui-action" href="/members/attendance/">為聚會點名 ${actionArrow()}</a></section><section class="panel"><div class="panel-title"><h2>常用資源</h2><a href="/members/resources/" class="text-link ui-action">全部 ${actionArrow()}</a></div><a class="resource-link" href="/members/resources/?tab=weekly">週刊及崇拜程序 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/?tab=monthly">月訊 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/">講道集 <span aria-hidden="true">→</span></a><a class="resource-link" href="/members/resources/?tab=photos">相片集 <span aria-hidden="true">→</span></a><div class="outline-note">講道、週刊和月訊可在站內閱讀；相片集沿用原有 Google 入口。</div></section></div><section class="panel up-recent" aria-labelledby="up-recent-title"><div class="panel-title"><h2 id="up-recent-title">最近網站更新</h2><a href="/members/updates/" class="text-link ui-action">全部 ${actionArrow()}</a></div><div id="up-recent" aria-live="polite"><p class="att-help">正在讀取…</p></div></section>`)}
+const wip='<span class="wip" title="這項功能仍在開發中">開發中</span>';
+function workShell(view,content){const home=view==='home',item=navItems.find(x=>x[0]===view);return `<div class="workspace${home?' at-home':''}">${memberNav.bar(view)}<div class="member-head">${home?'<h1>肢體專區</h1>':`<nav class="crumbs" aria-label="位置"><ol><li><a href="/">主頁</a></li><li><a href="/members/">肢體專區</a></li><li aria-current="page">${item[1]}</li></ol></nav>`}<div class="work-actions"><button id="member-logout" class="logout-button" type="button">登出</button></div></div><div class="work-grid"><aside class="sidebar"><nav class="side-nav" aria-label="肢體專區功能">${memberNav.links(view,{edit:cmsEdit,...cmsNews})}</nav></aside><div class="work-main">${content}</div></div></div>`}
+function title(t,p='',action=''){return `<div class="work-title"><div><h1>${t}</h1>${p?`<p>${p}</p>`:''}</div>${action}</div>`}
+// 總覽. The next seven days and the newest 會友消息 come inside the page (<template id="home-live">, drawn in
+// site/lib/live.mjs), so they cost no request; only the latest 網站更新 is asked for.
+const HOME_FILES=[['','sermon','講道'],['?tab=weekly','weekly','週刊'],['?tab=monthly','monthly','月訊'],['?tab=photos','photos','相片集']];
+function dashboard(){
+ const live=$('#home-live')?.innerHTML.replace(/<!--[\s\S]*?-->/g,'').trim()||'<section class="panel"><div class="panel-title"><h2>聚會時間</h2></div><p>暫時未能讀取聚會。<a class="link" href="/meetings/">看聚會時間表</a></p></section>';
+ return workShell('home',`<div class="home-grid"><div class="home-col">${live}</div><div class="home-col"><section class="panel" aria-labelledby="home-files-h"><div class="panel-title"><h2 id="home-files-h">講道及資源</h2></div><ul class="home-files">${HOME_FILES.map(([q,i,t])=>`<li><a href="/members/resources/${q}">${icon(i)}<b>${t}</b></a></li>`).join('')}</ul></section>
+ <section class="panel up-recent" aria-labelledby="up-recent-title"><div class="panel-title"><h2 id="up-recent-title">最近網站更新</h2><a href="/members/updates/" class="text-link ui-action">全部 ${actionArrow()}</a></div><div id="up-recent" aria-live="polite">${ui.skeleton(2)}</div></section></div></div>`);
+}
+// Another day of 未來七日聚會: the days are all in the page.
+function bindAgenda(){
+ const box=$('.agenda-days'),days=[...document.querySelectorAll('.agenda-day')];
+ box?.querySelectorAll('button').forEach((b,i,all)=>b.addEventListener('click',()=>{box.style.setProperty('--at',i);all.forEach((x,k)=>x.setAttribute('aria-pressed',k===i));days.forEach((x,k)=>x.hidden=k!==i)}));
+}
 // Search treatment adapted from Uiverse / satyamchaudharydev (see credits.html).
 function memberSearch(id,label,placeholder,clearLabel){return `<div class="ui-search"><label for="${id}">${label}</label><div class="ui-search-field"><input type="search" id="${id}" placeholder="${placeholder}" autocomplete="off"><svg class="ui-search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><button type="button" class="ui-search-clear" data-clear-search="${id}" aria-label="${clearLabel}" hidden><span aria-hidden="true">×</span></button></div></div>`}
 // update(wait, composing): how long to wait for the next key before asking the server. Longer while
@@ -51,7 +64,7 @@ function attUrl(params){const q=new URLSearchParams();for(const [k,v] of Object.
 const dayOf=d=>WD[new Date(d+'T00:00:00Z').getUTCDay()];
 const fmtDate=(d,year)=>d?`${year?Number(d.slice(0,4))+' 年 ':''}${Number(d.slice(5,7))} 月 ${Number(d.slice(8,10))} 日（${dayOf(d)}）`:'';
 const hhmm=t=>(t?new Date(t):new Date()).toLocaleTimeString('zh-HK',{timeZone:'Asia/Hong_Kong',hour:'2-digit',minute:'2-digit',hour12:false});
-const attLoading=()=>'<p class="resource-status" role="status"><span class="spinner" aria-hidden="true"></span>正在讀取…</p>';
+const attLoading=()=>ui.skeleton();
 const attProblem=code=>`<section class="panel"><h2 class="att-h2">未能讀取</h2><p class="att-help">${attErr(code)}</p><button type="button" class="att-btn" data-att-reload>重新讀取</button></section>`;
 const attLinkGone=()=>`<section class="panel att-unlock" id="att-link-gone"><h2 class="att-h2">點名連結已失效</h2><p class="att-help">這部手機記住的點名連結已失效：可能已被傳道同工重設，或已超過 90 日未用。請再按團契群組內最新的點名連結。</p><p class="att-help">未送出的點名仍會留在這部手機，用新連結開啟後會自動送出。</p></section>`;
 class AttStop extends Error{}
@@ -154,7 +167,7 @@ window.addEventListener('beforeunload',e=>{if(attLatest.size||attBusy.size){e.pr
 
 // ----- page -----
 function linkShell(content){return `<div class="workspace link-workspace"><div class="member-head"><nav class="crumbs" aria-label="位置"><ol><li><a href="/">主頁</a></li><li aria-current="page">團契點名</li></ol></nav></div><div class="work-main">${content}</div></div>`}
-function attendance(){const body=title('團契點名','在聚會現場用手機為自己的團點名。每按一次即儲存。')+'<div id="att-root" aria-live="polite">'+attLoading()+'</div>';return att.linkOnly?linkShell(body):workShell('attendance',body)}
+function attendance(){const body=title('團契點名')+'<div id="att-root" aria-live="polite">'+attLoading()+'</div>';return att.linkOnly?linkShell(body):workShell('attendance',body)}
 async function loadAttendance(sequence){
  const root=$('#att-root');if(!root)return;
  let r;try{r=await attFetch('me')}catch(e){if(e instanceof AttStop||sequence!==routeSequence)return;root.innerHTML='<div id="att-unsent" class="att-unsent" hidden></div>'+attProblem('offline');attBanner();return}
@@ -165,10 +178,10 @@ async function loadAttendance(sequence){
  const staff=att.me.role.role!=='group';
  const tabs=[['roll','點名'],['history','過去聚會'],['roster','名單'],['report','月訊表'],['stats','統計'],...(staff?[['links','點名連結'],['settings','設定']]:[])];
  const p=attParams(),tab=tabs.some(t=>t[0]===p.get('tab'))?p.get('tab'):'roll',group=p.get('group')||'';
- root.innerHTML=`<div class="att-bar"><p>點名身分：<b>${esc(att.me.role.name)}</b>${staff?'':'（點名連結）'}</p>${staff?'':'<button type="button" class="link-button" id="att-forget">在這部手機移除連結</button>'}</div>
+ root.innerHTML=`<div class="att-bar"><p>${staff?'點名身分：':''}<b>${esc(att.me.role.name)}</b>${staff?'':'的點名連結'}</p>${staff?'':'<button type="button" class="link-button" id="att-forget">在這部手機移除</button>'}</div>
  <nav class="att-tabs" aria-label="點名功能">${tabs.map(([id,label])=>`<a href="${attUrl({tab:id==='roll'?'':id,group})}"${id===tab?' aria-current="page"':''}>${label}</a>`).join('')}</nav>
  ${att.me.backup_problem?`<p class="ly-note"><b>每晚備份需要處理：</b><a class="text-link" href="${attUrl({tab:'settings'})}">查看詳情</a></p>`:''}<div id="att-unsent" class="att-unsent" hidden></div><div id="att-view" data-tab="${tab}"></div>`;
- $('#att-forget')?.addEventListener('click',attForget);
+ $('#att-forget')?.addEventListener('click',attForget);ui.seeTab($('.att-tabs'));
  attBanner();attFlush();
  await attView(sequence);
 }
@@ -240,13 +253,13 @@ function renderRoll(view){
  <div class="att-state"><div class="status-select" role="group" aria-label="今次聚會">${states.map(([v,l])=>`<button type="button" data-state="${v}" aria-pressed="false">${l}</button>`).join('')}</div>
  ${days.length?`<div class="status-select att-days" role="group" aria-label="聚會日" id="att-days">${days.map(x=>`<button type="button" data-day="${x}" aria-pressed="false">週${dayOf(x)}（${Number(x.slice(5,7))}/${Number(x.slice(8,10))}）</button>`).join('')}</div>`:''}
  <label class="att-pick att-actual" id="att-actual-wrap"${kind==='regular'?' hidden':''}>${kind==='regular'?'改到哪一天':'聚會日期'}<input type="date" id="att-actual" min="2020-01-01" max="${d.today}"></label></div>
- ${days.length?'<p class="att-help att-days-note">這個團每週聚會一次，可以在週五或週六；兩天都屬照常聚會。</p>':''}
+ ${days.length?`<p class="att-help att-days-note">${[...days].sort().map(x=>'週'+dayOf(x)).join('或')}聚會，都算照常。</p>`:''}
  <p class="att-note" id="att-cancel-note" hidden>今次不聚會：月訊表寫「/」，統計不當 0 人。已點的名會保留，改回「照常」便會再顯示。</p>
- <div id="att-body">${fellowship?`${countMode?'<p class="att-note">這個團只記人數（由傳道同工設定）：只填人數，不逐一點名。名單仍然保留。</p>':''}${names}
+ <div id="att-body">${fellowship?`${countMode?'<p class="att-help">這個團只記人數，不用逐一點名。</p>':''}${names}
  <div class="att-counters">${countMode?counter('member_count','團友'):''}${counter('new_friends','新朋友')}${counter('other_guests','其他來賓','導師、他團團友等')}</div>
  ${countMode?'':`<div class="att-friend"><button type="button" class="att-btn" id="att-friend-open">新朋友加入名單</button><form id="att-friend-form" class="att-inline-form" hidden><div class="field"><input id="att-friend-name" maxlength="20" autocomplete="off" placeholder=" "><label for="att-friend-name">新朋友的稱呼</label></div><button class="att-btn primary" type="submit">加入並記出席</button><button class="att-btn" type="button" id="att-friend-cancel">取消</button><p class="error" id="att-friend-error" role="alert"></p></form></div>`}`
  :`<div class="att-counters">${counter('headcount','總人數','',9999)}</div>`}</div>
- <div class="att-savebar"><p class="att-sum" id="att-sum"></p><p class="att-status" id="att-status" role="status"></p></div></section>`;
+ <div class="att-savebar"><i class="att-prog" id="att-prog" aria-hidden="true" hidden></i><p class="att-sum" id="att-sum"></p><p class="att-status" id="att-status" role="status"></p></div></section>`;
  bindGroupPicker(view);bindRoll(view);attPaint();
  for(const [key,{state,message}] of att.states)attSetState(key,state,message);
 }
@@ -267,7 +280,9 @@ function attPaint(){
  const shown=fellowship&&!countMode?d.members.filter(x=>x.status==='active'||cur.marks[x.id]):[];
  const n=s=>shown.filter(x=>cur.marks[x.id]===s).length,unmarked=shown.filter(x=>!cur.marks[x.id]).length;
  const totalCount=cancelled?null:!fellowship?cur.headcount:(countMode?(cur.member_count||0):n('present'))+(cur.new_friends||0)+(cur.other_guests||0);
- $('#att-sum').innerHTML=cancelled?'今次取消':fellowship&&!countMode?`出席 <b>${n('present')}</b>・請假 <b>${n('leave')}</b>・缺席 <b>${n('absent')}</b>${unmarked?`・<span class="att-unmarked">未點 <b>${unmarked}</b></span>`:''}<span class="att-total">總人數 <b>${totalCount}</b></span>`:`<span class="att-total">總人數 <b>${totalCount??'—'}</b></span>`;
+ const total=`<span class="att-total">總人數 <b>${totalCount??'—'}</b></span>`,named=fellowship&&!countMode&&!cancelled,did=[n('present'),n('leave'),n('absent')],prog=$('#att-prog');
+ $('#att-sum').innerHTML=cancelled?'今次取消':(named?`<span class="att-n" data-s="present">出席 <b>${did[0]}</b></span><span class="att-n" data-s="leave">請假 <b>${did[1]}</b></span><span class="att-n" data-s="absent">缺席 <b>${did[2]}</b></span>${unmarked?`<span class="att-n att-unmarked">未點 <b>${unmarked}</b></span>`:''}`:'')+total;
+ prog.hidden=!named||!shown.length;let at=0;did.forEach((x,i)=>{at+=x;prog.style.setProperty('--'+'abc'[i],shown.length?at/shown.length*100+'%':'0%')});
  attStatusLine();
 }
 function attStatusLine(){
@@ -339,7 +354,7 @@ async function attRoster(view,sequence){
  const staff=att.me.role.role!=='group',del=m=>staff||!m.marked?'<button type="button" class="att-btn sg-danger" data-delete>刪除</button>':'';
  const row=m=>`<li data-id="${m.id}"><span class="att-name">${esc(m.name)}</span><span class="att-actions">${m.status==='active'?`<button type="button" class="att-btn" data-rename="${m.id}">改稱呼</button><button type="button" class="att-btn" data-status-to="left">已離團</button>`:'<button type="button" class="att-btn" data-status-to="active">重新加入</button>'}${del(m)}</span></li>`;
  view.innerHTML=attGroupPicker(gid,['fellowship'])+`<section class="panel" aria-labelledby="att-roster-title"><h2 class="att-h2" id="att-roster-title">${esc(g.name)}・名單</h2>
- <p class="att-help">只存團內常用的稱呼，不存全名、電話或生日。團友離團請按「已離團」，舊紀錄會保留。加錯了的人可以按「刪除」，連同點名紀錄永久移除${staff?'':'；已有點名紀錄的，只有傳道同工可以刪除'}。持點名連結的團友都可以修改名單，每次修改都會記下「${esc(g.name)}連結」。</p>
+ <p class="att-help">只填團內常用的稱呼，不要填全名、電話或生日。團友離團請按「已離團」，舊紀錄會保留；加錯了才按「刪除」${staff?'，點名紀錄會一併永久移除':'，已有點名紀錄的只有傳道同工可以刪除'}。</p>
  <form id="att-member-form" class="att-inline-form" novalidate><div class="field"><input id="att-member-name" maxlength="20" autocomplete="off" placeholder=" " required><label for="att-member-name">團友稱呼</label></div><button class="att-btn primary" type="submit">加入名單</button><p class="error" id="att-member-error" role="alert"></p></form>
  <h3 class="att-h3">現有團友（${active.length}）</h3>${active.length?`<ul class="att-members">${active.map(row).join('')}</ul>`:'<p class="att-empty">名單未有團友。</p>'}
  ${left.length?`<h3 class="att-h3">已離團（${left.length}）</h3><ul class="att-members left">${left.map(row).join('')}</ul>`:''}</section>`;
@@ -371,7 +386,7 @@ async function attReport(view,sequence){
  <h2 class="att-h2 att-report-title" id="att-report-title">${title}</h2>
  <div class="att-table-wrap" tabindex="0" role="region" aria-label="${title}"><table class="att-report"><thead><tr><th scope="col">${head}</th>${WEEKS.map(w=>`<th scope="col">${w}</th>`).join('')}</tr></thead><tbody>${rows.map(x=>`<tr data-group="${x.id}"><th scope="row">${esc(x.name)}</th>${x.cells.map(c=>`<td class="${c.missing?'missing':''}">${c.value}${c.double?'<sup title="同一週有兩次聚會，已相加">＊</sup>':''}${c.missing?'<small>未填</small>':''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
  <p class="att-help">按實際聚會日期計週：第一週是 1 至 7 日，第二週是 8 至 14 日，如此類推。沒有聚會或取消寫「/」；額外聚會不計入。${dbl?'「＊」：同一週有兩次聚會，已相加。':''}${miss?'「未填」：已過的聚會日期仍未點名，複製及 CSV 會寫「/」。':''}</p>
- ${staff?'':'<p class="att-help">團職員只看到自己團的一行；整張表由傳道同工產生。</p>'}</section>`;
+ ${staff?'':'<p class="att-help">這裏只顯示自己團的一行。</p>'}</section>`;
  $('#att-month').addEventListener('change',e=>{if(/^\d{4}-\d{2}$/.test(e.target.value))go(attUrl({tab:'report',month:e.target.value}))});
  $('#att-copy').addEventListener('click',async()=>{
   const table=[[head,...WEEKS],...rows.map(x=>[x.name,...x.cells.map(c=>c.value)])];
@@ -388,14 +403,14 @@ async function attStats(view,sequence){
  if(sequence!==routeSequence)return;
  if(!r.ok){view.innerHTML=attGroupPicker(gid)+attProblem(r.data.error);bindGroupPicker(view);return}
  const s=r.data,fellowship=s.group.kind==='fellowship',max=Math.max(1,...s.months.map(m=>m.average||0));
- const W=600,H=230,L=34,B=28,T=22,bw=(W-L-8)/12;
- const bars=s.months.map((m,i)=>{const h=m.average?(H-B-T)*m.average/max:0,x=L+i*bw+bw*.18,y=H-B-h;return `${m.average?`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw*.64).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5"/><text class="v" x="${(x+bw*.32).toFixed(1)}" y="${(y-6).toFixed(1)}">${m.average}</text>`:''}<text class="m" x="${(L+i*bw+bw/2).toFixed(1)}" y="${H-8}">${m.month}月</text>`}).join('');
- const summary=s.months.filter(m=>m.average).map(m=>`${m.month} 月 ${m.average} 人`).join('，')||'未有紀錄';
+ const small=view.clientWidth<560,W=small?330:600,H=small?180:230,L=small?0:34,B=28,T=22,bw=(W-L-8)/12; // drawn at about its own size, so that the words stay readable on a phone
+ const bars=s.months.map((m,i)=>{const h=m.average?(H-B-T)*m.average/max:0,x=L+i*bw+bw*.18,y=H-B-h;return `${m.average?`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw*.64).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5"/><text class="v" x="${(x+bw*.32).toFixed(1)}" y="${(y-6).toFixed(1)}">${m.average}</text>`:''}<text class="m" x="${(L+i*bw+bw/2).toFixed(1)}" y="${H-8}">${m.month}${small?'':'月'}</text>`}).join('');
+ const summary=s.months.filter(m=>m.average).map(m=>`${m.month} 月 ${m.average} 人`).join('，');
  const years=[thisYear,thisYear-1,thisYear-2];if(!years.includes(year))years.push(year);
  view.innerHTML=attGroupPicker(gid)+`<section class="panel" aria-labelledby="att-stats-title"><div class="att-panel-head"><h2 class="att-h2" id="att-stats-title">${esc(s.group.name)}・${year} 年</h2><label class="att-pick">年份<select id="att-year">${years.map(y=>`<option value="${y}"${y===year?' selected':''}>${y}</option>`).join('')}</select></label></div>
- <div class="att-metrics"><div><span>恆常聚會</span><strong>${s.count} 次</strong></div><div><span>平均人數</span><strong>${s.average??'—'}</strong></div>${fellowship?`<div><span>新朋友</span><strong>${s.new_friends} 人次</strong></div>`:''}</div>
- <figure class="att-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="每月平均人數：${summary}"><line x1="${L}" x2="${W-4}" y1="${H-B}" y2="${H-B}"/>${bars}</svg><figcaption>每月平均人數（只計恆常聚會；取消不計）</figcaption></figure>
- <h3 class="att-h3">每次聚會</h3>${s.meetings.length?`<div class="att-table-wrap" tabindex="0" role="region" aria-label="每次聚會人數"><table class="att-report att-stats-table"><thead><tr><th scope="col">日期</th>${fellowship?'<th scope="col">出席團友</th><th scope="col">新朋友</th><th scope="col">其他來賓</th>':''}<th scope="col">總人數</th></tr></thead><tbody>${[...s.meetings].reverse().map(m=>`<tr><th scope="row">${fmtDate(m.date)}${m.kind==='extra'?'<small>額外</small>':''}</th>${fellowship?`<td>${m.present}</td><td>${m.new_friends}</td><td>${m.other_guests}</td>`:''}<td><b>${m.total}</b></td></tr>`).join('')}</tbody></table></div>`:'<p class="att-empty">這一年未有聚會紀錄。</p>'}</section>`;
+ ${s.meetings.length?`<div class="att-metrics"><div><span>恆常聚會</span><strong>${s.count} 次</strong></div><div><span>平均人數</span><strong>${s.average??'—'}</strong></div>${fellowship?`<div><span>新朋友</span><strong>${s.new_friends} 人次</strong></div>`:''}</div>
+ ${s.months.some(m=>m.average)?`<figure class="att-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="每月平均人數：${summary}"><line x1="${L}" x2="${W-4}" y1="${H-B}" y2="${H-B}"/>${bars}</svg><figcaption>每月平均人數（只計恆常聚會；取消不計）</figcaption></figure>`:''}
+ <h3 class="att-h3">每次聚會</h3><div class="att-table-wrap" tabindex="0" role="region" aria-label="每次聚會人數"><table class="att-report att-stats-table"><thead><tr><th scope="col">日期</th>${fellowship?'<th scope="col">出席團友</th><th scope="col">新朋友</th><th scope="col">其他來賓</th>':''}<th scope="col">總人數</th></tr></thead><tbody>${[...s.meetings].reverse().map(m=>`<tr><th scope="row">${fmtDate(m.date)}${m.kind==='extra'?'<small>額外</small>':''}</th>${fellowship?`<td>${m.present}</td><td>${m.new_friends}</td><td>${m.other_guests}</td>`:''}<td><b>${m.total}</b></td></tr>`).join('')}</tbody></table></div>`:'<p class="att-empty">這一年未有聚會紀錄。</p>'}</section>`;
  bindGroupPicker(view,{year:p.get('year')||''});
  $('#att-year').addEventListener('change',e=>go(attUrl({tab:'stats',group:att.me.role.role==='group'?'':s.group.id,year:e.target.value})));
 }
@@ -412,8 +427,8 @@ function attOnce(box,label,value,{copyLabel,copied,share,note='只會顯示這�
 function attLinks(view){
  const list=attGroups(['fellowship']);
  view.innerHTML=`<section class="panel" aria-labelledby="att-links-title"><h2 class="att-h2" id="att-links-title">點名連結</h2>
- <p class="att-help">每個團契有一條點名連結，請發到該團的群組。團友在手機按一次連結，就可以為該團點名、改期、取消、修改名單及查看該團的月訊行和統計，不用肢體專區密碼；手機會記住 90 日。連結不會自動過期。每次經連結的修改都會記下「團名連結」。</p>
- <p class="att-help">要再發連結，按<b>顯示連結</b>。如連結發錯地方或外洩，按<b>重設</b>：舊連結及所有記住舊連結的手機即時失效，要把新連結再發到團契群組。</p>
+ <p class="att-help">把每團的點名連結發到該團的群組。團友按一次連結，就可以用手機為該團點名及修改名單，不用密碼；手機會記住 90 日。</p>
+ <p class="att-help">如連結發錯地方或外洩，按<b>重設連結</b>：舊連結即時失效，要把新連結再發到群組。</p>
  <ul class="att-codes">${list.map(g=>`<li data-target="${g.id}"><div class="att-code-line"><span class="att-name">${esc(g.name)}</span><span class="att-code-state${g.hasLink?' ok':''}">${g.hasLink?'已有連結':'未有連結'}</span><button type="button" class="att-btn" data-link-show${g.hasLink?'':' hidden'}>顯示連結</button><button type="button" class="att-btn" data-link-reset>${g.hasLink?'重設連結':'建立連結'}</button></div></li>`).join('')}</ul></section>`;
  const linkBox=(li,g,token,fresh)=>{view.querySelectorAll('.att-link-result').forEach(x=>x.parentElement.remove());const box=document.createElement('div');li.append(box);
   attOnce(box,`${g.name}的點名連結${fresh?'（新）':''}：`,attLinkUrl(token),{copyLabel:'複製連結',copied:'已複製點名連結',note:'同工可隨時再按「顯示連結」查看。',share:{title:`${g.name}點名`,text:`${g.name}點名連結（只供團友使用，請勿轉發到團外）`,url:attLinkUrl(token)}})};
@@ -443,16 +458,14 @@ const attBackup=b=>backupStatus(b,c=>`${c.members} 位團友（包括已離團�
 function attSettings(view){
  const admin=att.me.role.role==='admin',fs=attGroups(['fellowship']),has=att.me.staffHasPassword;
  view.innerHTML=`<section class="panel" aria-labelledby="att-settings-title"><h2 class="att-h2" id="att-settings-title">設定</h2>
- ${admin?`<h3 class="att-h3">同工密碼</h3><p class="att-help">全體傳道同工共用一個同工密碼。在肢體專區登入框輸入，即以同工身分登入，手機會記住 90 日。更改後，所有用舊密碼登入的手機會即時登出。</p>
+ ${admin?`<h3 class="att-h3">同工密碼</h3><p class="att-help">全體傳道同工共用，在肢體專區登入時輸入。更改後，用舊密碼登入的手機會即時登出。</p>
  <ul class="att-codes" id="att-staffpw"><li><div class="att-code-line"><span class="att-name">同工密碼</span><span class="att-code-state${has?' ok':''}">${has?'已設定':'未設定'}</span><button type="button" class="att-btn" id="att-staffpw-open">${has?'更改同工密碼':'設定同工密碼'}</button></div></li></ul>`:''}
- <h3 class="att-h3">點名方式</h3><p class="att-help">「只記人數」只填團友、新朋友及其他來賓的人數，不逐一點名；名單會保留，不會刪除。教會議定前，全部團契維持「記名」。</p>
+ <h3 class="att-h3">點名方式</h3><p class="att-help">「只記人數」只填團友、新朋友及其他來賓的人數，不逐一點名；名單會保留。</p>
  <ul class="att-codes att-modes">${fs.map(g=>`<li data-group="${g.id}"><div class="att-code-line"><span class="att-name">${esc(g.name)}</span><div class="status-select" role="group" aria-label="${esc(g.name)} 點名方式"><button type="button" data-mode="names" aria-pressed="${g.record_mode!=='count'}">記名</button><button type="button" data-mode="count" aria-pressed="${g.record_mode==='count'}">只記人數</button></div></div></li>`).join('')}</ul>
- <dl class="att-settings">
- <div><dt>Google 試算表 <span class="wip" title="這項功能仍在開發中">WIP・開發中</span></dt><dd><b>${att.me.sheetsExport?'已連接':'未連接'}</b><small>待教會的 Google 帳戶；之後可把月訊表匯出到教會 Google Drive 的試算表。</small></dd></div>
- <div><dt>這部裝置</dt><dd>以「${esc(att.me.role.name)}」身分登入，會記住 90 日。要登出請按頁頂「登出」。</dd></div>
- <div><dt>資料</dt><dd>點名紀錄存在網站的 Cloudflare D1 資料庫，不設自動刪除。名單只存團內稱呼；每次修改都記下由誰（例如「保羅團連結」）及時間。</dd></div></dl></section>
+ <h3 class="att-h3">團契及聚會</h3><p class="att-help">點名的團契及聚會跟隨「聚會時間」：在內容管理新增、更改或移除聚會，這裏會一同更新。${cmsEdit?' <a class="text-link" href="/members/edit/#/meeting">修改聚會時間</a>':''}</p>
+ <p class="att-help">點名紀錄不會自動刪除；每次修改都會記下由誰（例如「保羅團連結」）及時間。</p></section>
  <section class="panel" aria-labelledby="att-backup-title"><h2 class="att-h2" id="att-backup-title">每晚備份</h2>
- <p class="att-help">每日清晨 5 時把名單（團內稱呼）、聚會及點名紀錄備份到教會 Google Drive「網站／點名備份」；沒有改動就不會新增備份。備份不包括點名連結及密碼。名稱有「（未完成）」的資料夾不能用來還原。</p>
+ <p class="att-help">每日清晨 5 時備份到教會 Google Drive「網站／點名備份」，沒有改動就不會新增。名稱有「（未完成）」的資料夾不能用來還原。</p>
  <div id="att-backup" aria-live="polite">${attLoading()}</div>${admin?'<div class="att-actions"><button type="button" class="att-btn" id="att-backup-now">立即備份</button></div>':''}</section>`;
  const showBackup=b=>{const box=$('#att-backup');if(box)box.innerHTML=attBackup(b)};
  attFetch('backup').then(r=>{if(r.ok)showBackup(r.data.backup);else throw new Error()}).catch(e=>{const box=$('#att-backup');if(box&&!(e instanceof AttStop))box.innerHTML='<p class="att-help">未能讀取備份狀態，請稍後再試。</p>'});
@@ -523,7 +536,7 @@ const sgVersion=v=>{const t=String(v||'').normalize('NFKC').replace(/\s+/g,' ').
 const sgFileLabel=f=>(f.kind==='drum'?'鼓譜':'樂譜')+(f.version?`（${f.version}）`:'')+(f.key?`（${f.key}調）`:'');
 const sgTagChips=tags=>(tags||[]).map(t=>`<em class="sg-tag">${esc(t)}</em>`).join('');
 const sgPdfUrl=(f,s)=>`${SONG_API}pdf/${f.id}/${encodeURIComponent(sgTitle(s)+'－'+sgFileLabel(f))}.pdf`;
-function songScreen(){return workShell('songs',title('詩歌庫','樂譜、鼓譜及歌詞：在手機檢視，或下載 PDF。')+'<div id="sg-root" aria-live="polite">'+attLoading()+'</div>')}
+function songScreen(){return workShell('songs',title('詩歌庫')+'<div id="sg-root" aria-live="polite">'+attLoading()+'</div>')}
 function sgProblem(code){return `<section class="panel"><h2 class="att-h2">未能讀取</h2><p class="att-help">${songErr(code)}</p><button type="button" class="att-btn" data-sg-reload>重新讀取</button></section>`}
 async function loadSongs(sequence){
  const root=$('#sg-root');if(!root)return;
@@ -552,7 +565,7 @@ async function sgList(root,sequence){
  <div class="status-select sg-show" role="group" aria-label="顯示"><button type="button" data-sg-show="all" aria-pressed="${sg.show==='all'}">全部（${r.data.total}）</button><button type="button" data-sg-show="recent" aria-pressed="${sg.show==='recent'}">最近加入</button></div>
  ${sgTagFilter(r.data.tags||[])}
  <p class="sg-count" id="sg-count" role="status"></p><ol class="sg-list" id="sg-list"></ol>`;
- const input=$('#song-search');input.value=sg.q;
+ ui.seeTab($('.att-tabs'));const input=$('#song-search');input.value=sg.q;
  bindMemberSearch('song-search',(wait,composing)=>{clearTimeout(sg.timer);const q=input.value;
   // Names show at once; while Chinese is being composed, only when there are some.
   if(q.trim()&&(!composing||sgNames(q).length))sgNamesFirst(q);
@@ -595,22 +608,22 @@ function sgPaint(found){
 async function sgSong(root,id,sequence){
  const r=await sgFetch('song?id='+encodeURIComponent(id));
  if(sequence!==routeSequence||!root.isConnected)return;
- if(!r.ok){root.innerHTML=`<p><a class="text-link sg-back" href="${sgUrl()}">← 返回歌單</a></p>`+sgProblem(r.data.error);return}
+ if(!r.ok){root.innerHTML=`<p><a class="text-link sg-back" href="${sgUrl()}">返回歌單</a></p>`+sgProblem(r.data.error);return}
  const {song:s,files,old,can,lyrics=[]}=r.data;
  document.title=`${sgTitle(s)}・詩歌庫・信望愛福音會筲箕灣堂`;
  // 標準 is named only when the same 類型 and 調 also has other versions.
  const siblings=f=>files.some(x=>x!==f&&x.kind===f.kind&&x.key===f.key);
  const fileRow=(f,isOld)=>`<li class="sg-file${f.version?' sg-file-ver':''}" data-file="${f.id}"><div class="sg-file-text"><b>${esc(sgFileLabel(f))}${!isOld&&!f.version&&siblings(f)?' <span class="sg-std">標準</span>':''}</b><small>${sgSize(f.size)}・${isOld?`${sgDay(f.changed_at)} 移到舊版`:`${sgDay(f.created_at)} 加入`}${f.photos?`・由 ${f.photos} 張相片合成`:''}</small></div>
   <div class="sg-file-actions"><a class="att-btn" href="${sgPdfUrl(f,s)}" target="_blank" rel="noopener">檢視</a><a class="att-btn${isOld?'':' primary'}" href="${SONG_API}download/${f.id}" download>下載</a>${can.edit?(isOld?`<button type="button" class="att-btn" data-sg-restore="${f.id}">還原</button>`:`<a class="att-btn" href="${sgUrl({tab:'upload',song:s.id,kind:f.kind,key:f.key,version:f.version})}" aria-label="取代「${esc(sgFileLabel(f))}」">取代</a>`)+`<button type="button" class="att-btn sg-danger" data-sg-delete="${f.id}">刪除</button>`:''}</div></li>`;
- root.innerHTML=`<p><a class="text-link sg-back" href="${sgUrl()}">← 返回歌單</a></p>
+ root.innerHTML=`<p><a class="text-link sg-back" href="${sgUrl()}">返回歌單</a></p>
  <section class="panel sg-song" aria-labelledby="sg-song-title"><h2 class="sg-title" id="sg-song-title">${esc(sgTitle(s))}</h2>${s.title_zh&&s.title_en?`<p class="sg-title-en" lang="en">${esc(s.title_en)}</p>`:''}
  <dl class="sg-meta">${sgCredits(s.credits,s.copyright_guess,s.web,can.edit)||(lyrics.some(l=>Object.keys({...l.credits,...l.web}).length)?'<div><dt>作者及版權</dt><dd>見下面各份歌詞</dd></div>':'')}${s.tags?.length?`<div><dt>標籤</dt><dd class="sg-tags sg-tags-inline">${sgTagChips(s.tags)}</dd></div>`:''}</dl>
  ${sgWebNote([s,...lyrics],can.edit)}${can.edit?sgEditForm(s):''}
  <p class="sg-notice" role="note">${SONG_NOTICE}</p>
  <h3 class="att-h3">檔案</h3>${files.length?`<ul class="sg-files">${files.map(f=>fileRow(f,false)).join('')}</ul>`:'<p class="att-empty">這首歌未有樂譜。</p>'}
- ${can.edit?`<p><a class="att-btn primary" href="${sgUrl({tab:'upload',song:s.id})}">為這首歌上載樂譜</a></p>`:''}</section>
+ ${can.edit?`<p><a class="att-btn" href="${sgUrl({tab:'upload',song:s.id})}">為這首歌上載樂譜</a></p>`:''}</section>
  ${sgLyricsPanel(lyrics,can)}
- ${can.edit&&old.length?`<section class="panel"><h3 class="att-h3">舊版</h3><p class="att-help">取代後的舊檔案保存在 Google Drive 這首歌的「舊版」資料夾；還原只會換回同一版本。只有傳道同工及網站管理員看到。</p><ul class="sg-files">${old.map(f=>fileRow(f,true)).join('')}</ul></section>`:''}`;
+ ${can.edit&&old.length?`<section class="panel"><h3 class="att-h3">舊版</h3><p class="att-help">被取代的檔案，會友看不到。按「還原」便會換回。</p><ul class="sg-files">${old.map(f=>fileRow(f,true)).join('')}</ul></section>`:''}`;
  sgBindLyrics(root,s,lyrics);
  root.querySelectorAll('[data-sg-delete]').forEach(b=>b.addEventListener('click',async()=>{
   const f=[...files,...old].find(x=>x.id==b.dataset.sgDelete);
@@ -661,7 +674,7 @@ const sgCreditsIn=form=>Object.fromEntries([...form.querySelectorAll('[data-cred
 // ----- 歌詞 -----
 function sgLyricsPanel(list,can){
  if(!list.length&&!can.edit)return '';
- return `<section class="panel" id="sg-lyrics" aria-labelledby="sg-lyrics-title"><h3 class="att-h3" id="sg-lyrics-title">歌詞</h3>${list.map(l=>sgLyricView(l,can)).join('')||'<p class="att-empty">這首歌未有歌詞。</p>'}${can.edit?'<div data-ly-new><button type="button" class="att-btn primary" data-ly-add>加入歌詞</button></div>':''}</section>`;
+ return `<section class="panel" id="sg-lyrics" aria-labelledby="sg-lyrics-title"><h3 class="att-h3" id="sg-lyrics-title">歌詞</h3>${list.map(l=>sgLyricView(l,can)).join('')||'<p class="att-empty">這首歌未有歌詞。</p>'}${can.edit?'<div data-ly-new><button type="button" class="att-btn" data-ly-add>加入歌詞</button></div>':''}</section>`;
 }
 function sgLyricView(l,can){
  const en=/^english|^英/i.test(l.label)?' lang="en"':'',own=l.own_credits&&sgCredits(l.credits,false,l.web,can.edit);
@@ -775,11 +788,11 @@ async function sgUpload(root,sequence){
  const me=await sgFetch('list?q=%20');
  if(sequence!==routeSequence||!root.isConnected)return;
  if(!me.ok){root.innerHTML=sgProblem(me.data.error);return}
- if(!me.data.can.edit){root.innerHTML=`<section class="panel"><h2 class="att-h2">上載樂譜</h2><p class="att-help">只有傳道同工及網站管理員可以上載樂譜。</p><p><a class="text-link" href="${sgUrl()}">← 返回歌單</a></p></section>`;return}
+ if(!me.data.can.edit){root.innerHTML=`<section class="panel"><h2 class="att-h2">上載樂譜</h2><p class="att-help">只有傳道同工及網站管理員可以上載樂譜。</p><p><a class="text-link sg-back" href="${sgUrl()}">返回歌單</a></p></section>`;return}
  if(p.get('song')){const d=await sgFetch('song?id='+encodeURIComponent(p.get('song')));if(d.ok){detail=d.data;preset={id:d.data.song.id,title_zh:d.data.song.title_zh,title_en:d.data.song.title_en}}}
  if(sequence!==routeSequence||!root.isConnected)return;
  root.innerHTML=`${sgTabs(me.data.can,'upload')}<section class="panel" aria-labelledby="sg-up-title"><h2 class="att-h2" id="sg-up-title">上載樂譜</h2>
- <p class="att-help">上載一個 PDF，或最多 10 張手機相片（按次序合成一個 PDF）。上限 20 MB。檔案存入教會 Google Drive「網站／詩歌庫／歌名」。</p>
+ <p class="att-help">上載一個 PDF，或最多 10 張手機相片（按次序合成一個 PDF），上限 20 MB。</p>
  <form id="sg-up" novalidate>
  ${sgChooser('sg-up-song','1. 選歌或新增')}
  <div class="sg-newsong" id="sg-newsong" hidden>${sgTitleFields()}</div>
@@ -904,17 +917,17 @@ async function sgAdmin(root,sequence){
  const state=!d.mode?'未設定':d.connected?'已連接':'未連接';
  root.innerHTML=`${sgTabs({edit:true},'admin')}<section class="panel" aria-labelledby="sg-drive-title"><h2 class="att-h2" id="sg-drive-title">Google Drive</h2>
  <dl class="att-settings"><div><dt>狀態</dt><dd><b class="${d.connected?'sg-ok':''}">${state}</b>${fake?'<small>本機測試：使用假 Drive，不會連接 Google。</small>':''}</dd></div>
- ${admin?`<div><dt>帳戶</dt><dd>${d.email?esc(d.email):'—'}${d.connected_at?`<small>${sgDay(d.connected_at)} 由網站管理員連接</small>`:d.source==='secret'?'<small>使用 Worker secret 的授權</small>':''}</dd></div>`:''}
+ ${admin?`<div><dt>帳戶</dt><dd>${d.email?esc(d.email):'—'}${d.connected_at?`<small>${sgDay(d.connected_at)} 由網站管理員連接</small>`:d.source==='secret'?'<small>使用網站設定的授權</small>':''}</dd></div>`:''}
  <div><dt>位置</dt><dd>網站／詩歌庫／歌名／樂譜（X調）.pdf、樂譜（簡譜）（X調）.pdf、鼓譜.pdf、原檔、舊版；刪除的檔案在「網站／詩歌庫／已刪除」。</dd></div></dl>
- ${admin?`<p class="att-help">用教會 Google 帳戶按一次「允許」，網站就可以在教會 Drive 存取詩歌庫的檔案（只限網站建立或選取的檔案）。授權會加密保存在網站資料庫。</p>${d.canConnect?`<p><a class="att-btn primary" href="/api/google/connect" id="sg-connect">${d.source==='d1'?'重新連接 Google Drive':'連接 Google Drive'}</a></p>`:'<p class="att-help">未能連接：網站未設定 Google client。</p>'}`:'<p class="att-help">只有網站管理員可以連接或重新連接 Google Drive。</p>'}
+ ${admin?`<p class="att-help">用教會 Google 帳戶按一次「允許」，網站便可存取自己建立或選取的檔案。</p>${d.canConnect?`<p><a class="att-btn primary" href="/api/google/connect" id="sg-connect">${d.source==='d1'?'重新連接 Google Drive':'連接 Google Drive'}</a></p>`:'<p class="att-help">未能連接：網站未完成 Google 設定。</p>'}`:'<p class="att-help">只有網站管理員可以連接或重新連接 Google Drive。</p>'}
  </section>
  <section class="panel" aria-labelledby="sg-backup-title"><h2 class="att-h2" id="sg-backup-title">每晚備份</h2>
- <p class="att-help">每日凌晨 4 時把歌曲資料、檔案紀錄及歌詞（包括修改紀錄）備份到教會 Google Drive「網站／詩歌庫備份」；沒有改動就不會新增備份。名稱有「（未完成）」的資料夾不能用來還原。樂譜 PDF 本身已存於 Google Drive。</p>
+ <p class="att-help">每日凌晨 4 時把歌曲資料及歌詞備份到教會 Google Drive「網站／詩歌庫備份」，沒有改動就不會新增。名稱有「（未完成）」的資料夾不能用來還原。</p>
  <div id="sg-backup" aria-live="polite">${sgBackup(d.backup)}</div>${admin?'<div class="att-actions"><button type="button" class="att-btn" id="sg-backup-now">立即備份</button></div>':''}</section>
  <section class="panel" aria-labelledby="sg-scan-title"><h2 class="att-h2" id="sg-scan-title">重新掃描 Drive</h2>
- <p class="att-help">網站只看到自己建立、或用 Google Picker 選取的檔案。直接放在「網站／詩歌庫」的 PDF，或用 Picker 選取的 PDF，會在這裏列出，選歌後歸入詩歌庫。</p>
+ <p class="att-help">在這裏列出未歸入的 PDF，選歌後歸入詩歌庫。網站只看到自己建立或選取的檔案；其他 PDF 請先按「從 Drive 選取檔案」。</p>
  <div class="att-actions"><button type="button" class="att-btn" id="sg-scan">重新掃描 Drive</button><button type="button" class="att-btn" id="sg-picker">${fake?'從 Drive 選取檔案（示範）':'從 Drive 選取檔案'}</button></div>
- <p class="att-help" id="sg-picker-note"${fake||d.picker?' hidden':''}>${fake||d.picker?'':'未設定 Google Picker：網站管理員要在 Worker 設定 GOOGLE_PICKER_API_KEY 及 GOOGLE_PROJECT_NUMBER。'}</p>
+ <p class="att-help" id="sg-picker-note"${fake||d.picker?' hidden':''}>${fake||d.picker?'':'網站未設定從 Drive 選取檔案的功能。'}</p>
  <div id="sg-scan-result" aria-live="polite"></div></section>`;
  $('#sg-backup-now')?.addEventListener('click',e=>backupRun(e.currentTarget,body=>sgFetch('backup',{method:'POST',body}),songErr,b=>{$('#sg-backup').innerHTML=sgBackup(b)}));
  $('#sg-scan').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;const x=await sgFetch('scan');b.disabled=false;if(!x.ok){toast(songErr(x.data.error),'bad');return}sgScanList(x.data.files,'掃描完成')});
@@ -995,10 +1008,11 @@ function sgScanList(files,heading){
   });
  });
 }
-let bookingDate='2026-11-01';let bookingRoom='示範房間 A';
+let bookingDate=new Date(Date.now()+8*3600e3).toISOString().slice(0,10); // Hong Kong
+let bookingRoom='示範房間 A';
 const roomNames=['示範房間 A','示範房間 B'];const hours=['10:00','12:00','14:00','16:00'];
 function existingBusy(room,time){return (room===roomNames[0]&&time==='10:00')||data.bookings.some(b=>b.date===bookingDate&&b.room===room&&b.time===time)}
-function rooms(){return workShell('rooms',title('房間預約','先查看空檔，再安排你的聚會。')+`<div class="skeleton-note">房間名稱、時段及預約均為示範；尚未連接教會的真實預約紀錄。</div><div class="room-layout"><section class="panel"><div class="panel-title"><h2>當日空檔</h2><label><span class="sr-only" style="font-size:12px">日期</span><input type="date" id="room-date" value="${bookingDate}" min="2020-01-01" max="2100-12-31"></label></div><small>每格兩小時 · 點選空檔填寫預約</small>${roomNames.map(room=>`<div class="room-row"><h3>${room}</h3><div class="slots">${hours.map(time=>`<button class="slot ${existingBusy(room,time)?'busy':''}" data-room="${room}" data-time="${time}" ${existingBusy(room,time)?'disabled':''}>${time}<br>${existingBusy(room,time)?'已佔用':'可預約'}</button>`).join('')}</div></div>`).join('')}<div class="booking-list"><h3>這個單位的示範預約</h3>${data.bookings.filter(x=>x.unit===data.unit).map(b=>`<div class="booking-item"><span>${esc(b.purpose)}<small>${esc(b.date)} · ${esc(b.room)} · ${esc(b.time)}</small></span><button class="button small" data-cancel="${b.id}">取消</button></div>`).join('')||'<p class="empty">暫時沒有預約。</p>'}</div></section><section class="panel" style="margin:0"><h2 style="font-family:var(--sans);font-size:18px;margin-bottom:20px">新增預約</h2><form class="booking-form" id="booking-form"><label>房間<select id="booking-room">${roomNames.map(x=>`<option ${x===bookingRoom?'selected':''}>${x}</option>`).join('')}</select></label><label>開始時間<select id="booking-time">${hours.map(x=>`<option ${x===selectedSlot?'selected':''}>${x}</option>`).join('')}</select></label><label>用途<input id="booking-purpose" maxlength="60" required placeholder="例如：團契查經（示範）"></label><small>單位：${esc(data.unit)} · 每次預約兩小時</small><p class="error" id="booking-error" role="alert"></p><button class="button primary" type="submit">確認示範預約 →</button></form></section></div>`)}
+function rooms(){return workShell('rooms',title('房間預約','',wip)+`<div class="dev-note"><p>現時只供試用：房間名稱、時段及預約均為示範，只存在這部裝置，未連接教會的預約紀錄。</p><p class="dev-tools"><span class="unit-label">示範單位：${esc(data.unit)}</span><button class="link-button" type="button" data-enter>切換單位</button><button class="link-button" type="button" id="reset">重設示範資料</button></p></div><div class="room-layout"><section class="panel"><div class="panel-title"><h2>當日空檔</h2><label><span class="sr-only" style="font-size:12px">日期</span><input type="date" id="room-date" value="${bookingDate}" min="2020-01-01" max="2100-12-31"></label></div><small>每格兩小時。按空檔填寫預約。</small>${roomNames.map(room=>`<div class="room-row"><h3>${room}</h3><div class="slots">${hours.map(time=>`<button class="slot ${existingBusy(room,time)?'busy':''}" data-room="${room}" data-time="${time}" ${existingBusy(room,time)?'disabled':''}>${time}<br>${existingBusy(room,time)?'已佔用':'可預約'}</button>`).join('')}</div></div>`).join('')}<div class="booking-list"><h3>這個單位的示範預約</h3>${data.bookings.filter(x=>x.unit===data.unit).map(b=>`<div class="booking-item"><span>${esc(b.purpose)}<small>${esc(b.date)} · ${esc(b.room)} · ${esc(b.time)}</small></span><button class="button small" data-cancel="${b.id}">取消</button></div>`).join('')||'<p class="empty">暫時沒有預約。</p>'}</div></section><section class="panel" style="margin:0"><h2 style="font-family:var(--sans);font-size:18px;margin-bottom:20px">新增預約</h2><form class="booking-form" id="booking-form"><label>房間<select id="booking-room">${roomNames.map(x=>`<option ${x===bookingRoom?'selected':''}>${x}</option>`).join('')}</select></label><label>開始時間<select id="booking-time">${hours.map(x=>`<option ${x===selectedSlot?'selected':''}>${x}</option>`).join('')}</select></label><label>用途<input id="booking-purpose" maxlength="60" required placeholder="例如：團契查經（示範）"></label><small>單位：${esc(data.unit)} · 每次預約兩小時</small><p class="error" id="booking-error" role="alert"></p><button class="button primary" type="submit">確認示範預約 →</button></form></section></div>`)}
 // ----- 詩歌簡報: songs from the 詩歌庫 → an editable PPTX, made in the browser -----
 // Layout, backgrounds and the file itself: public/assets/slides-core.js. The draft (a copy of the
 // 歌詞, with any changes made here) stays in localStorage and chosen photos in IndexedDB, on this
@@ -1070,7 +1084,7 @@ function slStepped(b){
 }
 // A place to drop a file or to choose one.
 const slDrop=(input,title,help)=>`<label class="sl-drop"><input type="file" class="sr-only" ${input}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9.500a4.300 4.300 0 0 1-1 8.500M12 20v-8m-3 3 3-3 3 3"/></svg><span><b>${title}</b><small>${help}</small></span></label>`;
-function slidesScreen(){return workShell('ppt',title('詩歌簡報','選幾首詩歌，按唱的次序製成可修改的 PowerPoint，再貼入崇拜簡報。')+'<div id="sl-root">'+attLoading()+'</div>')}
+function slidesScreen(){return workShell('ppt',title('詩歌簡報','選詩歌、排次序，製成可修改的 PowerPoint。')+'<div id="sl-root">'+attLoading()+'</div>')}
 async function loadSlides(sequence){
  const root=$('#sl-root');if(!root)return;const d=slLoad(),C=slidesCore;sl.index=0;
  const set=k=>v=>`data-sl-set="${k}" data-v="${v}"`,pick=(id,label,inner,help='')=>`<div class="att-pick"><span id="${id}">${label}</span>${inner}${help}</div>`;
@@ -1085,7 +1099,7 @@ async function loadSlides(sequence){
  <label class="att-pick" for="sl-name">檔案名稱<input id="sl-name" maxlength="60" autocomplete="off" value="${esc(d.name)}" placeholder="${esc(slName())}"></label></div>
  <p class="att-help">個別詩歌可在該首歌的「字型」另外設定。<span id="sl-own" role="status" hidden></span></p><div id="sl-pages"></div>
  <details class="sl-all"><summary>下載後在 PowerPoint 修改</summary><ul class="sl-tips"><li><b>一次換掉一款字型：</b>按「常用」→「取代」旁的箭嘴→「取代字型」，選好新舊字型後按「取代」。頁底資料如果用另一款字型，便可以分開更換。</li><li><b>只改歌詞：</b>在「檢視」按「大綱模式」，可選取幾頁或全部歌詞，一次更改字型、大小或顏色。頁底資料不會在大綱模式出現。</li><li><b>標楷體及新細明體</b>要電腦已安裝才會正確顯示，投影前請先在教會的電腦看一次。</li><li><b>加長歌詞：</b>放不下時，字會自動縮小。</li><li><b>更換背景或調校相片深淺：</b>按一下背景，在「設定圖形格式」的「填滿」更改。背景會隨投影片一併貼到其他簡報。</li></ul></details>
- <details class="sl-all" id="sl-renumber"><summary>更新每首歌的頁碼（1 / 7）</summary><p class="att-help">在 PowerPoint 加插、刪除或貼上歌詞頁後，選擇該份簡報，便會重新編好每首歌的頁碼，並下載一份新檔案。其他內容不變；檔案只在這部裝置處理，不會上載。</p>${slDrop('id="sl-re-file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"','選擇 PPTX','或把檔案拖到這裏')}<p class="att-help" id="sl-re-note" role="status"></p></details>
+ <details class="sl-all" id="sl-renumber"><summary>更新每首歌的頁碼（1 / 7）</summary><p class="att-help">在 PowerPoint 加插、刪除或貼上歌詞頁後，選擇該份簡報，便會重新編好頁碼並下載新檔案，其他內容不變。</p>${slDrop('id="sl-re-file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"','選擇 PPTX','或把檔案拖到這裏')}<p class="att-help" id="sl-re-note" role="status"></p></details>
  <p class="att-help">草稿及自選相片只留在這部裝置，按「登出」會清除。</p></section></div>
  <dialog class="sl-dialog" id="sl-check" aria-labelledby="sl-check-title"></dialog>`;
  bindMemberSearch('sl-search',wait=>{clearTimeout(sl.timer);const q=$('#sl-search').value.trim();sl.q=q;if(!q){$('#sl-found').innerHTML='';return}sl.timer=setTimeout(()=>slSearch(q,sequence).catch(()=>{}),wait)});
@@ -1384,7 +1398,7 @@ async function whoIs(view){
  const k=known;if(k&&(k.page||k.session.authenticated&&!k.session.edit&&OWN_DATA.includes(view)&&Date.now()-k.at<300000)){k.page=false;return {ok:true,session:k.session}}
  const r=await fetch('/api/session',{cache:'no-store'}),session=await r.json();known=r.ok?{session,at:Date.now()}:null;return {ok:r.ok,session};
 }
-async function route(){const sequence=++routeSequence,began=Date.now();try{const {ok,session}=await whoIs(location.pathname.split('/')[2]||'home');if(sequence!==routeSequence)return;att.linkOnly=false;cmsEdit=!!session.edit;cmsChanges=session.changes||0;googleLogin=session.role==='google';try{if(cmsEdit)localStorage.setItem('fhcem-editor',(session.types||[]).join(',')||'none');else localStorage.removeItem('fhcem-editor')}catch{}if(!ok||!session.authenticated){if(ok&&session.link&&location.pathname==='/members/attendance/')att.linkOnly=true;else{location.replace('/login/?next='+encodeURIComponent(location.pathname));return}}}catch{$('#app').innerHTML='<div class="workspace member-error"><h1>暫時無法確認登入狀態</h1><p>請檢查網絡後重新整理。</p><a class="link" href="/">返回主頁</a></div>';return}if(badSince<began-1000)toast('');const path=location.pathname;let view=path.split('/')[2]||'home';$('#app').innerHTML=({home:dashboard,attendance,songs:songScreen,rooms,ppt:slidesScreen,resources:library.screen,updates:updatesScreen}[view]||dashboard)();document.title=`${view==='home'?'肢體專區':(navItems.find(x=>x[0]===view)?.[1]||'肢體專區')+'・肢體專區'}・信望愛福音會筲箕灣堂`;bind();if(view==='resources')library.load(sequence);if(view==='attendance')loadAttendance(sequence);if(view==='songs')loadSongs(sequence);if(view==='ppt')loadSlides(sequence);if(view==='updates')loadUpdates(sequence);if(view==='home')loadRecentUpdates(sequence);window.scrollTo({top:0,behavior:'instant'})}
+async function route(){const sequence=++routeSequence,began=Date.now();try{const {ok,session}=await whoIs(location.pathname.split('/')[2]||'home');if(sequence!==routeSequence)return;att.linkOnly=false;cmsEdit=!!session.edit;cmsNews={changes:session.changes,letters:session.letters};googleLogin=session.role==='google';try{if(cmsEdit)localStorage.setItem('fhcem-editor',(session.types||[]).join(',')||'none');else localStorage.removeItem('fhcem-editor')}catch{}if(!ok||!session.authenticated){if(ok&&session.link&&location.pathname==='/members/attendance/')att.linkOnly=true;else{location.replace('/login/?next='+encodeURIComponent(location.pathname));return}}}catch{$('#app').innerHTML='<div class="workspace member-error"><h1>暫時無法確認登入狀態</h1><p>請檢查網絡後重新整理。</p><a class="link" href="/">返回主頁</a></div>';return}if(badSince<began-1000)toast('');const path=location.pathname;let view=path.split('/')[2]||'home';$('#app').innerHTML=({home:dashboard,attendance,songs:songScreen,rooms,ppt:slidesScreen,resources:library.screen,updates:updatesScreen}[view]||dashboard)();document.title=`${view==='home'?'肢體專區':(navItems.find(x=>x[0]===view)?.[1]||'肢體專區')+'・肢體專區'}・信望愛福音會筲箕灣堂`;bind();if(view==='resources')library.load(sequence);if(view==='attendance')loadAttendance(sequence);if(view==='songs')loadSongs(sequence);if(view==='ppt')loadSlides(sequence);if(view==='updates')loadUpdates(sequence);if(view==='home'){bindAgenda();loadRecentUpdates(sequence)}window.scrollTo({top:0,behavior:'instant'})}
 // ----- 網站更新: internal log of website changes. Every 會友 reads; only 網站管理員 writes. -----
 // 「新」 marks entries added since this browser last opened the page (localStorage, this device only).
 const UP_API='/api/updates',UP_SEEN='fhcem-updates-seen';
@@ -1412,7 +1426,7 @@ function upBody(text){
 const upBadge=u=>`<span class="up-kind" data-kind="${esc(u.kind)}">${esc(u.kind_name)}</span>`;
 function upItem(u,can,seen){
  const isNew=seen!==null&&u.id>seen;
- return `<li class="up-item" data-up="${u.id}"><article aria-labelledby="up-t${u.id}"><p class="up-meta"><time datetime="${esc(u.day)}">${upDay(u.day)}</time>${upBadge(u)}${u.area?`<span class="up-area">${esc(u.area)}</span>`:''}${isNew?'<span class="up-new">新</span>':''}</p><h3 class="up-title" id="up-t${u.id}">${esc(u.title)}</h3>${upBody(u.body)}${can.edit?`<div class="att-actions up-tools"><button type="button" class="att-btn" data-up-edit="${u.id}">修改</button><button type="button" class="att-btn sg-danger" data-up-delete="${u.id}">刪除</button></div>`:''}</article></li>`;
+ return `<li class="up-item" data-up="${u.id}"><article aria-labelledby="up-t${u.id}"><p class="up-meta"><time datetime="${esc(u.day)}">${upDay(u.day)}</time>${upBadge(u)}${u.area?`<span class="up-area">${esc(u.area)}</span>`:''}${isNew?'<span class="up-new">新</span>':''}</p><h3 class="up-title" id="up-t${u.id}">${esc(u.title)}</h3>${upBody(u.body)}${can.edit?`<div class="up-tools"><button type="button" class="ui-act" data-up-edit="${u.id}">修改</button><button type="button" class="ui-act" data-up-delete="${u.id}">刪除</button></div>`:''}</article></li>`;
 }
 function upForm(id,r,u={}){
  return `<form class="up-form" id="${id}" novalidate><div class="up-form-row"><label class="att-pick" for="${id}-day">日期<input type="date" id="${id}-day" value="${esc(u.day||r.today)}" max="${esc(r.today)}" required></label><label class="att-pick" for="${id}-kind">類型<select id="${id}-kind">${Object.entries(r.kinds).map(([k,t])=>`<option value="${k}" ${k===(u.kind||'new')?'selected':''}>${t}</option>`).join('')}</select></label><label class="att-pick" for="${id}-area">範圍<select id="${id}-area"><option value="">不註明</option>${r.areas.map(a=>`<option ${a===u.area?'selected':''}>${a}</option>`).join('')}</select></label></div>
@@ -1421,12 +1435,12 @@ function upForm(id,r,u={}){
  <div class="att-actions"><button type="submit" class="att-btn primary">${u.id?'儲存修改':'發佈'}</button>${u.id?'<button type="button" class="att-btn" data-up-cancel>取消</button>':''}</div><p class="error" role="alert"></p></form>`;
 }
 const upValues=id=>({day:$(`#${id}-day`).value,kind:$(`#${id}-kind`).value,area:$(`#${id}-area`).value,title:$(`#${id}-title`).value,body:$(`#${id}-body`).value});
-function updatesScreen(){return workShell('updates',title('網站更新','教會網站的新功能、改進及內容更新，只供會友查看。')+'<div id="up-root" aria-live="polite"><p class="resource-status" role="status"><span class="spinner" aria-hidden="true"></span>正在讀取網站更新…</p></div>')}
+function updatesScreen(){return workShell('updates',title('網站更新')+`<div id="up-root" aria-live="polite">${ui.skeleton()}</div>`)}
 async function loadUpdates(sequence){
  const root=$('#up-root');if(!root)return;
  const r=await upFetch().catch(()=>null);
  if(!r||sequence!==routeSequence||!root.isConnected)return;
- if(!r.ok){root.innerHTML=`<section class="panel"><h2 class="att-h2">未能讀取</h2><p class="att-help">${upErr(r.data.error)}</p><button type="button" class="att-btn" id="up-retry">重新讀取</button></section>`;$('#up-retry').addEventListener('click',()=>{root.innerHTML='<p class="resource-status" role="status"><span class="spinner" aria-hidden="true"></span>正在讀取網站更新…</p>';loadUpdates(sequence)});return}
+ if(!r.ok){root.innerHTML=`<section class="panel"><h2 class="att-h2">未能讀取</h2><p class="att-help">${upErr(r.data.error)}</p><button type="button" class="att-btn" id="up-retry">重新讀取</button></section>`;$('#up-retry').addEventListener('click',()=>{root.innerHTML=ui.skeleton();loadUpdates(sequence)});return}
  up.list=r.data;const seen=upSeen();upPaint(root,seen);upMarkSeen(r.data.updates);
 }
 function upPaint(root,seen){
@@ -1434,8 +1448,8 @@ function upPaint(root,seen){
  if(up.kind&&!used.includes(up.kind))up.kind='';
  const shown=up.kind?r.updates.filter(u=>u.kind===up.kind):r.updates;
  const months=[];for(const u of shown){const m=u.day.slice(0,7);let g=months.at(-1);if(!g||g.m!==m)months.push(g={m,items:[]});g.items.push(u)}
- root.innerHTML=`${can.edit?`<details class="panel up-add"><summary class="att-btn primary">新增更新</summary><p class="att-help">只有網站管理員看到這個表格。發佈後所有會友即時看到；請勿寫會友姓名或私人資料。</p>${upForm('up-new',r)}</details>`:''}
- <section class="panel up-log" aria-labelledby="up-log-title"><h2 class="att-h2" id="up-log-title">更新紀錄</h2>
+ root.innerHTML=`${can.edit?`<details class="panel up-add"><summary class="att-btn primary">新增更新</summary><p class="att-help">發佈後所有會友即時看到，請勿寫會友姓名或私人資料。</p>${upForm('up-new',r)}</details>`:''}
+ <section class="panel up-log" aria-label="更新紀錄">
  ${used.length>1?`<div class="status-select sg-show sg-tag-filter up-filter" role="group" aria-label="按類型篩選"><span class="sg-filter-label" aria-hidden="true">類型</span><button type="button" data-up-kind="" aria-pressed="${!up.kind}">全部</button>${used.map(k=>`<button type="button" data-up-kind="${k}" aria-pressed="${up.kind===k}">${esc(r.kinds[k])}</button>`).join('')}</div>`:''}
  ${shown.length?months.map(g=>`<h3 class="up-month">${upMonth(g.m)}</h3><ol class="up-list">${g.items.map(u=>upItem(u,can,seen)).join('')}</ol>`).join(''):'<p class="att-empty">暫時未有網站更新。</p>'}</section>`;
  root.querySelectorAll('[data-up-kind]').forEach(b=>b.addEventListener('click',()=>{up.kind=b.dataset.upKind;upPaint(root,seen);root.querySelector(`[data-up-kind="${up.kind}"]`)?.focus()}));
@@ -1474,7 +1488,7 @@ async function loadRecentUpdates(sequence){
  if(sequence!==routeSequence||!box.isConnected)return;
  if(!r||!r.ok){box.innerHTML='<p class="att-help">暫時未能讀取網站更新。</p>';return}
  const seen=upSeen(),list=r.data.updates.slice(0,3);
- box.innerHTML=list.length?`<ol class="up-list up-mini">${list.map(u=>`<li class="up-item"><p class="up-meta"><time datetime="${esc(u.day)}">${upDay(u.day)}</time>${upBadge(u)}${u.id>seen?'<span class="up-new">新</span>':''}</p><a class="up-title" href="/members/updates/">${esc(u.title)}</a></li>`).join('')}</ol>`:'<p class="att-help">暫時未有網站更新。</p>';
+ box.innerHTML=list.length?`<ol class="up-list up-mini">${list.map(u=>`<li class="up-item"><a class="up-title" href="/members/updates/">${esc(u.title)}</a><p class="up-meta"><time datetime="${esc(u.day)}">${upDay(u.day)}</time>${u.id>seen?'<span class="up-new">新</span>':''}</p></li>`).join('')}</ol>`:'<p class="att-help">暫時未有網站更新。</p>';
 }
 function bind(){ $('#member-logout')?.addEventListener('click',e=>memberNav.logout(e.currentTarget,()=>toast('登出未完成，請檢查網絡後再試。','bad')));document.querySelectorAll('[data-enter]').forEach(b=>b.addEventListener('click',enter));$('.mobile-menu')?.addEventListener('click',e=>{const open=$('.site-header nav').classList.toggle('open');e.currentTarget.setAttribute('aria-expanded',open)});$('#reset')?.addEventListener('click',async()=>{if(await ui.ask({title:'重設這個瀏覽器中的全部示範預約？',ok:'重設'})){data.bookings=[];persist();route();toast('示範資料已重設','good')}});
 
@@ -1491,7 +1505,7 @@ function attInPlace(){
  const links=[...document.querySelectorAll('.att-tabs a')],ids=links.map(a=>new URLSearchParams(a.getAttribute('href').split('?')[1]||'').get('tab')||'roll');
  const p=attParams(),tab=ids.includes(p.get('tab'))?p.get('tab'):'roll',group=p.get('group')||'';
  links.forEach((a,i)=>{a.setAttribute('href',attUrl({tab:ids[i]==='roll'?'':ids[i],group}));if(ids[i]===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
- view.dataset.tab=tab;attView(++routeSequence);return true;
+ ui.seeTab($('.att-tabs'));view.dataset.tab=tab;attView(++routeSequence);return true;
 }
 // 會友消息 and 內容管理 are separate pages, so their links load normally.
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/members/"]');if(!a||/^\/members\/(news|edit)\//.test(a.getAttribute('href'))||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||a.target)return;e.preventDefault();const url=a.getAttribute('href');if(url!==location.pathname+location.search)go(url);else route()});

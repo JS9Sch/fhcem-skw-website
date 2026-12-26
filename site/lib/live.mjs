@@ -1,7 +1,7 @@
 // The parts of the public pages that 內容管理 can change. Pure functions, used twice:
 // by site/build.mjs for the committed pages (the fallback) and by the Worker, which
 // replaces each <!--live:name-->…<!--/live:name--> region with the content in D1.
-import { esc, arrow, external, scheduleNote, reportNote, sourceNote } from './layout.mjs';
+import { esc, arrow, external } from './layout.mjs';
 import { ICONS } from './icons.mjs';
 
 export const mark = (name, html = '') => `<!--live:${name}-->${html}<!--/live:${name}-->`;
@@ -9,16 +9,28 @@ export const DAY_NAMES = ['星期日', '星期一', '星期二', '星期三', '�
 export const CATEGORIES = ['崇拜', '學習', '禱告', '團契'];
 const DAYS = [['星期日', '日', '主日'], ['星期一', '一'], ['星期二', '二'], ['星期三', '三'], ['星期四', '四'], ['星期五', '五'], ['星期六', '六']];
 
+const NUM = '零一二三四五六七八九'.split('');
+const zhDay = d => d === '星期日' ? '主日' : d.replace('星期', '週');
+
 // ---- 聚會時間 ----
-// item: {category, name, slots:[{day,time}], note, main}; main = the two main services.
+// item: {category, name, slots:[{day,time,weeks?,months?}], either, note, main}; main = the two main services.
+// weeks: which weeks of the month (none = every week); months: 'odd' or 'even'; either: once a week, on one of the days.
+const weeksText = s => s.weeks ? `${{ odd: '單月', even: '雙月' }[s.months] || '每月'}第${s.weeks.map(n => NUM[n]).join('、')}週` : '';
+const eitherText = m => m.either ? (m.slots[0].weeks ? '' : '每週一次，') + [...new Set(m.slots.map(s => zhDay(s.day)))].join('或') : '';
+// One line for each time on this day, with what to say beside it ("每月第三週及雙月第一週").
+export function timesOn(m, day) {
+  const at = new Map();
+  for (const s of m.slots) if (s.day === day) at.set(s.time, [...(at.get(s.time) || []), weeksText(s)]);
+  return [...at].map(([time, weeks]) => ({ time, note: [weeks.includes('') ? '' : weeks.join('及'), eitherText(m), m.note].filter(Boolean).join('・') }));
+}
 export function weekGrid(meetings, { id = '' } = {}) {
   const cols = DAYS.map(([day, short, sub]) => {
     // "also" marks the later columns of a meeting held on two days so the filter counts it once.
-    const items = meetings.flatMap(m => m.slots.filter(s => s.day === day).map(s => ({ ...m, time: s.time, also: m.slots[0].day !== day }))).sort((a, b) => a.time.localeCompare(b.time));
+    const items = meetings.flatMap(m => timesOn(m, day).map(x => ({ ...m, ...x, also: m.slots[0].day !== day }))).sort((a, b) => a.time.localeCompare(b.time));
     const list = items.length
       ? `<ul>${items.map(m => `<li data-cat="${esc(m.category)}"${m.also ? ' data-also' : ''}${m.main ? ' class="worship"' : ''}><time>${esc(m.time)}</time><span>${esc(m.name)}</span>${m.note ? `<small>${esc(m.note)}</small>` : ''}</li>`).join('')}</ul>`
       : '';
-    return `<div class="day" role="listitem"><h3><span class="vh">${day}</span><span aria-hidden="true">${short}</span>${sub ? `<small aria-hidden="true">${sub}</small>` : ''}</h3>${list}</div>`;
+    return `<div class="day" role="listitem" data-day="${DAY_NAMES.indexOf(day)}"><h3><span class="vh">${day}</span><span aria-hidden="true">${short}</span>${sub ? `<small aria-hidden="true">${sub}</small>` : ''}</h3>${list}</div>`;
   });
   const loose = meetings.filter(m => !m.slots.length);
   const extra = loose.length ? `<ul class="week-extra reveal"${id ? ` id="${id}-extra"` : ''}>${loose.map(m => `<li data-cat="${esc(m.category)}"><span>另有</span><b>${esc(m.name)}</b><small>${esc(m.note)}</small></li>`).join('')}</ul>` : '';
@@ -26,31 +38,25 @@ export function weekGrid(meetings, { id = '' } = {}) {
 }
 export function worshipCards(meetings) {
   const items = meetings.filter(m => m.main && m.slots.length).sort((a, b) => DAY_NAMES.indexOf(a.slots[0].day) - DAY_NAMES.indexOf(b.slots[0].day));
-  return `<div class="wcards reveal">${items.map(m => `<div class="wcard"><span class="d">${esc(m.slots[0].day.replace('星期', '週'))}</span><time>${esc(m.slots[0].time)}</time><b>${esc(m.name)}</b>${m.note ? `<small>${esc(m.note)}</small>` : ''}</div>`).join('')}</div>`;
+  return `<div class="wcards reveal">${items.map(m => { const [s] = m.slots, { note } = timesOn(m, s.day)[0]; return `<div class="wcard" data-day="${DAY_NAMES.indexOf(s.day)}"><span class="d">${esc(s.day.replace('星期', '週'))}</span><time>${esc(s.time)}</time><b>${esc(m.name)}</b>${note ? `<small>${esc(note)}</small>` : ''}</div>`; }).join('')}</div>`;
 }
 // "10:30" on 星期日 → 主日上午十時半, the wording of the church's own timetable.
-const NUM = '零一二三四五六七八九'.split('');
 const zhNum = n => n < 10 ? NUM[n] : (n >= 20 ? NUM[Math.floor(n / 10)] : '') + '十' + (n % 10 ? NUM[n % 10] : '');
 export function zhTime(t) {
   const [h, m] = t.split(':').map(Number);
   return (h < 12 ? '上午' : h === 12 ? '中午' : h < 18 ? '下午' : '晚上') + zhNum(h % 12 || 12) + '時' + (m === 30 ? '半' : m ? (m < 10 ? '零' : '') + zhNum(m) + '分' : '');
 }
-const zhDay = d => d === '星期日' ? '主日' : d.replace('星期', '週');
 const mains = meetings => meetings.filter(m => m.main && m.slots.length).sort((a, b) => DAY_NAMES.indexOf(a.slots[0].day) - DAY_NAMES.indexOf(b.slots[0].day) || a.slots[0].time.localeCompare(b.slots[0].time));
 // Home headline: the first main service of the week.
 export const heroTime = meetings => { const s = mains(meetings)[0]?.slots[0]; return s ? zhDay(s.day) + zhTime(s.time) : null; };
 export const worshipLead = meetings => mains(meetings).length ? mains(meetings).map(m => `${esc(m.name)}在${m.slots.map(s => zhDay(s.day) + zhTime(s.time)).join('及')}`).join('，') + '。' : '';
-export const worshipCount = meetings => { const n = mains(meetings).length; return n === 2 ? '兩' : zhNum(n); };
-export const mainNames = meetings => mains(meetings).map(m => esc(m.name)).join('和') || '主要崇拜';
 
-const LINES = { 崇拜: '崇拜、幼兒崇拜及詩班。', 學習: '主日學及青成聖經班。', 禱告: '定期祈禱會。', 團契: '按年齡及生活階段分組的團契和小組。' };
 export function activityCards(meetings) {
   return `<div class="acts">${CATEGORIES.map(cat => {
     const list = meetings.filter(m => m.category === cat);
     return `<article class="act reveal" aria-labelledby="act-${cat}">
       <div class="act-icon">${ICONS[cat]}</div>
-      <h3 id="act-${cat}">${cat}<small>${list.length} 項恆常聚會</small></h3>
-      <p>${LINES[cat]}</p>
+      <h3 id="act-${cat}">${cat}</h3>
       <ul>${list.map(m => `<li>${esc(m.name)}</li>`).join('')}</ul>
       <a class="link more" href="/meetings/?cat=${encodeURIComponent(cat)}">看${cat}聚會時間</a>
     </article>`;
@@ -121,6 +127,31 @@ const section = (id, label, body) => `<section class="sec" id="${id}" aria-label
 </section>`;
 const linkCards = rows => `<ul class="cards">${rows.map(r => `<li id="item-${Number(r.id)}"><a href="${esc(r.data.url)}" target="_blank" rel="noopener"><b>${esc(r.data.title)}</b><span>${esc(r.data.body || host(r.data.url))}</span><i>前往 ${arrow}</i>${newTab}</a></li>`).join('')}</ul>`;
 
+// ---- 肢體專區 總覽: the next seven days, and the newest 會友消息 ----
+// Which week of the month a day is in follows 點名 (weekOfMonth in src/attendance-core.js): days 1–7 are the first.
+const heldOn = (s, day) => s.day === DAY_NAMES[new Date(day + 'T00:00:00Z').getUTCDay()] && (!s.weeks || s.weeks.includes(Math.ceil(Number(day.slice(8)) / 7)))
+  && (!s.months || s.months === (Number(day.slice(5, 7)) % 2 ? 'odd' : 'even'));
+const itemUrl = r => `${r.data.visibility === 'members' ? '/members/news/' : '/activities/'}#item-${Number(r.id)}`;
+export function agendaDays(meetings, events, hk) {
+  const from = Date.parse(hk.slice(0, 10) + 'T00:00:00Z');
+  return Array.from({ length: 7 }, (_, n) => {
+    const day = new Date(from + n * 864e5).toISOString().slice(0, 10);
+    const items = [...meetings.flatMap(m => [...new Set(m.slots.filter(s => heldOn(s, day)).map(s => s.time))].map(time => ({ time, name: m.name, note: [eitherText(m), m.note].filter(Boolean).join('・'), main: m.main }))),
+      ...events.filter(r => r.data.start_date <= day && day <= (r.data.end_date || r.data.start_date)).map(r => ({ time: r.data.start_date === day ? r.data.start_time || '' : '', name: r.data.title, note: r.data.place || '', href: itemUrl(r) }))];
+    return { day, items: items.sort((a, b) => a.time.localeCompare(b.time)) };
+  });
+}
+function agenda(days) {
+  const near = ['今天', '明天', '後天'], at = Math.max(0, days.findIndex(d => d.items.length)), week = d => '日一二三四五六'[new Date(d + 'T00:00:00Z').getUTCDay()];
+  const row = x => `<li${x.main ? ' class="main"' : ''}><time>${esc(x.time || '活動')}</time><span>${x.href ? `<a href="${x.href}">${esc(x.name)}</a>` : `<b>${esc(x.name)}</b>`}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span>${x.href && x.time ? '<em>活動</em>' : ''}</li>`;
+  return `<section class="panel agenda" aria-labelledby="agenda-h"><div class="panel-title"><h2 id="agenda-h">未來七日聚會</h2><a class="text-link ui-action" href="/meetings/">聚會時間表 ${arrow}</a></div>
+  <div class="agenda-days" role="group" aria-label="選擇日子" style="--at:${at}">${days.map((d, i) => `<button type="button" aria-pressed="${i === at}" data-n="${d.items.length}"><span class="vh">${near[i] ? near[i] + '，' : ''}${dayText(d.day, false)}，${d.items.length ? d.items.length + ' 個聚會' : '沒有聚會'}</span><span aria-hidden="true"><small>${i ? week(d.day) : '今天'}</small><b>${Number(d.day.slice(8))}</b></span></button>`).join('')}</div>
+  ${days.map((d, i) => `<div class="agenda-day"${i === at ? '' : ' hidden'}><h3>${near[i] ? near[i] + '・' : ''}${dayText(d.day, false)}</h3>${d.items.length ? `<ul>${d.items.map(row).join('')}</ul>` : '<p>這天暫時沒有聚會。</p>'}</div>`).join('\n  ')}</section>`;
+}
+const KINDS = { notice: '通告', outside: '堂外聚會', resource: '信仰資源', spare: '其他消息' };
+const newsLinks = rows => `<section class="panel home-news" aria-labelledby="home-news-h"><div class="panel-title"><h2 id="home-news-h">會友消息</h2><a class="text-link ui-action" href="/members/news/">全部 ${arrow}</a></div>
+  <ul>${rows.map(r => `<li><a href="/members/news/#item-${Number(r.id)}"><span><b>${esc(r.data.title)}</b><small>${r.type === 'event' ? esc(whenText(r.data)) : KINDS[r.type]}</small></span>${arrow}</a></li>`).join('')}</ul></section>`;
+
 export const noEvents = `<div class="first reveal"><p>暫時未有特別活動消息。查詢近期活動，請致電教會。</p><div class="cta"><a class="btn" href="tel:+85225609640">致電 2560 9640 ${arrow}</a><a class="link" href="/meetings/">看聚會時間</a></div></div>`;
 export const PAST_SHOWN = 12;
 
@@ -130,8 +161,6 @@ const byNew = (a, b) => (b.data.starts || b.created_day).localeCompare(a.data.st
 const byPos = (a, b) => a.pos - b.pos || a.id - b.id;
 const shown = (c, type, visibility = 'public') => c.rows.filter(r => r.type === type && r.data.visibility === visibility && phase(type, r.data, c.hk) === 'live');
 const list = (c, type) => c.rows.filter(r => r.type === type).sort(byPos).map(r => r.data);
-// Still the first copy? Then the page keeps its original source line ("按 … 整理").
-const untouched = (c, type) => !c.settings['edited_' + type];
 const weather = c => c.rows.find(r => r.type === 'weather')?.data;
 
 // Home cards in the order set in 內容管理; items not placed yet come first, newest first.
@@ -151,25 +180,22 @@ const REGIONS = {
   worship: [['meeting'], c => worshipCards(list(c, 'meeting'))],
   'hero-time': [['meeting'], c => heroTime(list(c, 'meeting'))],
   'worship-lead': [['meeting'], c => worshipLead(list(c, 'meeting'))],
-  'worship-count': [['meeting'], c => list(c, 'meeting').some(m => m.main) ? worshipCount(list(c, 'meeting')) : null],
-  'main-names': [['meeting'], c => mainNames(list(c, 'meeting'))],
-  count: [['meeting'], c => String(list(c, 'meeting').length)],
   week: [['meeting'], c => weekGrid(list(c, 'meeting'), { id: 'week-grid' })],
-  'week-note': [['meeting'], c => untouched(c, 'meeting') ? scheduleNote : sourceNote],
   acts: [['meeting'], c => activityCards(list(c, 'meeting'))],
   storm: [['weather'], c => weather(c) ? stormList(weather(c)) : null],
   'weather-cancel': [['weather'], c => weather(c) ? esc(weather(c).cancel) : null],
   'weather-lowered': [['weather'], c => weather(c) ? esc(weather(c).lowered) : null],
   'weather-sunday': [['weather'], c => weather(c) ? esc(weather(c).sunday) : null],
-  'weather-date': [['weather'], c => untouched(c, 'weather') ? null : '以教會最新公布為準'],
   staff: [['staff'], c => staffList(list(c, 'staff'))],
-  'staff-note': [['staff'], c => untouched(c, 'staff') ? reportNote : sourceNote],
   events: [['event'], c => { const rows = shown(c, 'event').sort(byStart); return rows.length ? posts(rows) : noEvents; }],
   past: [['event'], c => { const rows = c.rows.filter(r => r.type === 'event' && r.data.visibility === 'public' && phase('event', r.data, c.hk) === 'past').sort(byStart).reverse().slice(0, PAST_SHOWN); return rows.length ? `<details class="past"><summary>過往活動（${rows.length}）</summary>${posts(rows)}</details>` : ''; }],
   outside: [['outside'], c => { const rows = shown(c, 'outside').sort(byStart); return rows.length ? section('outside', '堂外聚會', posts(rows)) : ''; }],
   resources: [['resource'], c => { const rows = shown(c, 'resource').sort(byPos); return rows.length ? section('resources', '信仰資源', linkCards(rows)) : ''; }],
   noticelist: [['notice'], c => { const rows = shown(c, 'notice').sort(byNew); return rows.length ? section('latest', '最新通告', posts(rows)) : ''; }],
-  // 肢體專區 → 會友消息. Served only after the login check.
+  // 肢體專區 → 總覽. Served only after the login check, like the next one.
+  agenda: [['meeting', 'event'], c => agenda(agendaDays(list(c, 'meeting'), [...shown(c, 'event'), ...shown(c, 'event', 'members')], c.hk))],
+  'members-new': [['notice', 'event', 'outside', 'resource', 'spare'], c => { const rows = ['notice', 'event', 'outside', 'spare', 'resource'].flatMap(t => shown(c, t, 'members')).sort(byNew).slice(0, 3); return rows.length ? newsLinks(rows) : ''; }],
+  // 肢體專區 → 會友消息.
   members: [['notice', 'event', 'outside', 'resource', 'spare'], c => {
     const m = type => shown(c, type, 'members');
     const parts = [['通告', m('notice').sort(byNew)], ['活動', m('event').sort(byStart)], ['堂外聚會', m('outside').sort(byStart)], ['其他消息', m('spare').sort(byPos)]].filter(([, r]) => r.length).map(([label, r], i) => section('m' + i, label, posts(r)));

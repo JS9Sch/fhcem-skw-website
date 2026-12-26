@@ -65,7 +65,7 @@ python scripts/check-preview.py https://localhost:8787
 
 - `site/`：公開頁面的來源（版面、頁面、內容資料）。`npm run build` 產生 `public/**/index.html` 及 `src/member-index.txt`；產生的檔案一併提交，`npm test` 會檢查是否最新。部署流程不需另加 build 步驟。
 - `public/`：產生的公開頁面、`assets/site.css`／`site.js`、肢體專區樣式 `assets/members.css`、相片及 PDF。這裡的每個檔案皆可公開存取。
-- `src/worker.js`（入口）、`src/router.js`（路由，可在 node:test 測試）、`src/auth.js`、`src/session-store.js`：登入與可撤銷 session。`src/attendance.js`、`src/attendance-core.js`、`src/unit-access.js`：團契點名 API、規則及月訊表、同工／管理員密碼與點名連結 cookie。`src/songs.js`、`src/songs-core.js`、`src/drive.js`：詩歌庫 API、排序／搜尋規則、Google Drive（及本機假 Drive）存取。`SESSIONS` 綁定 SQLite Durable Objects，每個登入只保存到期時間，登出／到期清除；不存密碼、cookie、會友或點名資料。
+- `src/worker.js`（入口）、`src/router.js`（路由，可在 node:test 測試）、`src/auth.js`、`src/session-store.js`：登入與可撤銷 session。`src/attendance.js`、`src/attendance-core.js`、`src/unit-access.js`：團契點名 API、規則及月訊表、同工／管理員密碼與點名連結 cookie；`src/rolls.js`：聚會時間 → 團契點名。`src/letters.js`：寫信給我們及來信。`src/songs.js`、`src/songs-core.js`、`src/drive.js`：詩歌庫 API、排序／搜尋規則、Google Drive（及本機假 Drive）存取。`SESSIONS` 綁定 SQLite Durable Objects，每個登入只保存到期時間，登出／到期清除；不存密碼、cookie、會友或點名資料。
 - `src/member-app.txt`、`src/member-index.txt`：由 Worker bundle 載入的肢體區程式與頁面，部署端受 session 保護；repo 裡的程式本身不是秘密。
 - `site/data/documents.mjs`：四份原 PDF 的結構化閱讀版（/notices/<slug>/）。`site/data/bus.mjs`：「怎樣來」巴士下車資料（城巴、九巴及運輸署開放數據，2026 年 11 月）。
 - `preview-address/`：Pages 網址透過 Service Binding 呼叫 Worker；不公開帳戶子網域。
@@ -98,7 +98,7 @@ CI 會在 push／pull request 驗證程式、測試及公開檔案檢查。`AUTO
 
 公開內容按 2026-10-27 原站盤點搬入，沒有原站或 Wix 圖片服務的載入依賴。2011 年文件及 2023 年疫情通告清楚標明歷史性質；現行條款、價格、人事與聚會安排仍需教會確認。活動圖片原頁沒有日期或名稱，沒有補造活動。
 
-聯絡表格只驗證欄位，不送出。講道、週刊及月訊在登入後閱讀和收聽（見「講道、週刊及月訊」）；未加入網站的舊週刊、月訊及相片索引提供原入口，需獲授權的 Google 帳戶。相片索引中的舊相簿連結已失效，原檔待整理。Wix 和正式 DNS 未改動。
+「聯絡我們」的「寫信給我們」會把信存入 D1，由有權限的同工在內容管理的「來信」回覆（見「內容管理」）。講道、週刊及月訊在登入後閱讀和收聽（見「講道、週刊及月訊」）；未加入網站的舊週刊、月訊及相片索引提供原入口，需獲授權的 Google 帳戶。相片索引中的舊相簿連結已失效，原檔待整理。Wix 和正式 DNS 未改動。
 
 第三方元件授權見 `public/assets/*LICENSE*` 和站內「元件來源」。教會照片、文件及文字不包含在第三方套件的 MIT 授權內。
 
@@ -114,22 +114,26 @@ secret 的 JSON 結構為 `sermons: {url, embedUrl, tabs: [{label, url}]}` 及 `
 
 ## 介面元件
 
-十九個元件改編自 Uiverse Galaxy（MIT）：箭嘴按鈕、搜尋欄、點名分段選擇、勾選框、聚會分類選項、浮動標籤輸入欄及載入動畫；詩歌簡報另有滑動選擇、選項方格、開關、加減按鈕、拖放檔案及下載按鈕；內容管理另有工作清單、完成／更正／提醒訊息、確認方格及上載進度。內容管理和其他肢體專區工具共用的部分在 `public/assets/ui.js` 及 `ui.css`（`ui.ask` 確認、`ui.menu` 選單、`ui.toast` 短訊息、`ui.send` 有百分比的上載等）；要問使用者時用 `ui.ask`，不用瀏覽器的 `confirm()`（詩歌簡報仍有三處）。手機和平板上，總覽以外的肢體專區頁面頂部只有一行，按「功能」轉到其他工具（`public/assets/member-nav.js`）。作者和原始連結列於 `/credits/`，完整授權位於 `/assets/UIVERSE-LICENSE.txt`。使用原生 HTML/CSS/JavaScript，沒有新增 UI 套件。動態只在系統沒有開啟「減少動態」時播放；正式版不設動態開關。
+二十四個元件改編自 Uiverse Galaxy（MIT）：箭嘴按鈕、搜尋欄、點名分段選擇、勾選框、聚會分類選項、浮動標籤輸入欄及載入動畫；公開頁面另有紙飛機「送出」、複製、手機選單及返回頁頂按鈕；肢體專區讀取資料時顯示灰線（`ui.skeleton()`）；詩歌簡報另有滑動選擇、選項方格、開關、加減按鈕、拖放檔案及下載按鈕；內容管理另有工作清單、完成／更正／提醒訊息、確認方格及上載進度。內容管理和其他肢體專區工具共用的部分在 `public/assets/ui.js` 及 `ui.css`（`ui.ask` 確認、`ui.menu` 選單、`ui.toast` 短訊息、`ui.send` 有百分比的上載等）；要問使用者時用 `ui.ask`，不用瀏覽器的 `confirm()`（詩歌簡報仍有三處）。手機和平板上，總覽以外的肢體專區頁面頂部只有一行，按「功能」轉到其他工具（`public/assets/member-nav.js`）。作者和原始連結列於 `/credits/`，完整授權位於 `/assets/UIVERSE-LICENSE.txt`。使用原生 HTML/CSS/JavaScript，沒有新增 UI 套件。動態只在系統沒有開啟「減少動態」時播放；正式版不設動態開關。
 
-`check-pages.py` 檢查所有公開頁面（加 `--members` 亦檢查六個肢體專區畫面）在 1440、390、320 寬的 JS 錯誤、橫向溢出、壞圖、短連結換行及減少動態；`check-ui-controls.py` 驗證搜尋、點名、分類選項、提示框、聯絡表格及主要按鈕的鍵盤操作。`check-walks.py` 驗證「怎樣來」地圖的六條步行路線（按站名或地圖標記顯示、一次一條、再按收起、說明文字、手機上自動捲到路線、減少動態、未載入程式時保持純文字）。截圖保存在忽略版本控制的 `evidence/`。
+`check-pages.py` 檢查所有公開頁面（加 `--members` 亦檢查六個肢體專區畫面）在 1440、390、320 寬的 JS 錯誤、橫向溢出、壞圖、短連結換行及減少動態；`check-ui-controls.py` 驗證搜尋、點名、分類選項、提示框、寫信給我們（只在本機真正送出一封）及主要按鈕的鍵盤操作。`check-walks.py` 驗證「怎樣來」地圖的六條步行路線（按站名或地圖標記顯示、一次一條、再按收起、說明文字、手機上自動捲到路線、減少動態、未載入程式時保持純文字）。截圖保存在忽略版本控制的 `evidence/`。
 
 ## 網址
 
 公開：`/`、`/about/`（`faith/`、`history/`、`churches/`）、`/meetings/`、`/activities/`、`/notices/`（`weather/`、`song-copyright/`、`recreation/`、`weddings-funerals/`、`covid-2023/`）、`/contact/`、`/credits/`、`/privacy/`、`/login/`、`/attendance/`（打開團契點名連結）。不存在的網址顯示 404 頁；舊 Wix 網址不再轉向。
 
-肢體專區：`/members/`、`/members/resources/`、`/members/attendance/`、`/members/songs/`（`?song=<id>` 歌頁、`?tab=upload`、`?tab=admin`）、`/members/rooms/`、`/members/ppt/`。未登入會 302 到 `/login/?next=…`；`/members/app.js` 未登入回 401。只持團契點名連結的手機只可開 `/members/attendance/` 及其程式檔。
+肢體專區：`/members/`（總覽：未來七日聚會、最新三則會友消息、講道及資源、最近網站更新）、`/members/resources/`、`/members/attendance/`、`/members/songs/`（`?song=<id>` 歌頁、`?tab=upload`、`?tab=admin`）、`/members/rooms/`、`/members/ppt/`。未登入會 302 到 `/login/?next=…`；`/members/app.js` 未登入回 401。只持團契點名連結的手機只可開 `/members/attendance/` 及其程式檔。
 
 ## 內容管理（CMS）
 
 - 編輯頁 `/members/edit/`，API `/api/cms`，會友消息 `/members/news/`，檔案 `/files/<id>/<name>`。
-- 誰可以做甚麼：准許名單（`cms_editors`，用 Google 登入）內每個帳戶各有自己的權限，共 13 項（內容 7、講道及資源 3、同工工具 2、可以加入 Google 帳戶 1），網站管理員有全部。權限和範本只在 `src/access.js` 定義，各部分用 `can(session, key)` 查問；每次請求都讀一次名單，更改即時生效。共用同工密碼只有點名和詩歌庫。
+- 誰可以做甚麼：准許名單（`cms_editors`，用 Google 登入）內每個帳戶各有自己的權限，共 14 項（內容 8、講道及資源 3、同工工具 2、可以加入 Google 帳戶 1），網站管理員有全部。權限和範本只在 `src/access.js` 定義，各部分用 `can(session, key)` 查問；每次請求都讀一次名單，更改即時生效。共用同工密碼只有點名和詩歌庫。
 - 有「可以加入 Google 帳戶」的人可以加入、修改和移除名單上的人，但不能更改網站管理員和自己的帳戶，也不能給予或收回「網站管理員」和「可以加入 Google 帳戶」。每次更改記在 `cms_log`，在「准許名單」的「名單紀錄」可以看到和改回，紀錄沒有電郵。
 - `migrations/0008_permissions.sql` 要先套用到正式資料庫，才可以發佈這個版本的程式。舊帳戶不用改：「編輯＋同工」等於「幹事」範本，「只同工」等於點名加詩歌庫。退回 0008 之前的版本時留意：舊程式不認得細分權限，沒有全部權限的帳戶會變成「只同工」（點名及詩歌庫）。
+- 聚會時間與團契點名是同一份資料（migration `0013_meeting_rolls.sql`）：每個聚會選「有名單」、「只填總人數」或「不用點名」，`src/rolls.js` 在同一個 batch 寫入 `groups`（`item_id` 指向該聚會）。新增、改名、改時間、移除和還原聚會，點名即時跟隨；移除或改為不用點名只停用該組，名單和紀錄保留。新的團契按大部分團契現用的方式記名或只記人數，同工可在點名的「設定」更改。時段可以選每月第幾週、單月或雙月，也可以選「每次只在其中一日聚會」，網頁的文字由這些資料寫出，不用在備註再寫。`groups.since` 是現行規則開始的日子，之前的日子不算「未點名」。不要直接修改 `groups` 的名稱、規則或次序。
+- 來信（`src/letters.js`，migration `0014_letters.sql`）：訪客在「聯絡我們」寫的信。只有「來信」權限的帳戶可以看到；舊帳戶不會自動得到，要在准許名單開啟。同一個 IP 位址每分鐘最多 5 封，全站每日最多 100 封；同一封信重送只存一次。信不會備份，一年後由每日 03:00 的工作刪除。網站不會發電郵通知：有未處理的信時，選單的「內容管理」旁會寫出數目。
+- `migrations/0013` 和 `0014` 要先套用到正式資料庫，才可以發佈這個版本的程式。0013 把備註「每月第二週」等改為時段的資料並清空備註，所以退回舊版本時，時間表會沒有這些字。
+- 總覽的聚會和會友消息隨頁面一同送出（`site/lib/live.mjs` 的 `agenda` 和 `members-new`），不多用請求或 D1 列；其他肢體專區頁面不包括這部分。
 - 內容在 D1（`migrations/0005_cms.sql`），每次儲存都在 `cms_versions` 留下一個版本；圖片和 PDF 在教會 Drive「網站／圖片及文件」（用詩歌庫的 Drive 連接），前面有 Cloudflare 快取。未連接 Drive 時其他功能照常，只是不能上載。Drive 內的檔案是唯一一份：可以移到其他資料夾，但不要刪除。
 - 每日 03:00（香港時間）把內容備份到教會 Drive「網站／內容備份」，把一年沒有使用的檔案放進 Drive 垃圾桶，並檢查使用中的檔案有沒有被刪除。
 - Google 登入：在 Google Cloud 的 OAuth client 加入 `https://www.fhcem-skw.org/api/auth/google/callback`，同意畫面設為 In production，再設 Worker 變數 `GOOGLE_LOGIN=on`。

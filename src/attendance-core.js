@@ -32,7 +32,7 @@ export function parseRule(raw) {
   if (!list.length || list.length > 4) throw new Error('Invalid rule');
   const ints = (a, lo, hi, max = 12) => a === undefined || (Array.isArray(a) && a.length && a.length <= max && a.every(n => Number.isInteger(n) && n >= lo && n <= hi));
   for (const r of list) {
-    if (!r || typeof r !== 'object' || !Number.isInteger(r.weekday) || r.weekday < 0 || r.weekday > 6 || !ints(r.weeks, 1, 5) || !ints(r.months, 1, 12) || !ints(r.alt, -6, 6, 2) || (r.alt || []).includes(0)) throw new Error('Invalid rule');
+    if (!r || typeof r !== 'object' || !Number.isInteger(r.weekday) || r.weekday < 0 || r.weekday > 6 || !ints(r.weeks, 1, 5) || !ints(r.months, 1, 12) || !ints(r.alt, -6, 6, 3) || (r.alt || []).includes(0)) throw new Error('Invalid rule');
   }
   return list;
 }
@@ -98,7 +98,8 @@ export function membersPresent(meeting, present = 0) { return meeting.member_cou
 // 《月訊》 table: one row per group, weeks 1–5 by the actual meeting date. Only held
 // regular meetings count; cancelled or no record is "/". Two regular meetings in one
 // week are added together (double: true). Extra meetings are left out.
-// `missing` marks a past scheduled date with no record yet, for the on-screen table.
+// `missing` marks a past scheduled date with no record yet, for the on-screen table; not before
+// `since`, when the group began to meet on these days, nor once it has ended.
 export function monthTable(groups, meetings, month, today) {
   const start = `${month}-01`, end = `${month}-${String(daysInMonth(month)).padStart(2, '0')}`;
   return [...groups].sort((a, b) => a.sort - b.sort).map(group => {
@@ -111,9 +112,9 @@ export function monthTable(groups, meetings, month, today) {
       cell.count++;
     }
     const recorded = new Set(own.map(m => m.scheduled_date));
-    for (const date of scheduledDates(group.rule, month)) {
+    if (group.active !== 0) for (const date of scheduledDates(group.rule, month)) {
       const cell = cells[weekOfMonth(date) - 1];
-      if (date <= today && !recorded.has(date) && cell.value === '/') cell.missing = true;
+      if (date <= today && date >= (group.since || '') && !recorded.has(date) && cell.value === '/') cell.missing = true;
     }
     return { id: group.id, name: group.name, kind: group.kind, cells: cells.map(c => ({ value: c.value, double: c.count > 1, missing: c.missing })) };
   });

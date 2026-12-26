@@ -5,7 +5,8 @@ import { attendanceApi } from './attendance.js';
 import { songsApi, googleApi } from './songs.js';
 import { libraryApi } from './library.js';
 import { updatesApi } from './updates.js';
-import { cmsApi, cmsAccess, cmsFile, withLive, unseenChanges } from './cms.js';
+import { cmsApi, cmsAccess, cmsFile, withLive, unseenChanges, unreadLetters } from './cms.js';
+import { sendLetter } from './letters.js';
 import { googleLogin, googleLoginOn, loginButton } from './google-login.js';
 import { COOKIE, configured, passwordMatches, sessionCookie, clearCookie, authenticated, revokeSession, SessionStorageUnavailable } from './auth.js';
 import { identify, readLink } from './unit-access.js';
@@ -66,8 +67,8 @@ export const indexable = url => url.hostname === CANONICAL_HOST && !PRIVATE_PREF
 async function sessionAnswer(request, env, session) {
  if(!session)return await readLink(request,env)?{authenticated:false,link:true}:{authenticated:false};
  // `types`: the kinds of content this person edits, for the 「編輯」 links on the public pages.
- const can=cmsAccess(session),n=can.admin?await unseenChanges(env,session.editor?.name):null;
- return {authenticated:true,role:session.role,edit:can.edit,...(can.edit?{types:can.types}:{}),...(n?{changes:n.content+n.people}:{})};
+ const can=cmsAccess(session),[n,letters]=await Promise.all([can.admin?unseenChanges(env,session.editor?.name):null,can.letters?unreadLetters(env):null]);
+ return {authenticated:true,role:session.role,edit:can.edit,...(can.edit?{types:can.types}:{}),...(n?{changes:n.content+n.people}:{}),...(letters===null?{}:{letters})};
 }
 // The scripts of 肢體專區 have a version in their address, so a browser keeps them until they change.
 // They hold no member data (the same text is in the public repository).
@@ -110,6 +111,8 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
  if(path==='/api/updates')return updatesApi(request,env);
  // 內容管理: same rule; only the allow-list and 管理員 may use it.
  if(path==='/api/cms'||path.startsWith('/api/cms/'))return cmsApi(request,env,{newsHTML,waitUntil});
+ // 寫信給我們: open to everyone (src/letters.js); only 內容管理 can read what was sent.
+ if(path==='/api/letters')return sendLetter(request,env);
  if(path.startsWith('/api/auth/google/'))return googleLogin(request,env);
  if(request.method!=='GET'&&request.method!=='HEAD')return json({error:'method_not_allowed'},405);
  if(path==='/api/session'){
@@ -135,7 +138,8 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
    return new Response(null,{status:302,headers:{Location:'/login/?next='+encodeURIComponent(next),'Cache-Control':'no-store'}});
   }
   if(path==='/members/app.js')return memberScriptFile(request,memberScript);
-  if(memberPagePath(path))return withLive(await memberPage(request,env,memberHTML,session,'/members/app.js',memberScript),env);
+  // Only 總覽 shows meetings and news. Without that part the other views read just the urgent notices.
+  if(memberPagePath(path))return withLive(await memberPage(request,env,path==='/members/'?memberHTML:memberHTML.replace(/<!--home-->[\s\S]*<!--\/home-->\n/,''),session,'/members/app.js',memberScript),env);
   return new Response('Not found',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
  }
  // Test addresses (workers.dev etc.) stay out of search engines; www serves public/robots.txt.

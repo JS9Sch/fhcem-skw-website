@@ -14,6 +14,7 @@ import { contactPage } from './pages/contact.mjs';
 import { creditsPage, privacyPage, loginPage, attendanceLinkPage, notFoundPage } from './pages/misc.mjs';
 import { editIndex, newsIndex } from './pages/edit.mjs';
 import { memberIndex } from './pages/members.mjs';
+import { uiverseLicence, slidePhotos } from './data/credits.mjs';
 
 export const PAGES = {
   'index.html': home,
@@ -37,6 +38,8 @@ export const PAGES = {
   '404.html': notFoundPage,
   'robots.txt': robots,
   'sitemap.xml': sitemap,
+  'assets/UIVERSE-LICENSE.txt': uiverseLicence,
+  'assets/SLIDE-PHOTOS.txt': slidePhotos,
   '../src/member-index.txt': memberIndex,
   '../src/edit-index.txt': editIndex,
   '../src/news-index.txt': newsIndex,

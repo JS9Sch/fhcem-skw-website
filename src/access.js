@@ -9,6 +9,7 @@ export const PERMS = [
   { key: 'meeting', name: '聚會時間', group: '內容' },
   { key: 'staff', name: '同工名單', group: '內容' },
   { key: 'weather', name: '颱風及暴雨安排', group: '內容' },
+  { key: 'letters', name: '來信', group: '內容', note: '可以看到訪客在「寫信給我們」寫的內容、稱呼和聯絡方法。' },
   { key: 'sermon', name: '講道及錄音', group: '講道及資源' },
   { key: 'weekly', name: '週刊', group: '講道及資源' },
   { key: 'monthly', name: '月訊', group: '講道及資源', note: '包括奉獻明細表。' },
@@ -23,7 +24,7 @@ export const CONTENT = group('內容'), LIBRARY = group('講道及資源'), TOOL
 export const TEMPLATES = [
   { id: 'admin', name: '網站管理員', note: '全部權限及設定', perms: ['admin'] },
   { id: 'office', name: '幹事', note: '全部內容、上載及同工工具', perms: [...CONTENT, ...LIBRARY, ...TOOLS] },
-  { id: 'pastor', name: '傳道同工', note: '通告、活動、講道及同工工具', perms: ['notice', 'urgent', 'event', 'sermon', ...TOOLS] },
+  { id: 'pastor', name: '傳道同工', note: '通告、活動、來信、講道及同工工具', perms: ['notice', 'urgent', 'event', 'letters', 'sermon', ...TOOLS] },
   { id: 'deacon', name: '執事', note: '通告、緊急橫額及活動', perms: ['notice', 'urgent', 'event', 'extra'] },
   { id: 'media', name: '週刊及錄音', note: '上載講道、週刊及月訊', perms: LIBRARY },
   { id: 'songs', name: '詩歌', note: '詩歌庫及歌詞', perms: ['songs'] },
@@ -36,8 +37,10 @@ export function tidyPerms(list) {
   if (list.includes('admin')) return ['admin'];
   return KEYS.filter(k => list.includes(k) || (k === 'notice' && list.includes('urgent')));
 }
-// No perms column value = added by the version before permissions: 編輯＋同工 or 只同工.
-export const rowPerms = row => row.perms ? tidyPerms(JSON.parse(row.perms)) : row.role === 'editor' ? TEMPLATES[1].perms : TOOLS;
+// No perms column value = added by the version before permissions: 編輯＋同工 or 只同工. 來信 came
+// later and shows what visitors write about themselves, so it is only given by choosing it.
+const EDITOR = TEMPLATES[1].perms.filter(k => k !== 'letters');
+export const rowPerms = row => row.perms ? tidyPerms(JSON.parse(row.perms)) : row.role === 'editor' ? EDITOR : TOOLS;
 export function can(session, key) {
   if (!session) return false;
   if (session.role === 'admin') return true;
@@ -47,4 +50,4 @@ export function can(session, key) {
 // looks at the role can never give more than the list does.
 export const roleFor = perms => perms.includes('admin') ? 'admin' : TOOLS.every(k => perms.includes(k)) ? 'staff' : 'member';
 // What an older version of the site should take this person for (cms_editors.role).
-export const oldRole = perms => perms.includes('admin') || TEMPLATES[1].perms.every(k => perms.includes(k)) ? 'editor' : 'staff';
+export const oldRole = perms => perms.includes('admin') || EDITOR.every(k => perms.includes(k)) ? 'editor' : 'staff';

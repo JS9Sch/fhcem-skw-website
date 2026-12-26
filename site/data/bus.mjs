@@ -3,7 +3,7 @@
 // report docs/bus-alighting-2026-11-06.md in the project notes. 77A is left out
 // (no longer in the Citybus API) pending confirmation.
 export const STOPS = [
-  ['新成街站', '往北角、西灣河方向，西行', '與教會同一邊，步行約 30 米。'],
+  ['新成街站', '往北角、西灣河方向，西行', '與教會同一邊，步行約 20 米。'],
   ['南康街站', '往柴灣方向，東行', '在馬路對面，步行約 120 米。'],
   ['南安里站', '往柴灣方向，東行', '在馬路對面，步行約 130 米。'],
 ];

@@ -2,7 +2,7 @@
 // built on node:sqlite. No network, no Cloudflare account.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { scheduledDates, weekOfMonth, lastScheduled, currentScheduled, altDates, isMoved, nearbyDates, monthTable, tableCsv, monthTitle, cleanName, normalizeCode, generateCode, total, hkToday, newLinkToken, validLinkToken, unsealLink } from '../src/attendance-core.js';
@@ -14,10 +14,10 @@ import { attendanceBackup, ATTENDANCE_CRON, TABLES, LEFT_OUT } from '../src/atte
 import { fakeDrive } from '../src/drive.js';
 import { restoreAttendanceSql } from './attendance-restore.mjs';
 
-const MIGRATION = readFileSync(new URL('../migrations/0001_attendance.sql', import.meta.url), 'utf8');
+const MIGRATIONS = readdirSync(new URL('../migrations/', import.meta.url)).sort().map(f => readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 function d1() {
   const db = new DatabaseSync(':memory:');
-  db.exec('PRAGMA foreign_keys = ON'); db.exec(MIGRATION);
+  db.exec('PRAGMA foreign_keys = ON'); for (const m of MIGRATIONS) db.exec(m);
   const plain = r => r === undefined ? null : { ...r };
   const statement = (sql, args = []) => ({
     bind: (...a) => statement(sql, a),
@@ -444,6 +444,27 @@ test('roll call: edit, reschedule, cancel, extra meetings, report, stats', async
   assert.equal((await c.call('GET', 'meeting?group=paul')).body.scheduled_date, '2026-10-31');
 });
 
+test('groups follow 聚會時間: nothing is 未點名 before a 聚會 began, an ended one stays in its months, a former head count', async () => {
+  const env = await environment(), raw = env.ATT_DB.raw, a = await admin(env), later = Date.parse('2026-11-20T10:00:00+08:00');
+  const get = async (path, now) => (await a.call('GET', path, undefined, { now })).body, cells = async (id, month, now) => (await get('report?month=' + month, now)).rows.find(r => r.id === id)?.cells.map(c => c.missing ? '未填' : c.value);
+  // Added on Friday 2026-11-06 for every Thursday: it begins with the 12th.
+  raw.exec(`INSERT INTO groups (id, name, kind, rule, sort, item_id, since) VALUES ('m99', '新團契', 'fellowship', '{"weekday":4}', 900, 99, '2026-11-06')`);
+  const first = await get('meeting?group=m99'); assert.deepEqual([first.scheduled_date, first.current, first.current_date], ['2026-11-12', false, null]);
+  assert.deepEqual((await get('history?group=m99')).items, []); assert.deepEqual(await cells('m99', '2026-11'), ['/', '/', '/', '/', '/']);
+  const member = (await a.call('POST', 'members', { group: 'm99', name: '測試甲' })).body.member.id;
+  assert.deepEqual((await get('history?group=m99', later)).items.map(x => [x.scheduled_date, x.state]), [['2026-11-19', 'missing'], ['2026-11-12', 'missing']]);
+  assert.deepEqual(await cells('m99', '2026-11', later), ['/', '未填', '未填', '/', '/']); assert.equal((await get('meeting?group=m99', later)).current, true);
+  // Ended: no longer to choose, but still in the month in which it met, without 未填.
+  await a.call('PUT', 'mark', { group: 'm99', kind: 'regular', scheduled_date: '2026-11-12', member, status: 'present' }, { now: later }); raw.exec("UPDATE groups SET active = 0 WHERE id = 'm99'");
+  assert.deepEqual(await cells('m99', '2026-11', later), ['/', 1, '/', '/', '/']); assert.equal(await cells('m99', '2026-12', later), undefined);
+  assert.ok(!(await get('me')).groups.some(g => g.id === 'm99')); assert.equal((await a.call('GET', 'meeting?group=m99')).status, 404);
+  // One number before, a name list now: the old total counts until someone marks that meeting again.
+  const sunday = { group: 'sun-worship', kind: 'regular', scheduled_date: '2026-11-01' }; await a.call('PUT', 'meeting', { ...sunday, headcount: 78 }); raw.exec("UPDATE groups SET kind = 'fellowship' WHERE id = 'sun-worship'");
+  assert.equal((await cells('sun-worship', '2026-11'))[0], 78); const one = (await a.call('POST', 'members', { group: 'sun-worship', name: '測試乙' })).body.member.id;
+  await a.call('PUT', 'mark', { ...sunday, member: one, status: 'present' }); assert.equal((await cells('sun-worship', '2026-11'))[0], 1);
+  raw.exec("UPDATE meetings SET headcount = 78 WHERE group_id = 'sun-worship'"); await a.call('PUT', 'meeting', { ...sunday, new_friends: 2 }); assert.equal((await cells('sun-worship', '2026-11'))[0], 3);
+});
+
 test('deleting a person: records go too, totals drop, the link may only delete someone without records', async () => {
   const env = await environment(), raw = env.ATT_DB.raw, admin = client(env), staff = client(env), member = client(env), phone = client(env), n = sql => raw.prepare(sql).get().n;
   await admin.login(ADMIN_CODE); await admin.call('POST', 'staff-password', { password: 'STAFF-TEST-01' }); await staff.login('STAFF-TEST-01'); await member.login();
@@ -499,6 +520,9 @@ test('每晚備份: a copy only after changes, no links or passwords in it, exac
   await add('測試丙'); await mark(a, 'absent'); raw.exec("DELETE FROM attendance WHERE member_id = " + b); raw.exec(sql);
   assert.deepEqual(Object.keys(TABLES).map(t => dump(env, t)), good); assert.deepEqual(dump(env, 'groups', LEFT_OUT.groups), links);
   assert.equal((await phone.call('GET', 'members?group=paul')).body.members.length, 2); assert.ok(await add('測試丁') > b);
+  // A copy from before groups followed 聚會時間 says nothing about that, and changes nothing about it.
+  const before = texts.map(t => t.trimEnd().split('\n').map(l => { const x = JSON.parse(l); if (x.t === 'groups') { delete x.r.item_id; delete x.r.since; } return JSON.stringify(x); }).join('\n')), which = () => raw.prepare('SELECT id, item_id, since FROM groups ORDER BY id').all().map(g => ({ ...g })), linked = which();
+  raw.exec(restoreAttendanceSql(manifest, before)); assert.deepEqual(which(), linked); assert.ok(linked.every(g => g.item_id)); await add('測試丁');
   assert.throws(() => restoreAttendanceSql(manifest, texts.slice(1)), /incomplete/); assert.throws(() => restoreAttendanceSql({ ...manifest, format: 'fhcem-songs-2' }, texts), /Not a/);
 
   // Who: 同工 see the status, only the admin starts a copy; a phone with a link or a 會友 sees nothing.

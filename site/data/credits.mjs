@@ -1,26 +1,58 @@
-// Uiverse Galaxy components adapted for this site (MIT). Keep in sync with
-// public/assets/UIVERSE-LICENSE.txt.
-export const UIVERSE = [
-  { name: '箭嘴按鈕', use: '主要按鈕的箭嘴動態', author: 'nathAd17', url: 'https://uiverse.io/nathAd17/heavy-warthog-57' },
-  { name: '搜尋欄', use: '肢體專區的搜尋：團友、詩歌、講道及內容管理', author: 'satyamchaudharydev', url: 'https://uiverse.io/satyamchaudharydev/slippery-parrot-22' },
-  { name: '分段選擇', use: '肢體專區點名狀態', author: 'WhiteNervosa', url: 'https://uiverse.io/WhiteNervosa/wicked-deer-90' },
-  { name: '勾選框', use: '肢體專區選擇詩歌', author: 'Alaner-xs', url: 'https://uiverse.io/Alaner-xs/white-parrot-57' },
-  { name: '分類選項', use: '聚會時間頁按類別篩選', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/rude-mouse-79' },
-  { name: '浮動標籤輸入欄', use: '聯絡表格及登入', author: 'alexruix', url: 'https://uiverse.io/alexruix/slippery-snail-18' },
-  { name: '載入動畫', use: '讀取講道資源及內容管理時顯示', author: 'AqFox', url: 'https://uiverse.io/AqFox/silent-quail-21' },
-  { name: '滑動選擇', use: '詩歌簡報的分頁、對齊及頁碼；內容管理清單的「顯示中／已結束」', author: 'Pradeepsaranbishnoi', url: 'https://uiverse.io/Pradeepsaranbishnoi/heavy-dragonfly-92' },
-  { name: '選項方格', use: '詩歌簡報選擇字型、背景及文字顏色；內容管理的權限範本', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/silent-liger-85' },
-  { name: '開關', use: '詩歌簡報「只改這一段」；內容管理的各項開關', author: 'Galahhad', url: 'https://uiverse.io/Galahhad/modern-quail-75' },
-  { name: '加減按鈕', use: '詩歌簡報調校字型大小', author: 'zanina-yassine', url: 'https://uiverse.io/zanina-yassine/warm-bulldog-97' },
-  { name: '拖放檔案', use: '詩歌簡報加入相片；內容管理、講道資源及詩歌庫上載檔案', author: 'escannord', url: 'https://uiverse.io/escannord/good-insect-28' },
-  { name: '下載按鈕', use: '詩歌簡報下載 PPTX', author: 'andrew-demchenk0', url: 'https://uiverse.io/andrew-demchenk0/tasty-yak-79' },
-  { name: '工作清單', use: '內容管理的主頁及各類清單', author: 'zanina-yassine', url: 'https://uiverse.io/zanina-yassine/serious-lizard-22' },
-  { name: '完成訊息', use: '內容管理發佈後的訊息，可以看網頁或復原', author: 'kennyotsu', url: 'https://uiverse.io/kennyotsu/short-ape-5' },
-  { name: '更正訊息', use: '內容管理一次過列出要改好的欄位', author: 'kennyotsu', url: 'https://uiverse.io/kennyotsu/wise-rattlesnake-92' },
-  { name: '提醒訊息', use: '內容管理未發佈的草稿', author: 'kennyotsu', url: 'https://uiverse.io/kennyotsu/fast-emu-70' },
-  { name: '確認方格', use: '肢體專區移除、刪除或發出緊急通告前的確認', author: 'Yaya12085', url: 'https://uiverse.io/Yaya12085/grumpy-fox-39' },
-  { name: '上載進度', use: '肢體專區上載檔案的百分比', author: 'dylanharriscameron', url: 'https://uiverse.io/dylanharriscameron/ancient-falcon-18' },
-];
+// Uiverse Galaxy components adapted for this site (MIT), and where each is used. /credits/ links to
+// the two lists made from this file: assets/UIVERSE-LICENSE.txt and assets/SLIDE-PHOTOS.txt.
+const UIVERSE = {
+  'nathAd17/heavy-warthog-57': 'arrow of the main buttons',
+  'satyamchaudharydev/slippery-parrot-22': 'search boxes',
+  'WhiteNervosa/wicked-deer-90': 'roll call: present, away, absent',
+  'Alaner-xs/white-parrot-57': 'tick boxes for songs',
+  'Yaya12085/rude-mouse-79': 'categories on 聚會時間',
+  'alexruix/slippery-snail-18': 'text boxes with a floating label',
+  'AqFox/silent-quail-21': 'waiting circle',
+  'Pradeepsaranbishnoi/heavy-dragonfly-92': 'sliding choice',
+  'Yaya12085/silent-liger-85': 'ticked tiles',
+  'Galahhad/modern-quail-75': 'switches',
+  'zanina-yassine/warm-bulldog-97': 'plus and minus',
+  'escannord/good-insect-28': 'file drop',
+  'andrew-demchenk0/tasty-yak-79': 'download button',
+  'zanina-yassine/serious-lizard-22': 'work lists',
+  'kennyotsu/short-ape-5': 'message: done',
+  'kennyotsu/wise-rattlesnake-92': 'message: what to correct',
+  'kennyotsu/fast-emu-70': 'message: reminder',
+  'Yaya12085/grumpy-fox-39': 'question before something happens',
+  'dylanharriscameron/ancient-falcon-18': 'upload progress',
+  'adamgiebl/smart-moth-68': 'send button of 寫信給我們',
+  'Galahhad/kind-cheetah-52': 'copy buttons',
+  '3bdel3ziz-T/angry-grasshopper-50': 'menu button on phones',
+  'vinodjangid07/afraid-falcon-17': 'back to the top',
+  'arshshaikh06/purple-sheep-4': 'grey lines while a member page is loading',
+};
+export const uiverseLicence = () => `MIT License
+
+Copyright (c) 2023 Uiverse.io
+
+Components from https://github.com/uiverse-io/galaxy adapted for this website
+(colours, fonts, keyboard and screen-reader support, reduced motion):
+${Object.keys(UIVERSE).map(id => `- ${id}  https://uiverse.io/${id}`).join('\n')}
+Each component is copyright its author and provided under the MIT License below.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+`;
 
 // The photos offered as 背景 in 詩歌簡報 (public/assets/slides/<id>.jpg; names and groups: PHOTOS in public/assets/slides-core.js).
 // All CC0 1.0: on Unsplash before 5 June 2017, when its licence changed, and kept on Wikimedia Commons, where each file's page states the licence.
@@ -60,3 +92,9 @@ export const SLIDE_PHOTOS = [
   { id: 'nativity', title: "The Nativity", by: "Gareth Harper", url: "https://commons.wikimedia.org/wiki/File:The_Nativity_(Unsplash).jpg" },
   { id: 'lights', title: "Christmas Lights Bokeh Effect", by: "thr3 eyes", url: "https://commons.wikimedia.org/wiki/File:Christmas_Lights_Bokeh_Effect_(Unsplash).jpg" },
 ];
+export const slidePhotos = () => `Background photos of 詩歌簡報. First published on Unsplash under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/) and kept on Wikimedia Commons.
+Cropped to 16:9; "${SLIDE_PHOTOS.find(p => p.id === 'cross-clouds').title}" is also mirrored.
+
+${SLIDE_PHOTOS.map(p => `- ${p.title}, ${p.by}\n  ${p.url}`).join('\n')}
+`;

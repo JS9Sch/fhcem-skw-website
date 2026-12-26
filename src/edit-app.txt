@@ -40,9 +40,11 @@ function sorted(type, phase) {
   if (dated(type)) return rows.sort((a, b) => phase === 'past' ? begins(b).localeCompare(begins(a)) : begins(a).localeCompare(begins(b)));
   return rows.sort((a, b) => phase === 'soon' ? shows(a).localeCompare(shows(b)) : phase === 'past' ? (b.data.ends || '').localeCompare(a.data.ends || '') || b.id - a.id : shows(b).localeCompare(shows(a)) || b.id - a.id);
 }
+const FREQ = [['', '每週'], ['all', '每月某幾週'], ['odd', '單月某幾週'], ['even', '雙月某幾週']];
+const slotText = list => list.map(s => `${s.day} ${s.time}${s.weeks ? `（${{ odd: '單月', even: '雙月' }[s.months] || '每月'}第${s.weeks.map(n => '一二三四五'[n - 1]).join('、')}週）` : ''}`).join('、');
 function hint(i) {
   const d = i.data;
-  if (i.type === 'meeting') return [d.slots.map(s => `${s.day} ${s.time}`).join('、'), d.note].filter(Boolean).join('・');
+  if (i.type === 'meeting') return [slotText(d.slots), d.either && '每次其中一日', d.note].filter(Boolean).join('・');
   if (i.type === 'resource') return d.url;
   if (dated(i.type)) return [day(d.start_date) + (d.start_time ? ' ' + d.start_time : '') + (d.end_date && d.end_date !== d.start_date ? ` 至 ${day(d.end_date)}` : ''), d.place].filter(Boolean).join('・');
   if (i.type === 'staff' || i.type === 'weather') return '';
@@ -127,6 +129,7 @@ function home() {
   const lib = S.library && row('/members/resources/' + (S.library[0].type === 'sermon' ? '' : '?tab=' + S.library[0].type), 'library', libName(), esc(S.library.filter(x => x.day).map(x => `最新${LIB[x.type][0]}：${x.type === 'monthly' ? `${Number(x.day.slice(0, 4))} 年 ${Number(x.day.slice(5, 7))} 月` : day(x.day)}`).slice(-2).reverse().join('・') || '在「講道及資源」上載'), `<button type="button" class="ui-side" data-lib aria-haspopup="dialog" aria-label="上載講道、週刊或月訊">${icon('plus')}</button>`);
   const work = Object.entries(S.types).map(([k, t]) => row('#/' + k, k, t.name, esc(facts(k)), t.single ? '' : plus(`#/${k}/new`, '新增' + t.one)));
   if (lib) work.splice(Math.min(2, work.length), 0, lib);
+  if (c.letters) work.unshift(row('#/letters', 'letters', '來信', `訪客在「聯絡我們」寫的信${S.letters ? ` <span class="ui-tag hot">${S.letters} 封未處理</span>` : ''}`));
   const tools = [S.types.notice || S.types.event ? row('#/home', 'home', '首頁消息次序', `首頁現有 ${S.home.length} 項${S.home.length > S.home_max ? `，只顯示首 ${S.home_max} 項` : ''}`) : '', work.length && c.types.length ? row('#/history', 'history', '修改紀錄', '查看及還原' + fresh(S.unseen?.content)) : '',
     c.people ? row('#/people', 'people', '准許名單', `${S.people} 個帳戶` + fresh(S.unseen?.people), plus('#/people/new', '加入 Google 帳戶')) : '', row('#/guide', 'guide', '使用指南', '圖解常用步驟')].join('');
   shell('內容管理', `${S.backup && (S.backup.error || S.backup.late) ? message({ tone: 'bad', title: '內容備份需要處理', text: `${S.backup.error || ''}${S.backup.ok ? `上次成功：${when(S.backup.ok)}。` : '未有成功的備份。'}` }) : ''}
@@ -148,7 +151,7 @@ async function lower(item, button) {
   catch (e) { button.disabled = false; toast(e.message, 'bad'); if (e.code === 'conflict') { await refresh(); route(); } }
 }
 async function removeItem(item, version = item.version) {
-  if (!await ask({ title: `移除「${item.name}」？`, text: '網站會即時不再顯示。日後可在清單的「已移除」還原。', ok: '移除' })) return false;
+  if (!await ask({ title: `移除「${item.name}」？`, text: `網站會即時不再顯示。${rolls(item) ? '「團契點名」也不再列出這個聚會，已有的名單和點名紀錄會保留。' : ''}日後可在清單的「已移除」還原。`, ok: '移除' })) return false;
   const r = await api('DELETE', '/items', { id: item.id, version }); if (form) dropDraft();
   await done({ to: '#/' + item.type, title: `已移除「${item.name}」`, text: '網站已不再顯示。', item: r.item, undo: undoSave(r.item, 'remove') }); return true;
 }
@@ -158,7 +161,8 @@ async function restoreItem(v, name, at) {
   const r = await api('POST', '/restore', { id: v.item_id, to: v.version, version: v.current });
   await done({ to: location.hash, title: `已還原「${r.item.name}」`, text: saved(r.item), item: r.item, undo: at ? undoSave(r.item, v.now_state === 'removed' ? 'create' : 'edit') : undoSave(r.item, 'create') });
 }
-const saved = i => i.banner ? '緊急橫額現正在每一頁頂部顯示。' : i.phase === 'soon' ? `會在 ${day(i.data.starts)} 開始顯示。` : i.phase === 'past' ? (i.type === 'event' ? '活動已完結，會放在活動頁的「過往活動」。' : '日期已過，網站現時不會顯示。') : '網站已更新。';
+const rolls = i => i.type === 'meeting' && i.data.roll !== 'none';
+const saved = i => i.type === 'meeting' ? `網站已更新。${rolls(i) ? '「團契點名」也已更新。' : ''}` : i.banner ? '緊急橫額現正在每一頁頂部顯示。' : i.phase === 'soon' ? `會在 ${day(i.data.starts)} 開始顯示。` : i.phase === 'past' ? (i.type === 'event' ? '活動已完結，會放在活動頁的「過往活動」。' : '日期已過，網站現時不會顯示。') : '網站已更新。';
 
 // ---- 清單 ----
 const views = {}, view = type => views[type] ||= { phase: 'live', q: '', shown: 30 };
@@ -249,8 +253,13 @@ function field(f, v) {
 const DAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 function paintSlots() {
   const box = $('.slots'); if (!box) return;
-  box.innerHTML = form.slots.map((s, i) => `<div class="slot"><select aria-label="第 ${i + 1} 個時段的日子" data-slot="${i}" data-k="day">${DAYS.map(d => `<option${d === s.day ? ' selected' : ''}>${d}</option>`).join('')}</select><input type="time" aria-label="第 ${i + 1} 個時段的時間" data-slot="${i}" data-k="time" value="${esc(s.time)}"><button type="button" class="ui-side" data-slot-del="${i}" aria-label="移除第 ${i + 1} 個時段">${icon('bin')}</button></div>`).join('');
+  const freq = s => s.weeks ? s.months || 'all' : '', pick = (list, now) => list.map(([k, n]) => `<option value="${k}"${k === now ? ' selected' : ''}>${n}</option>`).join('');
+  box.innerHTML = form.slots.map((s, i) => { const at = `第 ${i + 1} 個時段`; return `<div class="slot" role="group" aria-label="${at}"><select aria-label="${at}的日子" data-slot="${i}" data-k="day">${pick(DAYS.map(d => [d, d]), s.day)}</select><input type="time" aria-label="${at}的時間" data-slot="${i}" data-k="time" value="${esc(s.time)}">
+    <select class="freq" aria-label="${at}隔多久一次" data-freq="${i}">${pick(FREQ, freq(s))}</select><button type="button" class="ui-side" data-slot-del="${i}" aria-label="移除${at}">${icon('bin')}</button>${s.weeks ? `<span class="pick weeks" role="group" aria-label="${at}在第幾週">${[1, 2, 3, 4, 5].map(n => `<label><input type="checkbox" data-week="${i}" value="${n}" aria-label="第${'一二三四五'[n - 1]}週"${s.weeks.includes(n) ? ' checked' : ''}><span>第${'一二三四五'[n - 1]}週</span></label>`).join('')}</span>` : ''}</div>`; }).join('');
   $$('[data-slot]').forEach(e => e.addEventListener('input', () => { form.slots[e.dataset.slot][e.dataset.k] = e.value; changed(); }));
+  // Which weeks: kept only while a choice with weeks is on.
+  $$('[data-freq]').forEach(e => e.addEventListener('change', () => { const s = form.slots[e.dataset.freq]; delete s.months; if (!e.value) delete s.weeks; else { s.weeks ||= []; if (e.value !== 'all') s.months = e.value; } paintSlots(); changed(); $(`[data-freq="${e.dataset.freq}"]`).focus(); }));
+  $$('[data-week]').forEach(e => e.addEventListener('change', () => { form.slots[e.dataset.week].weeks = $$(`[data-week="${e.dataset.week}"]:checked`).map(x => Number(x.value)); changed(); }));
   $$('[data-slot-del]').forEach(e => e.addEventListener('click', () => { form.slots.splice(Number(e.dataset.slotDel), 1); paintSlots(); changed(); }));
 }
 function paintFiles(f) {
@@ -300,6 +309,7 @@ function read() {
 // What a closed part of the form will do.
 const SAY = { images: v => v?.length ? `${v.length} 張圖片` : '', files: v => v?.length ? `${v.length} 個 PDF` : '', youtube: v => v ? '有短片' : '', signup: v => v ? '有報名連結' : '', url: v => v ? '有連結' : '',
   visibility: v => v === 'members' ? '只限會友' : '公開', starts: v => v ? `${day(v)}開始` : '即時顯示', ends: v => v ? `至 ${day(v)}` : '一直顯示',
+  roll: v => ({ fellowship: '有名單', headcount: '只填總人數' }[v] || '不用點名'), report: v => v ? `月訊寫「${v}」` : '',
   home: (v, d) => v ? `在首頁顯示${d.home_to ? `至 ${day(d.home_to)}` : ''}` : '不在首頁顯示', urgent: (v, d) => v ? `顯示${d.urgent_until ? `至${clock(d.urgent_until)}` : ''}` : '沒有橫額' };
 function sums() {
   const d = read(); $$('[data-sum]').forEach(e => { e.textContent = e.dataset.sum.split(',').map(k => SAY[k]?.(k in form.uploads ? form.uploads[k] : d[k], d)).filter(Boolean).join('・') || '未加入'; });
@@ -307,7 +317,12 @@ function sums() {
   form.paint?.(d);
 }
 const grow = () => $$('textarea').forEach(t => { if (t.scrollHeight > t.clientHeight + 2) t.style.height = Math.min(t.scrollHeight + 4, innerHeight * .7) + 'px'; });
-const toggles = () => $$('[data-when]').forEach(e => { e.hidden = !$('#' + id(e.dataset.when)).checked; });
+// A field with `when` shows only while that switch is on, or that choice is not 「不用點名」.
+const isOn = k => $('#' + id(k))?.checked ?? $(`input[name="${k}"]:checked`)?.value !== 'none';
+function toggles() {
+  $$('[data-when]').forEach(e => { e.hidden = !isOn(e.dataset.when); });
+  const either = $('[data-f="either"]'); if (either) either.hidden = new Set(form.slots.map(s => s.day)).size < 2;
+}
 let previewTimer, draftTimer; const wide = matchMedia('(min-width:1180px)');
 function changed() { dirty = true; toggles(); sums(); grow(); clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 400); clearTimeout(previewTimer); if (wide.matches && $('.cms-preview')) previewTimer = setTimeout(() => preview(true), 900); }
 function status(t, bad) { const s = $('.cms-status'); if (s) { s.className = 'cms-status' + (bad ? ' bad' : ''); s.textContent = t; } }
@@ -353,6 +368,11 @@ function edit(type, item, draft, preset, lead = '') {
   $('#f-urgent')?.addEventListener('change', e => { const u = $('#f-urgent_until'); if (e.target.checked && !u.value) { u.value = hk().slice(0, 10) + 'T23:59'; sums(); } });
   paintSlots(); t.fields.filter(f => form.uploads[f.key]).forEach(paintFiles); bindForm($('form'));
   $('[data-slot-add]')?.addEventListener('click', () => { if (form.slots.length < 4) { form.slots.push({ day: '星期日', time: '' }); paintSlots(); changed(); } });
+  // A new 聚會 is on 團契點名 unless someone says otherwise: a 團契 by names, the others by one number.
+  if (type === 'meeting' && !item && !draft) {
+    let own = false; const follow = () => { if (!own) $(`input[name="roll"][value="${$('input[name="category"]:checked').value === '團契' ? 'fellowship' : 'headcount'}"]`).checked = true; toggles(); sums(); };
+    $$('input[name="roll"]').forEach(r => r.addEventListener('change', () => { own = true; })); $$('input[name="category"]').forEach(r => r.addEventListener('change', follow)); follow(); form.first = JSON.stringify(read());
+  }
   $('[data-preview]').addEventListener('click', () => preview(false));
   $('[data-close]').addEventListener('click', closePreview);
   $$('input[name="pv"]').forEach(r => r.addEventListener('change', () => { form.view = r.value; size(); }));
@@ -413,7 +433,7 @@ async function preview(quiet) {
 function closePreview() { $('.cms-preview')?.classList.remove('open'); document.body.classList.remove('pv-open'); $('[data-preview]')?.focus(); }
 
 // ---- 修改紀錄 ----
-const shownValue = (f, v) => f.type === 'bool' ? (v ? '是' : '否') : f.type === 'choice' ? (f.options.find(o => o[0] === v)?.[1] || '') : f.type === 'slots' ? (v || []).map(s => `${s.day} ${s.time}`).join('、') : Array.isArray(v) ? v.map(x => x.name).join('、') : f.type === 'datetime' ? (v || '').replace('T', ' ') : (v || '');
+const shownValue = (f, v) => f.type === 'bool' ? (v ? '是' : '否') : f.type === 'choice' ? (f.options.find(o => o[0] === v)?.[1] || '') : f.type === 'slots' ? slotText(v || []) : Array.isArray(v) ? v.map(x => x.name).join('、') : f.type === 'datetime' ? (v || '').replace('T', ' ') : (v || '');
 function details(v) { return `<dl>${S.types[v.type].fields.map(f => [f.label, shownValue(f, v.data[f.key])]).filter(x => x[1] && x[1] !== '否').map(([k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>`; }
 // What one save changed, field by field. The changed stretch of a text is marked.
 function mark(a, b) {
@@ -461,6 +481,38 @@ async function historyScreen(item) {
   };
   paint();
   if (!item && S.can.admin && all.length && S.unseen?.content) { await api('PUT', '/settings', { admin_seen: all[0].id }).catch(() => {}); S.unseen.content = 0; }
+}
+
+// ---- 來信: what visitors write on 聯絡我們 ----
+const MAIL = { state: 'new' };
+async function lettersScreen() {
+  const at = location.hash, done = MAIL.state === 'done'; shell('來信', ui.wait('正在讀取…'), ['#/', '']);
+  const get = before => api('GET', `/letters?state=${MAIL.state}${before ? '&before=' + before : ''}`); let d = await get(); if (location.hash !== at) return; const list = d.letters;
+  const count = n => { S.letters = n; memberNav.mark({ letters: n }); }; count(d.new);
+  shell('來信', `<p class="lead">訪客在「聯絡我們」寫的信。內容只供回覆之用，一年後自動刪除。</p>${ui.seg('顯示哪些', 'mail', [['new', '未處理' + (d.new ? ` ${d.new}` : '')], ['done', '已處理']], MAIL.state)}<ol class="cms-mail"></ol><div id="cms-rows"></div>`, ['#/', '']);
+  // A reply opens in the mail or phone app of this device.
+  const reply = l => {
+    const digits = l.contact.replace(/\D/g, ''), re = encodeURIComponent(`回覆：${l.subject || '你給信望愛福音會筲箕灣堂的信'}`), to = (href, name, tab) => `<a class="ui-b${tab ? '' : ' primary'}" href="${esc(href)}"${tab ? ' target="_blank" rel="noopener"' : ''}>${name}</a>`;
+    return l.email ? to(`mailto:${l.contact}?subject=${re}`, '用電郵回覆') : to(`tel:${l.contact.replace(/[^\d+]/g, '')}`, '致電') + (/^(852)?[4-9]\d{7}$/.test(digits) ? to('https://wa.me/' + (digits.length === 8 ? '852' : '') + digits, 'WhatsApp', true) : '');
+  };
+  const row = l => `<li data-letter="${l.id}"><p><b>${esc(l.name)}</b><small>${when(l.at)}</small></p>${l.subject ? `<h2>${esc(l.subject)}</h2>` : ''}<p class="cms-letter">${esc(l.body)}</p><p><small>${l.email ? '電郵' : '電話'}：${esc(l.contact)}${l.done_at ? `<br>${when(l.done_at)} 由${esc(l.done_by)}標示為已處理` : ''}</small></p>
+    <p class="cms-bar">${reply(l)}<button type="button" class="ui-b" data-as="${done ? 'new' : 'done'}">${done ? '改回未處理' : icon('tick') + '標示已處理'}</button><button type="button" class="ui-side" data-bin aria-label="刪除${esc(l.name)}的信">${icon('bin')}</button></p></li>`;
+  const paint = () => {
+    $('.cms-mail').innerHTML = list.map(row).join(''); $('#cms-rows').innerHTML = `${list.length ? '' : `<p class="empty">${done ? '未有已處理的信。' : '沒有未處理的信。'}</p>`}${d.more ? '<button type="button" class="ui-b" data-older>顯示較早的信</button>' : ''}`;
+    $('[data-older]')?.addEventListener('click', async e => { e.currentTarget.disabled = true; const n = list.length; try { d = await get(list[n - 1].id); list.push(...d.letters); } catch (x) { toast(x.message, 'bad'); } paint(); const li = $$('.cms-mail>li')[n]; if (li) { li.tabIndex = -1; li.focus({ preventScroll: true }); } });
+  };
+  paint();
+  $$('[data-mail]').forEach(b => b.addEventListener('click', () => { MAIL.state = b.dataset.mail; route(scrollY).then(() => $(`[data-mail="${MAIL.state}"]`)?.focus({ preventScroll: true })); }));
+  $('.cms-mail').addEventListener('click', async e => {
+    const b = e.target.closest('[data-as],[data-bin]'), l = b && list.find(x => x.id === Number(b.closest('li').dataset.letter)); if (!l) return;
+    if ('bin' in b.dataset && !await ask({ title: `刪除${l.name}的信？`, text: '刪除後不能還原。', ok: '刪除' })) return;
+    b.disabled = true;
+    try {
+      const r = 'bin' in b.dataset ? await api('DELETE', '/letters', { id: l.id }) : await api('PUT', '/letters', { id: l.id, state: b.dataset.as });
+      const n = list.indexOf(l); list.splice(n, 1); paint(); count(r.new); $('[data-mail="new"]').textContent = '未處理' + (r.new ? ` ${r.new}` : ''); toast('bin' in b.dataset ? '信已刪除' : done ? '已改回未處理' : `${l.name}的信已移到「已處理」`);
+      ($$('.cms-mail>li')[Math.min(n, list.length - 1)]?.querySelector('[data-as]') || $(`[data-mail="${MAIL.state}"]`)).focus({ preventScroll: true });
+    } catch (x) { b.disabled = false; toast(x.message, 'bad'); }
+  });
 }
 
 // ---- 准許名單 ----
@@ -555,6 +607,8 @@ const GUIDE = [
   ['publish', '發佈通告、活動或其他內容', t => t.some(x => !x.single), () => ['在主頁按那一行右邊的「＋」。', '填寫標題和內容。有「必填」的一定要填；右邊是已用字數。', '按「誰可以看及顯示日期」，可以設為只限會友，或定下顯示日期。', '手機先按「預覽」看看，再按「發佈」，網站便會即時更新。']],
   ['files', '加入海報、相片或 PDF', t => t.some(x => x.fields.some(f => ['images', 'files'].includes(f.type))), () => ['按「加入圖片」或「加入 PDF」，再選檔案。用電腦可以把檔案拖進方格。', '等候上載完成。相片會自動縮小，不用先處理。', '有多張圖片時，按「放最前」選擇首頁用的一張；按垃圾桶可以移除。']],
   ['urgent', '發出緊急通告', () => S.can.urgent && S.types.notice, () => ['在主頁按「發出緊急通告」。', '寫橫額文字，下面會即時顯示橫額的樣子。', '選擇橫額消失的時間。', '按「發出緊急通告」，再確認一次。網站每一頁頂部便會出現橫額。', '如要提早收起，在主頁按「立即收起」。']],
+  ['meeting', '新增或更改聚會', () => S.types.meeting, () => ['在主頁按「聚會時間」右邊的「＋」。要改現有的聚會，按「聚會時間」，再選那個聚會。', '填寫聚會名稱，按「加一個時段」，再選日子和時間。不是每週都有的，選「每月某幾週」，再按第幾週。', '按「團契點名」，選擇怎樣點名。', '按「發佈」。聚會時間表、首頁和團契點名會一同更新。']],
+  ['letters', '回覆訪客的信', () => S.can.letters, () => ['在主頁按「來信」。有未處理的信時，選單的「內容管理」旁會寫出數目。', '按「用電郵回覆」或「致電」，便會開啟這部裝置的電郵或電話程式。', '回覆後按「標示已處理」。']],
   ['restore', '改錯了，怎樣還原', t => t.length, () => ['剛剛發佈的：按訊息內的「復原」。', '較早前修改的：在清單按「⋯」，再按「修改紀錄」。', '找出要用回的版本，按「還原到這個版本」。現在的內容仍會留在紀錄。', '已移除的：在清單底部按「已移除」，再按「⋯」，選「還原」。']],
   ['order', '改次序', t => t.some(x => x.ordered) || S.types.notice || S.types.event, () => ['首頁：在主頁按「首頁消息次序」。聚會時間、同工名單等：在清單按「改次序」。', '按箭嘴移動，或按住左邊的點拖動。', '完成後按「儲存次序」。']],
   ['copy', '用上一次的活動再發佈', () => S.types.event || S.types.notice, () => ['在清單按「⋯」，選「複製為新活動」。', '填上新日期，重新加入海報，再按「發佈」。原有的活動不會改變。']],
@@ -583,6 +637,7 @@ async function route(y = 0) {
     else if (a === 'home' && (S.types.notice || S.types.event)) homeOrder();
     else if (a === 'history' && S.can.types.length) await historyScreen(Number(b) || 0);
     else if ((a === 'people' || a === 'editors') && S.can.people) await peopleScreen(b, c);
+    else if (a === 'letters' && S.can.letters) await lettersScreen();
     else if (a === 'guide') guide(b);
     else if (!t) { home(); lost('未能開啟這一頁', '你的帳戶沒有這部分的權限，或網址不正確。'); }
     else if (b === 'new') edit(a);

@@ -5,7 +5,7 @@
 //   work list — zanina-yassine/serious-lizard-22; upload bar — dylanharriscameron/ancient-falcon-18
 //   search — satyamchaudharydev/slippery-parrot-22; sliding block — Pradeepsaranbishnoi/heavy-dragonfly-92
 //   ticked tiles — Yaya12085/silent-liger-85; switch — Galahhad/modern-quail-75; file drop — escannord/good-insect-28
-//   waiting — AqFox/silent-quail-21
+//   waiting — AqFox/silent-quail-21, arshshaikh06/purple-sheep-4 (grey lines)
 // Nothing here knows about church data.
 window.ui = (() => {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,6 +13,7 @@ const PATHS = {
   notice: 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M7 9h7M7 13h7', event: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', spare: 'M4 5h16v6H4zM4 15h10M4 19h7',
   outside: 'M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', resource: 'M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   meeting: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2', staff: 'M12 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0', weather: 'M7 15a4 4 0 0 1-.6-8A6 6 0 0 1 18 6.5 4.3 4.3 0 0 1 17 15zM8 18l-1 3M12.5 18l-1 3M17 18l-1 3',
+  letters: 'M3 5.5h18v13H3zM3.5 6l8.5 7 8.5-7',
   library: 'M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9.5a4.3 4.3 0 0 1-1 8.5M12 20v-8m-3 3 3-3 3 3', people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M18 8v6M15 11h6',
   home: 'm3 11 9-7 9 7v9H3zM9.5 20v-6h5v6', history: 'M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.5', guide: 'M4 5a3 3 0 0 1 3-1h5v16H7a3 3 0 0 0-3 1zM20 5a3 3 0 0 0-3-1h-5v16h5a3 3 0 0 1 3 1z',
   plus: 'M12 5v14M5 12h14', tick: 'm5 12.5 4.5 4.5L19 7.5', bang: 'M12 6v7M12 17.5v.1', alert: 'M12 9v4M12 16.5v.1M10.3 4 2.7 17.5a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0z',
@@ -76,6 +77,10 @@ const seg = (label, attr, options, value) => `<div class="ui-seg" role="group" a
 const toggle = ({ attrs = '', label, note = '', on = false, off = false }) => `<label class="ui-switch"><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span><input type="checkbox" role="switch" ${attrs}${on ? ' checked' : ''}${off ? ' disabled' : ''}><i aria-hidden="true"></i></label>`;
 const tile = ({ attrs = '', label, note = '', on = false }) => `<label class="ui-tile"><input type="checkbox" ${attrs}${on ? ' checked' : ''}><span><b>${esc(label)}</b><small>${esc(note)}</small></span></label>`;
 
+// The open part of a row of tabs that is wider than the screen.
+const seeTab = nav => { const on = nav?.querySelector('[aria-current]'); if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2; };
+// Grey lines where a list is about to appear.
+const skeleton = (rows = 4) => `<div class="ui-skel" role="status"><span class="vh">正在讀取…</span>${'<i></i>'.repeat(rows)}</div>`;
 const wait = (text = '正在讀取…') => `<p class="ui-wait" role="status"><span class="ui-spin" aria-hidden="true"></span>${esc(text)}</p>`;
 
 // A short message at the bottom of the screen (box: a .ui-toasts, made here when there is none).
@@ -102,5 +107,5 @@ for (const [type, over] of [['dragenter', true], ['dragover', true], ['dragleave
   const box = e.target.closest?.('.ui-drop'); box?.classList.toggle('over', over);
   if (!box && holdsFiles(e) && !e.defaultPrevented && !e.target.closest?.('input[type=file]') && (type === 'dragover' || type === 'drop')) { e.preventDefault(); if (type === 'dragover') e.dataTransfer.dropEffect = 'none'; }
 });
-return { esc, icon, action, message, ask, menu, bar, setBar, drop, find, bindFind, seg, toggle, tile, wait, toast, send };
+return { esc, icon, action, message, ask, menu, bar, setBar, drop, find, bindFind, seg, toggle, tile, wait, skeleton, seeTab, toast, send };
 })();

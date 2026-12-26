@@ -8,7 +8,7 @@ export const FORMAT = 'fhcem-attendance-1';
 export const LEFT_OUT = { groups: ['link_hash', 'link_secret', 'link_version'] };
 // Table → order, rows per piece and columns, copied exactly as stored; parents before children.
 export const TABLES = {
-  groups: ['id', 200, ['id', 'name', 'kind', 'rule', 'sort', 'record_mode', 'active']],
+  groups: ['id', 200, ['id', 'name', 'kind', 'rule', 'sort', 'record_mode', 'active', 'item_id', 'since']],
   members: ['id', 800, ['id', 'group_id', 'display_name', 'status', 'created_at', 'updated_at', 'updated_role']],
   meetings: ['id', 500, ['id', 'group_id', 'scheduled_date', 'actual_date', 'kind', 'state', 'new_friends', 'other_guests', 'headcount', 'member_count', 'ref', 'updated_at', 'updated_role']],
   attendance: ['meeting_id, member_id', 1200, ['meeting_id', 'member_id', 'status', 'updated_at', 'updated_role']],

@@ -23,7 +23,7 @@ export const scene = `<figure class="scene" aria-labelledby="scene-c">
   <g fill="#C9CFD0" stroke="#B9AEA7" stroke-width="2">${[60, 118, 176, 234, 292].map(y => `<rect x="514" y="${y}" width="50" height="30"/><rect x="578" y="${y}" width="50" height="30"/>`).join('')}</g>
 </g>
 <path d="M0 91H640M0 96H640" stroke="#1A1918" stroke-width="1.1"/>
-<g class="podium">
+<g id="street-front"><g class="podium">
   <rect x="-2" y="132" width="502" height="168" fill="#C9C6BF"/>
   <path d="M-2 132H500" stroke="#A9A59C" stroke-width="2"/>
   <path d="M40 200V300M150 205V300M262 200V292M300 226V300M410 204V300M470 210V300" stroke="#B4B0A7" stroke-width="2" opacity=".7"/>
@@ -54,7 +54,7 @@ export const scene = `<figure class="scene" aria-labelledby="scene-c">
 <rect x="0" y="372" width="640" height="10" fill="#B58174"/>
 <rect x="0" y="382" width="640" height="48" fill="#3E3D3A"/>
 <path d="M0 395H640M0 400H640M0 414H640M0 419H640" stroke="#8E8B85" stroke-width="1.6"/>
-<g class="entry-tag"><path d="M32 376l6 8h-12z" fill="#AE1820"/><rect x="6" y="383" width="52" height="22" rx="11" fill="#AE1820"/><text x="32" y="399" text-anchor="middle" class="sc-tag">入口</text></g>
+<g class="entry-tag"><path d="M32 376l6 8h-12z" fill="#AE1820"/><rect x="6" y="383" width="52" height="22" rx="11" fill="#AE1820"/><text x="32" y="399" text-anchor="middle" class="sc-tag">入口</text></g></g>
 <g class="stop-pole"><rect x="596" y="262" width="5" height="152" fill="#1A1918"/><rect x="572" y="226" width="54" height="40" rx="3" fill="#1D4A37"/><text x="599" y="242" text-anchor="middle" class="sc-stop1">電車站</text><text x="599" y="259" text-anchor="middle" class="sc-stop2">南康街</text></g>
 <g class="tram-move"><g transform="translate(330 256) scale(.78)">
   <line x1="212" y1="2" x2="330" y2="-212" stroke="#1A1918" stroke-width="4.5" stroke-linecap="round"/>

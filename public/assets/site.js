@@ -1,5 +1,5 @@
-// Public site behaviour. Pages work without this script; it adds reveal motion,
-// the meetings filter, the contact-form check and the member login.
+// Public site behaviour. Pages work without this script; it adds reveal motion, the meetings
+// filter, copy buttons, the member login, and sends 寫信給我們 (which shows other ways without it).
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -26,6 +26,10 @@
     document.addEventListener('click', e => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
   }
 
+
+  // 今日 in the week and on the service times (Hong Kong time).
+  const today = new Date(Date.now() + 8 * 3600e3).getUTCDay();
+  $$('[data-day]').forEach(e => { const n = (Number(e.dataset.day) - today + 7) % 7, card = e.matches('.wcard'); if (n === 0 || (card && n === 1)) $(card ? '.d' : 'h3', e).dataset.when = n ? '明日' : '今日'; });
 
   // Meetings: filter the week grid by category; /meetings/?cat=團契 preselects a category.
   const filter = $('.filter');
@@ -74,25 +78,57 @@
     $$('.hit', map).forEach(m => { if (lines[m.dataset.walk]) m.addEventListener('click', () => show(m.dataset.walk, false)); });
   }
 
-  // Contact form: check the fields only. Nothing is sent anywhere.
+  // Copy buttons and 回到頁頂.
+  if (navigator.clipboard) $$('.copy').forEach(b => {
+    const tip = $('i', b), words = $('.vh', b), was = [tip.textContent, words.textContent]; let timer; b.hidden = false;
+    words.setAttribute('role', 'status');
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); } catch { return; }
+      clearTimeout(timer); b.classList.add('done'); tip.textContent = '已複製'; words.textContent = '已' + was[1];
+      timer = setTimeout(() => { b.classList.remove('done'); tip.textContent = was[0]; words.textContent = was[1]; }, 2200);
+    });
+  });
+  const up = $('.to-top');
+  if (up) {
+    const show = () => { up.hidden = scrollY < innerHeight * 1.5; };
+    addEventListener('scroll', show, { passive: true }); show();
+    up.addEventListener('click', e => { e.preventDefault(); scrollTo({ top: 0, behavior: still ? 'auto' : 'smooth' }); $('.brand').focus({ preventScroll: true }); });
+  }
+
+  // 寫信給我們. The server checks everything again (src/letters.js) and names the boxes to correct.
   const form = $('#contact-form');
   if (form) {
-    const msg = { name: '請填寫姓名。', email: '請填寫有效的電郵地址。', message: '請填寫內容。' };
-    form.addEventListener('submit', e => {
-      e.preventDefault();
-      let first = null;
-      for (const [name, text] of Object.entries(msg)) {
-        const input = form.elements[name], err = $('#e-' + name);
-        const bad = !input.value.trim() || !input.checkValidity();
-        input.setAttribute('aria-invalid', String(bad));
-        err.textContent = bad ? text : '';
-        if (bad && !first) first = input;
+    const status = $('#form-status'), go = $('.send', form), EMPTY = { name: '請填寫稱呼。', contact: '請填寫電郵或電話，方便回覆。', body: '請填寫內容。' }, box = name => form.elements[name];
+    const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+    const mark = (name, text) => { box(name).setAttribute('aria-invalid', String(!!text)); $('#e-' + name).textContent = text; };
+    const wrong = list => { list.forEach(x => mark(x.field, x.message)); status.textContent = '請改正以上的欄位。'; box(list[0].field).focus(); };
+    let sent = '', key = '', busy = false;
+    form.addEventListener('input', e => { if (e.target.getAttribute('aria-invalid') === 'true') { mark(e.target.name, ''); status.textContent = ''; } });
+    form.addEventListener('submit', async e => {
+      e.preventDefault(); if (busy) return;
+      const letter = Object.fromEntries(new FormData(form)), empty = Object.keys(EMPTY).filter(k => !letter[k].trim());
+      ['name', 'contact', 'subject', 'body'].forEach(k => mark(k, ''));
+      if (empty.length) return wrong(empty.map(field => ({ field, message: EMPTY[field] })));
+      // The same letter sent again after a broken connection keeps its key, so the church gets it once.
+      if (JSON.stringify(letter) !== sent) { sent = JSON.stringify(letter); key = uuid(); }
+      busy = true; go.setAttribute('aria-disabled', 'true'); status.textContent = '正在送出…';
+      let r = null, answer = {};
+      try { r = await fetch('/api/letters', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...letter, key }) }); answer = await r.json(); } catch {}
+      busy = false; go.removeAttribute('aria-disabled'); status.textContent = '';
+      if (answer.sent) {
+        $('#letter-contact').textContent = letter.contact.trim(); $('#postmark-day').textContent = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10).replaceAll('-', '.');
+        form.reset(); sent = ''; $('#letter-write').hidden = true; $('#letter-done').hidden = false; form.classList.add('sent'); $('#letter-done h3').focus({ preventScroll: true });
+        const top = form.getBoundingClientRect().top; if (top < 0) form.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+        return;
       }
-      const status = $('#form-status');
-      status.classList.toggle('ok', !first);
-      if (first) { status.textContent = '有欄位需要修改。'; first.focus(); return; }
-      status.textContent = '內容齊全。這個表格暫時不會送出，請致電 2560 9640 聯絡教會。';
+      if (answer.all?.length) return wrong(answer.all);
+      // What was written stays in the form. A short letter also goes along into the visitor's own mail program.
+      const mail = '&body=' + encodeURIComponent(`${letter.body.trim()}\n\n${letter.name.trim()}\n${letter.contact.trim()}`), a = document.createElement('a');
+      a.className = 'link'; a.textContent = '改用電郵寄出'; a.href = `mailto:fhcem@yahoo.com.hk?subject=${encodeURIComponent(letter.subject.trim() || '來信')}${mail.length < 1800 ? mail : ''}`;
+      status.append(r?.status === 429 ? '剛才送出太多次，請一分鐘後再試。' : `未能送出，${r ? '請稍後再試' : '請檢查網絡後再試'}。你寫的內容仍在這裏。`, a);
+      go.focus();
     });
+    $('#letter-again').addEventListener('click', () => { form.classList.remove('sent'); $('#letter-done').hidden = true; $('#letter-write').hidden = false; box('name').focus(); });
   }
 
   // Member login. Only same-site member paths are accepted as the return address.
@@ -106,11 +142,12 @@
     const google = $('.login-alt a');
     if (google && next !== '/members/') google.href += '?next=' + encodeURIComponent(next);
     fetch('/api/session', { cache: 'no-store' }).then(r => r.ok && r.json()).then(s => { if (s && s.authenticated) location.replace(next); }).catch(() => {});
-    const input = $('#password'), error = $('#login-error'), button = $('#login-submit');
+    const input = $('#password'), error = $('#login-error'), button = $('#login-submit'), peek = $('.peek'), look = on => { input.type = on ? 'text' : 'password'; peek.setAttribute('aria-pressed', String(on)); };
+    peek.hidden = false; peek.addEventListener('click', () => { look(input.type === 'password'); input.focus(); });
     login.addEventListener('submit', async e => {
       e.preventDefault();
       if (!input.value) { error.textContent = '請輸入密碼。'; input.focus(); return; }
-      button.disabled = true; error.textContent = '';
+      button.disabled = true; error.textContent = ''; look(false);
       try {
         const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: input.value }) });
         input.value = '';

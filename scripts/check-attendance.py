@@ -360,7 +360,7 @@ try:
         sp.set_viewport_size({'width': 390, 'height': 844}); sp.reload(); sp.wait_for_selector('.att-report')
         layout(sp, 'report 390'); shot(sp, 'report-390.png')
         sp.set_viewport_size({'width': 1440, 'height': 1000})
-        tab(sp, 'settings'); expect(sp.locator('.att-settings').first).to_contain_text('Google 試算表'); expect(sp.locator('.att-settings').first).to_contain_text('未連接')
+        tab(sp, 'settings'); expect(sp.locator('.att-settings').first).to_contain_text('最新備份'); expect(sp.locator('#att-view')).to_contain_text('團契及聚會')
         expect(sp.locator('#att-staffpw')).to_have_count(0)
         checks.append('同工: head-count total, 以斯帖團 held on Friday 10-30 (not 改期), 16-row 月訊 table, CSV with BOM, copy as table; 同工 password section admin-only')
 

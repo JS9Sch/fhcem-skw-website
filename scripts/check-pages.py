@@ -96,7 +96,7 @@ def main(base, shots, members):
                 if '/login/' not in page.url: failures.append(f'members {name}: anonymous visit not sent to login')
                 page.fill('#password', password); page.click('#login-submit'); page.wait_for_url('**/members/')
                 for path in MEMBER_VIEWS:
-                    page.goto(base + path, wait_until='load'); page.wait_for_selector('.work-title h1, .pagehead h1'); page.wait_for_timeout(800)
+                    page.goto(base + path, wait_until='load'); page.wait_for_selector('.work-title h1, .member-head h1, .pagehead h1'); page.wait_for_timeout(800)
                     check_page(page, f'{path} {name}', failures)
                     if shots:
                         slug = path.strip('/').replace('/', '-')

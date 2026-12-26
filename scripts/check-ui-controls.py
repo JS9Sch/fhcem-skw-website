@@ -8,7 +8,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from browser_target import browser_target, browser_context
 
-BASE, _ = browser_target(sys.argv[1] if len(sys.argv) > 1 else 'https://localhost:8788')
+BASE, LOCAL = browser_target(sys.argv[1] if len(sys.argv) > 1 else 'https://localhost:8788')
 password = getpass.getpass('Preview password (hidden): ')
 OUT = Path(__file__).resolve().parents[1] / 'evidence/uiverse-ui'
 OUT.mkdir(parents=True, exist_ok=True)
@@ -80,13 +80,19 @@ try:
             # Meetings without a fixed day (青成聖經班) sit under the grid and follow the filter too.
             expect(page.locator('#week-grid-extra li[data-cat="學習"]')).to_be_hidden()
             page.goto(BASE + '/contact/')
-            # Floating-label form (Uiverse alexruix): checks fields, never sends.
-            page.locator('#contact-form button[type=submit]').click()
-            expect(page.locator('#e-name')).to_contain_text('請填寫姓名')
+            # 寫信給我們 (Uiverse alexruix, smart-moth-68): what is missing is explained beside its box.
+            # A letter is really sent only from the phone size, and only on a local site.
+            send = page.locator('#contact-form button[type=submit]'); send.click()
+            expect(page.locator('#e-name')).to_contain_text('請填寫稱呼')
             expect(page.locator('#f-name')).to_be_focused()
-            page.locator('#f-name').fill('示範'); page.locator('#f-email').fill('demo@example.com'); page.locator('#f-message').fill('測試內容')
-            page.locator('#contact-form button[type=submit]').click()
-            expect(page.locator('#form-status')).to_contain_text('不會送出')
+            if LOCAL and width == 390:
+                page.locator('#f-name').fill('示範'); page.locator('#f-contact').fill('demo@'); page.locator('#f-body').fill('測試內容'); send.click()
+                expect(page.locator('#e-contact')).to_contain_text('請核對電郵地址'); expect(page.locator('#f-contact')).to_be_focused()
+                page.locator('#f-contact').fill('demo@example.com'); page.route('**/api/letters', lambda route: route.abort()); send.click()
+                expect(page.locator('#form-status')).to_contain_text('未能送出'); expect(page.locator('#f-body')).to_have_value('測試內容')
+                page.unroute('**/api/letters'); send.click(); expect(page.locator('#letter-done')).to_contain_text('信已送出'); expect(page.locator('#letter-contact')).to_have_text('demo@example.com')
+                page.locator('#letter-again').click(); expect(page.locator('#f-name')).to_be_focused(); expect(page.locator('#f-body')).to_have_value('')
+            assert not page.evaluate('document.documentElement.scrollWidth > innerWidth + 1')
             # Arrow button (Uiverse nathAd17) and real page URLs.
             page.goto(BASE + '/')
             cta = page.get_by_role('link', name='看聚會時間', exact=True).first

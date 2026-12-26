@@ -12,13 +12,16 @@ with sync_playwright() as p:
  page=ctx.new_page();page.set_default_timeout(10000);page.on('pageerror',lambda e:errors.append(str(e)))
  response=page.goto(BASE)
  assert response.status==200
- assert 'noindex' in response.headers.get('x-robots-tag','')
+ # Search engines may list the public pages of www only. `wrangler dev` answers as www; test addresses do not.
+ www=LOCAL_TLS or '//www.fhcem-skw.org' in BASE
+ assert ('noindex' in response.headers.get('x-robots-tag',''))!=www
+ assert 'noindex' in ctx.request.get(BASE+'/login/').headers.get('x-robots-tag','')
  assert ctx.request.post(BASE+'/api/test',data='demo').status==405
  assert 'Disallow: /' in ctx.request.get(BASE+'/robots.txt').text()
  assert ctx.request.get(BASE+'/credits/').status==200
  results.append('Worker serves preview; noindex; POST rejected; robots; credits')
  page.goto(BASE+'/members/');expect(page).to_have_url(re.compile(r'/login/\?next='));require_page_origin(page,BASE);page.locator('#password').fill(password);page.locator('#login-submit').click();expect(page).to_have_url(BASE+'/members/')
- expect(page.locator('h1')).to_have_text('歡迎回來');expect(page.locator('[data-enter]')).to_have_count(0)
+ expect(page.locator('h1')).to_have_text('肢體專區');expect(page.locator('[data-enter]')).to_have_count(0)
  page.goto(BASE+'/members/attendance/')
  expect(page.locator('#att-nolink')).to_be_visible();expect(page.locator('[data-person],.dev-note,[data-enter]')).to_have_count(0)
  results.append('Attendance has no demo data: a member is told to use the group link (full flow: check-attendance.py)')
@@ -37,12 +40,9 @@ with sync_playwright() as p:
  page.goto(BASE+'/contact/')
  sent=[];page.on('request',lambda r:sent.append(r.method) if r.method!='GET' else None)
  page.locator('#contact-form button[type=submit]').click()
- assert page.locator('#contact-form input').first.evaluate('(e)=>!e.validity.valid')
- page.locator('#contact-form input').nth(0).fill('示範');page.locator('#contact-form input').nth(1).fill('invalid')
- assert page.locator('#contact-form input').nth(1).evaluate('(e)=>!e.validity.valid')
- page.locator('#contact-form input').nth(1).fill('demo@example.com');page.locator('#f-message').fill('示範內容');page.locator('#contact-form button[type=submit]').click()
- expect(page.locator('#form-status')).to_contain_text('不會送出');assert not sent
- results.append('Contact required/email validation; no network submission')
+ for name in ('name','contact','body'):expect(page.locator('#e-'+name)).to_contain_text('請填寫')
+ expect(page.locator('#f-name')).to_be_focused();assert not sent
+ results.append('An empty letter is explained and not sent (sending: check-ui-controls.py)')
  for width,height in [(1440,1000),(390,844)]:
   page.set_viewport_size({'width':width,'height':height})
   for route in ['','about','meetings','notices','contact','members','members/attendance','members/songs','members/rooms','members/ppt','members/resources']:

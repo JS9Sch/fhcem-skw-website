@@ -67,10 +67,9 @@ async function send(slot, file, progress, alive) {
 }
 
 // ---- pages ----
-const spinner = t => `<p class="resource-status" role="status"><span class="spinner" aria-hidden="true"></span>${t}</p>`;
 const tabs = tab => `<nav class="att-tabs" aria-label="講道及資源">${Object.entries(NAMES).map(([k, n]) => `<a href="${url({ tab: k === 'sermon' ? '' : k })}"${k === tab ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
-const backLink = (href, tab) => `<p><a class="text-link sg-back" href="${href}">← 返回${NAMES[tab]}</a></p>`;
-const screen = () => workShell('resources', title('講道及資源', '重溫講道、閱讀週刊和月訊。') + `<div id="lib-root" aria-live="polite">${spinner('正在讀取…')}</div>`);
+const backLink = (href, tab) => `<p><a class="text-link sg-back" href="${href}">返回${NAMES[tab]}</a></p>`;
+const screen = () => workShell('resources', title('講道及資源') + `<div id="lib-root" aria-live="polite">${ui.skeleton()}</div>`);
 async function load(sequence) {
   const root = $('#lib-root'); if (!root) return;
   const p = params(), tab = Object.hasOwn(NAMES, p.tab || '') ? p.tab : 'sermon', here = () => root.isConnected && sequence === routeSequence;
@@ -87,7 +86,7 @@ async function load(sequence) {
     if (!here()) return;
     if (e.code === 'login') { location.replace('/login/?next=' + encodeURIComponent(location.pathname + location.search)); return; }
     root.innerHTML = `${tabs(tab)}<section class="panel"><h2 class="att-h2">未能讀取</h2><p class="att-help">${esc(e.message)}</p><button type="button" class="att-btn" id="lib-retry">重新讀取</button></section>`;
-    $('#lib-retry').addEventListener('click', () => { root.innerHTML = spinner('正在讀取…'); load(sequence); });
+    $('#lib-retry').addEventListener('click', () => { root.innerHTML = ui.skeleton(); load(sequence); });
   }
 }
 const yearPick = (tab, y) => S.years.length > 1 && !S.query ? `<label class="att-pick lib-year">年份<select id="lib-year">${S.years.map(x => `<option value="${x.year}"${x.year === y ? ' selected' : ''}>${x.year} 年（${x.n}）</option>`).join('')}</select></label>` : '';
@@ -103,6 +102,7 @@ function list(root, tab, p) {
     <section class="panel" aria-labelledby="lib-h">${search}<div class="att-panel-head"><h2 class="att-h2" id="lib-h">${heading}</h2>${S.query ? `<a class="att-btn" href="${url({ tab: tab === 'sermon' ? '' : tab })}">清除搜尋</a>` : yearPick(tab, S.year)}</div>
     ${rest.length ? `<ul class="lib-list">${rest.map(tab === 'sermon' ? sermonRow : issueRow).join('')}</ul>` : `<p class="att-empty">${S.query ? '找不到符合的講道。可以試試較短的字詞。' : newest ? '這一年沒有其他期數。' : `未有${ONE[tab]}。`}</p>`}</section>
     ${tab === 'sermon' ? '' : '<div id="lib-old"></div>'}`;
+  ui.seeTab($('.att-tabs'));
   $('#lib-year')?.addEventListener('change', e => go(url({ tab: tab === 'sermon' ? '' : tab, year: e.target.value })));
   $('.lib-search')?.addEventListener('submit', e => { e.preventDefault(); go(url({ q: $('#lib-q').value.trim() })); });
   if (tab === 'sermon') ui.bindFind('lib-q', v => { if (!v && S.query) go(url({})); }); // cleared: the whole list again
@@ -150,7 +150,7 @@ let sources = null;
 const getSources = async () => { if (!sources) { const r = await fetch('/api/member-resources', { cache: 'no-store' }); if (!r.ok) throw Object.assign(new Error('暫時未能讀取資料入口，請稍後再試。'), { code: r.status === 401 ? 'login' : 'sources' }); sources = await r.json(); } return sources; };
 const entry = (label, note, href, action) => `<section class="panel"><div class="resource-entry"><div><h2 class="att-h2">${label}</h2><p>${note}</p></div><a class="att-btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${action} <span aria-hidden="true">↗</span></a></div></section>`;
 async function oldFolder(tab) { try { const s = await getSources(), box = $('#lib-old'); if (box) box.innerHTML = entry(`較早的${ONE[tab]}`, '未加入網站的舊檔案在教會原有的 Google 資料夾，要用獲授權的 Google 帳戶開啟。', s[tab].url, '開啟資料夾'); } catch {} }
-async function photos(root, here) { const s = await getSources(); if (here()) root.innerHTML = tabs('photos') + entry('相片集', '可查閱原相片索引；舊相簿連結目前失效，相片原檔仍待整理。', s.photos.url, '開啟相片索引'); }
+async function photos(root, here) { const s = await getSources(); if (!here()) return; root.innerHTML = tabs('photos') + entry('相片集', '在 Google 開啟教會的相片索引。部分舊相簿的連結已失效。', s.photos.url, '開啟相片索引'); ui.seeTab($('.att-tabs')); }
 
 // ---- the form ----
 const row = (id, label, control, help = '') => `<div class="lib-f" data-f="${id}"><label for="lib-${id}">${label}</label>${control}${help ? `<small>${help}</small>` : ''}<p class="error" id="lib-${id}-e"></p></div>`;

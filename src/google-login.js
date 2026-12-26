@@ -6,7 +6,7 @@ import { rowPerms, CONTENT, LIBRARY } from './access.js';
 
 const STATE = '__Host-fhcem_glogin';
 export const googleLoginOn = env => env.GOOGLE_LOGIN === 'on' && !!env.GOOGLE_CLIENT_ID && !!env.GOOGLE_CLIENT_SECRET && !!env.ATT_DB;
-export const loginButton = '<div class="login-alt"><span>或</span><a class="btn-plain" href="/api/auth/google/start">用 Google 帳戶登入</a><p class="form-note">只限已獲網站管理員加入名單的同工及編輯者。</p></div>';
+export const loginButton = '<div class="login-alt"><span>或</span><a class="btn-plain" href="/api/auth/google/start">用 Google 帳戶登入</a><p class="form-note">只限已加入名單的同工使用。</p></div>';
 // The page asked for before the login; '' = none. The same rule is in public/assets/site.js.
 const memberAddress = s => typeof s === 'string' && s.length <= 500 && /^\/members\/(?:[a-z-]+\/)*(?:\?[\w.~%&=+-]*)?(?:#[\w.~%&=+/-]*)?$/.test(s) && s !== '/members/' ? s : '';
 const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');

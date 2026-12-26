@@ -8,11 +8,12 @@ may run side by side against one local site. Covers:
          看網頁 and 復原; home card and event page; drafts; expired login; two windows on one item;
          修改紀錄 and 還原.
  lists   search, 顯示中/已結束, 「⋯」, 複製, order by arrows and by dragging, removal and 還原,
-         緊急通告 (question, banner, 立即收起), the member menu, 使用指南.
+         緊急通告 (question, banner, 立即收起), the member menu, 使用指南; a new 聚會 on the timetable
+         and on 團契點名 at once, and gone from both after removal; 來信 (reply link, 已處理, delete).
  people  准許名單: two templates together, one switch, search, 名單紀錄, 改回, own template, removal.
 Every screen: no overflow and controls of at least 44px at 390 and 1440.
 """
-import base64, getpass, sys, tempfile, time
+import base64, getpass, re, sys, tempfile, time, uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -63,7 +64,7 @@ def write(m, d, new, phone, desk):
     # A 3000x2000 test poster drawn in the browser.
     jpg = base64.b64decode(m.evaluate('''()=>{const c=document.createElement('canvas');c.width=3000;c.height=2000;const g=c.getContext('2d');g.fillStyle='#1D4A37';g.fillRect(0,0,3000,2000);g.fillStyle='#fff';g.font='260px sans-serif';g.fillText('TEST POSTER',500,1050);return c.toDataURL('image/jpeg').split(',')[1]}'''))
     poster = Path(tempfile.mkdtemp()) / '海報.jpg'; poster.write_bytes(jpg)
-    m.goto(EDIT); expect(m.locator('.cms-work').first.locator('li')).to_have_count(9); expect(m.locator('.top')).to_be_hidden(); layout(m, 'home 390')
+    m.goto(EDIT); expect(m.locator('.cms-work').first.locator('li')).to_have_count(10); expect(m.locator('.top')).to_be_hidden(); layout(m, 'home 390')
     d.goto(EDIT); expect(d.locator('h1')).to_have_text('內容管理'); expect(d.locator('.side-nav a')).to_have_count(9); layout(d, 'home 1440'); ok('home on phone and computer')
 
     m.goto(EDIT + 'event/new'); publish(m); wrong = m.locator('.cms-wrong'); expect(wrong).to_contain_text('請改好 2 項'); expect(m.locator('#f-title-e')).to_contain_text('必須填寫')
@@ -139,6 +140,17 @@ def lists(m, d, new, phone, desk):
     for path, name in (('/members/news/', '會友消息'), ('/members/edit/', '內容管理'), ('/members/updates/', '網站更新')):  # the same menu on every member page
         d.goto(BASE + path); expect(d.locator('.side-nav a')).to_have_count(9); expect(d.locator('.side-nav a.active')).to_contain_text(name); expect(d.locator('#member-logout')).to_be_visible()
     d.locator('.side-nav a', has_text='會友消息').click(); expect(d.locator('h1')).to_have_text('會友消息'); expect(d.locator('.side-nav a.active')).to_have_text('會友消息'); ok('timetable form, guide, member menu')
+
+    # A new 聚會 is on the timetable and on 團契點名 as soon as it is published, and leaves both when it is removed.
+    group = '測試團契' + TAG; on_roll = lambda: [g['name'] for g in m.request.get(BASE + '/api/attendance/me').json()['groups']]
+    m.goto(EDIT + 'meeting/new'); m.fill('#f-name', group); m.locator('[data-slot-add]').click(); m.locator('[data-slot="0"][data-k=day]').select_option('星期四'); m.locator('[data-slot="0"][data-k=time]').fill('20:00')
+    m.locator('[data-freq="0"]').select_option('all'); publish(m); expect(m.locator('.cms-wrong')).to_contain_text('請改好 1 項'); m.locator('.slot .weeks label').nth(1).click(); m.locator('.slot .weeks label').nth(3).click(); layout(m, 'new meeting 390'); publish(m); said(m, '「團契點名」也已更新')
+    assert group in on_roll(), on_roll(); d.goto(BASE + '/meetings/'); expect(d.locator('#week-grid li', has_text=group)).to_contain_text('每月第二、四週'); d.goto(BASE + '/members/attendance/'); d.locator('#att-group').select_option(label=group); expect(d.locator('#att-roll-title')).to_have_text(group)
+    more(m, group, '移除'); expect(m.locator('.ui-ask')).to_contain_text('團契點名'); answer(m, '移除', '移除'); said(m, '已移除'); assert group not in on_roll(), on_roll(); d.goto(BASE + '/meetings/'); expect(d.locator('#week-grid li', has_text=group)).to_have_count(0); ok('a 聚會 is linked with 團契點名')
+
+    who = '訪客' + TAG; r = m.request.post(BASE + '/api/letters', headers={'Origin': BASE}, data={'name': who, 'contact': 'visitor@example.org', 'subject': '查詢', 'body': '請問主日崇拜幾點開始？', 'key': str(uuid.uuid4())}); assert r.status == 201, r.text()
+    m.goto(EDIT); m.reload(); expect(m.locator('.cms-work').first).to_contain_text('封未處理'); m.locator('.cms-work a[href="#/letters"]').click(); letter = m.locator('.cms-mail > li', has_text=who); expect(letter.get_by_role('link', name='用電郵回覆')).to_have_attribute('href', re.compile(r'^mailto:visitor@example\.org\?subject=')); layout(m, 'letters 390')
+    letter.get_by_role('button', name='標示已處理').click(); expect(letter).to_have_count(0); m.locator('[data-mail=done]').click(); expect(letter).to_contain_text('標示為已處理'); letter.locator('[data-bin]').click(); answer(m, '刪除', '刪除'); expect(letter).to_have_count(0); ok('來信')
     m.evaluate('''async tag=>{const s=await (await fetch('/api/cms')).json();for(const i of s.items)if(i.state==='active'&&i.name.includes(tag))await fetch('/api/cms/items',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:i.id,version:i.version})})}''', TAG)
 
 
@@ -154,7 +166,7 @@ def people(m, d, new, phone, desk):
     d.goto(EDIT + 'people'); d.locator('.ui-rows a', has_text=mail).click(); expect(d.locator('#f-name')).to_have_value(name); layout(d, 'person 1440'); d.locator('.cms-tpl summary').click(); d.fill('#f-template', '範本' + TAG[-4:]); d.locator('[data-save-t]').click(); expect(d.locator('#cms-toast')).to_contain_text('已儲存範本')
     # the new template is shown and chosen at once, so the list names it after saving
     expect(d.locator('.ui-tile', has_text='範本' + TAG[-4:]).locator('input')).to_be_checked(); expect(d.locator('[data-t]:checked')).to_have_count(1); d.locator('.cms-actions [type=submit]').click(); said(d, '已儲存'); expect(d.locator('.ui-rows li', has_text=mail)).to_contain_text('範本' + TAG[-4:])
-    d.goto(EDIT + 'people/new'); own = d.locator('.ui-tile', has_text='範本' + TAG[-4:]); expect(own).to_be_visible(); own.click(); expect(d.locator('.cms-status')).to_have_text('已選 2 項權限'); switch(d, '緊急橫額').click(); expect(d.locator('[data-p=notice]')).to_be_checked(); tick(d, '全部權限及設定'); expect(d.locator('[data-p]:checked')).to_have_count(13); expect(d.locator('[data-t]:checked')).to_have_count(1); d.evaluate("location.hash='#/people'"); answer(d, '未儲存的修改', '離開')
+    d.goto(EDIT + 'people/new'); own = d.locator('.ui-tile', has_text='範本' + TAG[-4:]); expect(own).to_be_visible(); own.click(); expect(d.locator('.cms-status')).to_have_text('已選 2 項權限'); switch(d, '緊急橫額').click(); expect(d.locator('[data-p=notice]')).to_be_checked(); tick(d, '全部權限及設定'); expect(d.locator('[data-p]:checked')).to_have_count(14); expect(d.locator('[data-t]:checked')).to_have_count(1); d.evaluate("location.hash='#/people'"); answer(d, '未儲存的修改', '離開')
     mine = d.locator('#cms-own li', has_text='範本' + TAG[-4:]); mine.locator('.ui-side').click(); d.locator('.ui-menu').get_by_text('改名').click(); d.fill('#f-rename', '幹事'); d.locator('.cms-rename .primary').click(); expect(d.locator('#f-rename-e')).to_contain_text('內置範本'); d.fill('#f-rename', '新名' + TAG[-4:]); layout(d, 'rename template 1440'); d.locator('.cms-rename .primary').click(); expect(d.locator('#cms-toast')).to_contain_text('範本已改名'); expect(d.locator('.ui-rows li', has_text=mail)).to_contain_text('新名' + TAG[-4:])
     d.locator('#cms-own li', has_text='新名' + TAG[-4:]).locator('.ui-side').click(); d.locator('.ui-menu').get_by_text('刪除範本').click(); answer(d, '刪除範本', '刪除範本'); expect(d.locator('#cms-toast')).to_contain_text('範本已刪除'); ok('own template')
     d.locator('.ui-rows li', has_text=mail).locator('.ui-side').click(); layout(d, 'people menu 1440'); d.locator('.ui-menu').get_by_text('移除帳戶').click(); answer(d, '移除', '移除帳戶'); said(d, '已移除'); expect(d.locator('.ui-rows li', has_text=mail)).to_have_count(0); layout(d, 'people 1440'); ok('removal')
