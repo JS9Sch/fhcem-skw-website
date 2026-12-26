@@ -23,7 +23,7 @@ export function privacyPage() {
   const call = `<a class="link nw" href="tel:${CHURCH.tel}">${CHURCH.phone}</a>`, mail = `<a class="link nw" href="mailto:${CHURCH.email}">${CHURCH.email}</a>`, google = 'https://myaccount.google.com/connections';
   const body = pagehead({ title: '私隱政策', note: '<p class="src">最後更新：2026 年 12 月 26 日・<a class="link" href="#english">English</a></p>' }) + `<div class="plain">${rows([
     ['瀏覽網站', '不需登入，網站沒有廣告，也沒有訪客分析工具。Cookie 只在登入肢體專區後使用，用來保持登入。'],
-    ['寫信給我們', '你填寫的稱呼、聯絡方法和內容，只供負責的同工回覆你，一年後刪除。'],
+    ['寫信給我們', '你填寫的稱呼、聯絡方法和內容，只供負責的同工回覆你。信會寄到教會的 Yahoo 電郵信箱；網站上的一份在一年後刪除。'],
     ['團契點名', '只記錄組員在團內用的簡稱和出席情況，供團契負責人及同工關顧之用，不會公開。'],
     ['Google 登入', `獲授權的同工用 Google 帳戶登入時，網站只取得電郵地址和帳戶編號，用來核對身分及記錄修改。可隨時在 ${out(google, 'Google 帳戶的連結設定')}撤回。`],
     ['Google Drive', '網站的檔案存放在教會的 Google Drive。網站只可以存取由網站建立，或由同工親自選取的檔案。從 Google 取得的資料不會出售、用於廣告或作其他用途。'],
@@ -31,7 +31,7 @@ export function privacyPage() {
     ['查詢及更正', `如想查閱、更正或刪除你的個人資料，請致電 ${call}，或電郵至 ${mail}。`],
   ])}
   <section class="prose" id="english" lang="en" aria-labelledby="english-h"><h2 id="english-h">English</h2>
-    <p>Public pages of this website of Faith Hope Charity Evangelical Mission, Shau Kei Wan, need no login. There is no advertising and no visitor analytics. Letters sent through the contact form are read only by the staff who reply, and are deleted after one year. Fellowship attendance is kept under short names and is not public.</p>
+    <p>Public pages of this website of Faith Hope Charity Evangelical Mission, Shau Kei Wan, need no login. There is no advertising and no visitor analytics. Letters sent through the contact form are used only to reply to you. They are e-mailed to the church’s Yahoo mailbox; the copy on this website is deleted after one year. Fellowship attendance is kept under short names and is not public.</p>
     <p><b>Google sign-in.</b> When authorised church staff sign in with Google, the site receives only their email address and Google account ID. It uses them to check who they are and to record their edits.</p>
     <p><b>Google Drive.</b> Files of the site are kept in the church’s Google Drive. The site can open only files that it created or that church staff picked for it.</p>
     <p>Data received from Google is not sold, not used for advertising, and not used for any other purpose. Access can be removed at any time in ${out(google, 'Google Account connections')}.</p>

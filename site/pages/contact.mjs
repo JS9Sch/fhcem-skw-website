@@ -21,7 +21,7 @@ const letter = `<form class="letter reveal needs-js" id="contact-form" novalidat
         ${field({ name: 'subject', label: '主題', max: 80, note: '（可留空）' })}
         ${field({ name: 'body', label: '內容', max: 2000, rows: 7 })}
         <p class="letter-trap" aria-hidden="true"><label>請留空<input name="website" type="text" tabindex="-1" autocomplete="off"></label></p>
-        <div class="letter-send"><button class="btn send" type="submit">${plane}<span>送出</span></button><p>資料只供負責的同工回覆你，一年後刪除。<a href="/privacy/">私隱政策</a></p></div>
+        <div class="letter-send"><button class="btn send" type="submit">${plane}<span>送出</span></button><p>資料只供負責的同工回覆你。<a href="/privacy/">私隱政策</a></p></div>
         <p class="form-status" id="form-status" role="status"></p>
       </div>
       <div class="letter-write letter-done" id="letter-done" hidden>

@@ -296,10 +296,10 @@ async function newest(ctx) {
 const seesHome = ctx => ctx.can.types.some(t => t === 'notice' || t === 'event');
 const homeNow = (ctx, rows, list) => homeCards(rows, list, hkNow(ctx.now)).map(r => ({ id: r.id, type: r.type, name: nameOf(r.type, r.data) }));
 async function overview(ctx) {
-  const db = ctx.env.ATT_DB, settings = await cmsSettings(db);
+  const db = ctx.env.ATT_DB, settings = await cmsSettings(db), waiting = ctx.can.letters ? await newLetters(db) : 0;
   const { results } = await db.prepare('SELECT * FROM cms_items ORDER BY type, pos, id').all(), rows = results.map(row), active = rows.filter(r => r.state === 'active');
   return { can: ctx.can, who: ctx.who, types: Object.fromEntries(ctx.can.types.map(t => [t, TYPES[t]])), files: await driveReady(ctx.env), now: hkNow(ctx.now), home_max: settings.home_max, library: await newest(ctx),
-    ...(ctx.can.letters ? { letters: await newLetters(db) } : {}),
+    ...(ctx.can.letters ? { letters: waiting, mail_failed: waiting ? settings.letter_mail_failed : undefined } : {}),
     ...(ctx.can.people ? { people: (await db.prepare('SELECT COUNT(*) AS n FROM cms_editors').first()).n } : {}),
     ...(ctx.can.admin ? { unseen: await unseenChanges(ctx.env, ctx.who), seen: { content: settings.admin_seen, people: settings.people_seen }, backup: { ok: settings.backup_ok || null, error: settings.backup_error || null, late: !settings.backup_ok || ctx.now - Date.parse(settings.backup_ok) > 2 * 86400e3 } } : {}),
     home: seesHome(ctx) ? homeNow(ctx, active, settings.home_order) : [], items: rows.filter(r => ctx.can.types.includes(r.type)).map(r => out(r, ctx)) };

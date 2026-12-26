@@ -280,6 +280,30 @@ test('寫信給我們: anyone may send, only 來信 may read; checked, kept once
   put.run(ago(366), 'old'); put.run(ago(364), 'young'); await cmsNightly(env); const keys = env.ATT_DB.raw.prepare('SELECT send_key FROM letters').all().map(r => r.send_key); assert.ok(!keys.includes('old') && keys.includes('young'));
 });
 
+test('a letter also goes to the church mailbox once, ready to be answered; a failure loses nothing and is shown', async () => {
+  const env = environment(), mails = []; let broken = ''; env.CHURCH_MAIL = { send: async m => { if (broken) throw Object.assign(new Error('x'), { code: broken }); mails.push(m); return { messageId: '1' }; } };
+  const none = await client(env), office = await client(env, 'google', { name: '幹事', perms: ['letters'] }), notices = await client(env, 'google', { name: '通告', perms: ['notice'] });
+  const letter = { name: '陳小姐', contact: 'chan@example.com', subject: '查詢受洗', body: '第一行\n\n第二行' }, send = more => none('POST', '/api/letters', { ...letter, key: randomUUID(), ...more }), start = async c => (await c('GET', '/api/cms')).json;
+  const key = randomUUID(); assert.equal((await send({ key })).status, 201); assert.equal((await send({ key })).status, 201); assert.equal((await send({ name: '' })).status, 400); assert.equal(mails.length, 1);
+  const [first] = mails; assert.deepEqual([first.to, first.from.email, first.replyTo, first.subject], ['fhcem@yahoo.com.hk', 'website@notice.fhcem-skw.org', letter.contact, '網站來信：查詢受洗']);
+  // The visitor's words are all there, after the site's own; there is no HTML to break out of.
+  const [own, theirs] = first.text.split('以下由訪客填寫'); for (const v of Object.values(letter)) assert.ok(theirs.includes(v) && !own.includes(v), v);
+  assert.ok(own.includes(BASE + '/members/edit/#/letters') && own.includes('直接回覆')); assert.equal(first.html, undefined);
+  // A phone number cannot be answered by e-mail.
+  assert.equal((await send({ contact: '9123 4567', subject: '' })).status, 201); assert.equal('replyTo' in mails[1], false); assert.equal(mails[1].subject, '網站來信：陳小姐'); assert.match(mails[1].text, /不要回覆這封電郵/); assert.ok(!mails[1].text.includes('主題：'));
+  assert.equal((await send({ contact: '陳chan@example.com' })).status, 400);
+  // Not sent: the visitor and the letter are not affected. People who read 來信 are told while there is one to answer.
+  broken = 'E_RECIPIENT_PLAN_RESTRICTED'; assert.equal((await send()).status, 201); let s = await start(office); assert.equal(s.letters, 3); assert.equal(s.mail_failed.unconfirmed, true); assert.match(s.mail_failed.at, /^\d{4}-/); assert.equal((await start(notices)).mail_failed, undefined);
+  broken = 'E_DELIVERY_FAILED'; assert.equal((await send()).status, 201); assert.equal((await start(office)).mail_failed.unconfirmed, false);
+  for (const l of (await office('GET', '/api/cms/letters')).json.letters) await office('PUT', '/api/cms/letters', { id: l.id, state: 'done' }); s = await start(office); assert.deepEqual([s.letters, s.mail_failed], [0, undefined]);
+  broken = ''; assert.equal((await send()).status, 201); assert.deepEqual([(await start(office)).mail_failed, mails.length], [undefined, 3]);
+  // Ten in a day (two of them were not sent); the tenth says that it is the last.
+  for (let i = 0; i < 7; i++) assert.equal((await send()).status, 201);
+  assert.equal(mails.length, 8); assert.deepEqual(mails.map(m => m.text.includes('暫不寄到信箱')), [...Array(7).fill(false), true]);
+  // The binding itself can reach no other address.
+  const set = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '')); assert.deepEqual(set.send_email, [{ name: 'CHURCH_MAIL', destination_address: first.to }]);
+});
+
 test('preview shows the unsaved change, keeps nothing and has no scripts', async () => {
   const env = environment(), c = await client(env, 'admin');
   const r = (await c('POST', '/api/cms/preview', { type: 'event', data: { title: '預覽活動', start_date: day(2) } })).json;

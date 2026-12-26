@@ -36,6 +36,9 @@
     // public/_headers; they are free, while Worker requests are limited to 100,000 a day.
     "run_worker_first": ["/*", "!/assets/*"]
   },
+  // 寫信給我們: each letter also goes to the church mailbox (src/letters.js). It can send to no other
+  // address. Cloudflare must know the sender's domain and the mailbox first: README, 「來信寄到教會信箱」.
+  "send_email": [{ "name": "CHURCH_MAIL", "destination_address": "fhcem@yahoo.com.hk" }],
   "ratelimits": [
     {
       // Wrong passwords from one address.

@@ -112,7 +112,7 @@ async function handle(request, env, { memberScript, memberHTML, editScript, edit
  // 內容管理: same rule; only the allow-list and 管理員 may use it.
  if(path==='/api/cms'||path.startsWith('/api/cms/'))return cmsApi(request,env,{newsHTML,waitUntil});
  // 寫信給我們: open to everyone (src/letters.js); only 內容管理 can read what was sent.
- if(path==='/api/letters')return sendLetter(request,env);
+ if(path==='/api/letters')return sendLetter(request,env,{waitUntil});
  if(path.startsWith('/api/auth/google/'))return googleLogin(request,env);
  if(request.method!=='GET'&&request.method!=='HEAD')return json({error:'method_not_allowed'},405);
  if(path==='/api/session'){
